@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import com.chatnotebook.app.data.sync.CloudAccountInfo
+import com.chatnotebook.app.data.sync.CloudDeviceSummary
 import com.chatnotebook.app.data.sync.CloudQuotas
 import com.chatnotebook.app.data.sync.CloudSessionSummary
 import com.chatnotebook.app.data.sync.CloudSyncPhase
@@ -45,6 +46,7 @@ class CloudSyncSettingsTest {
         var synced = false
         var refreshed = false
         var revoked: List<String>? = null
+        var removed: String? = null
         var deleted = false
     }
 
@@ -69,6 +71,7 @@ class CloudSyncSettingsTest {
                     onSyncNow = { recorder.synced = true },
                     onRefreshAccount = { recorder.refreshed = true },
                     onRevokeSessions = { recorder.revoked = it },
+                    onRemoveDevice = { recorder.removed = it },
                     onDeleteAccount = { recorder.deleted = true },
                 )
             }
@@ -215,6 +218,42 @@ class CloudSyncSettingsTest {
         compose.onNodeWithText("保留当前登录", substring = true).assertIsDisplayed()
         compose.onNodeWithTag("cloud_confirm_revoke").performClick()
         assertEquals(listOf("s2", "s3"), recorder.revoked)
+    }
+
+    @Test
+    fun deviceRegistryShowsOnlineStateAndRemovesDevice() {
+        val recorder = Recorder()
+        val account = CloudAccountInfo(
+            accountId = "a",
+            createdAt = 0,
+            usageBytes = 0,
+            quotas = CloudQuotas(accountBytes = 1024L, conversationBytes = 1024L, conversations = 20, manifestBytes = 65_536),
+            activeSessions = 2,
+        )
+        val devices = listOf(
+            CloudDeviceSummary("d-current", "这台手机", "android", 0, 1_700_000_100_000, online = true, current = true),
+            CloudDeviceSummary("d-tablet", "平板", "android", 0, 1_700_000_000_000, online = false),
+        )
+        show(
+            CloudPanelState(
+                noticeAccepted = true,
+                hasIdentity = true,
+                loggedIn = true,
+                accountId = "a",
+                account = account,
+                devices = devices,
+            ),
+            recorder,
+        )
+
+        compose.onNodeWithText("活跃设备 1 / 2 台").assertIsDisplayed()
+        compose.onNodeWithText("这台手机（当前设备）").assertIsDisplayed()
+        compose.onNodeWithText("在线 · 最近活跃", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("离线 · 最近活跃", substring = true).assertIsDisplayed()
+
+        compose.onNodeWithText("移除设备").performClick()
+        compose.onNodeWithTag("cloud_confirm_remove_device").performClick()
+        assertEquals("d-tablet", recorder.removed)
     }
 
     @Test

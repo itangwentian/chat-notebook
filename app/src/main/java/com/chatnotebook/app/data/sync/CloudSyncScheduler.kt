@@ -188,6 +188,11 @@ internal class CloudSyncScheduler(
 
     suspend fun revokeSession(sessionId: String) = manager().revokeSession(sessionId)
 
+    /** 账户下的设备注册表；旧服务端不支持时抛异常，由调用方回退到会话列表。 */
+    suspend fun devices(): List<CloudDeviceSummary> = manager().devices()
+
+    suspend fun removeDevice(deviceId: String) = manager().removeDevice(deviceId)
+
     suspend fun deleteAccount() {
         manager().deleteAccount()
         syncJob?.cancel()

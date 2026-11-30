@@ -10,10 +10,10 @@ import androidx.room.Room
 import com.chatnotebook.app.data.sync.CLOUD_SYNC_SERVER
 import com.chatnotebook.app.data.sync.CloudIdentityStore
 import com.chatnotebook.app.data.sync.CloudSyncScheduler
+import com.chatnotebook.app.data.sync.GzipRequestInterceptor
 import com.chatnotebook.app.data.sync.HttpCloudApi
-import com.chatnotebook.app.data.sync.LanIdentity
 import com.chatnotebook.app.data.sync.LanSyncManager
-import com.chatnotebook.app.data.sync.deviceCodeOf
+import com.chatnotebook.app.data.sync.deviceId
 import com.chatnotebook.app.data.sync.deviceNameOf
 import com.chatnotebook.app.reminder.LocalReminderParser
 import com.chatnotebook.app.reminder.LocalReminderSuggestion
@@ -108,15 +108,18 @@ class PersistentChatRepository(
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : ChatRepository {
     private val appContext = context.applicationContext
-    internal val lanSync by lazy { LanSyncManager(appContext, lock) }
+    internal val lanSync by lazy { LanSyncManager(appContext, lock, cloudIdentity) }
+    private val cloudIdentity by lazy { CloudIdentityStore(appContext) }
     internal val cloudSync by lazy {
-        val device = runCatching { LanIdentity.load().fingerprint }.getOrElse { deviceCodeOf(appContext) }
         CloudSyncScheduler(
             context = appContext,
             mutations = lock,
-            identity = CloudIdentityStore(appContext),
-            api = HttpCloudApi(OkHttpClient(), CLOUD_SYNC_SERVER),
-            device = device,
+            identity = cloudIdentity,
+            api = HttpCloudApi(
+                OkHttpClient.Builder().addInterceptor(GzipRequestInterceptor()).build(),
+                CLOUD_SYNC_SERVER,
+            ),
+            device = deviceId(appContext),
             deviceName = deviceNameOf(appContext),
         )
     }

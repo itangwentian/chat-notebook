@@ -16,6 +16,7 @@ describe('数据库迁移', () => {
       'access_tokens',
       'auth_challenges',
       'conversations',
+      'devices',
       'refresh_tokens',
       'schema_migrations',
       'sessions',
@@ -25,7 +26,7 @@ describe('数据库迁移', () => {
     expect(names).not.toContain('email_tokens');
 
     const versions = db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get() as { count: number };
-    expect(versions.count).toBe(1);
+    expect(versions.count).toBe(2);
 
     const foreignKeys = db.pragma('foreign_keys', { simple: true });
     expect(foreignKeys).toBe(1);

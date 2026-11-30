@@ -12,6 +12,35 @@ private data class SyncRequest(val note: String? = null, val attachment: Attachm
 @Serializable
 internal data class SyncEpoch(val generation: Long, val protocol: Int = LAN_SYNC_VERSION)
 
+/** 局域网链路层版本：Hello 帧引入后独立于数据同步协议版本。 */
+internal const val LAN_LINK_VERSION = 5
+
+private const val HELLO_LIMIT = 4 * 1024
+
+@Serializable
+internal data class Hello(
+    val deviceId: String,
+    val name: String,
+    val accountId: String,
+    val protocol: Int = LAN_LINK_VERSION,
+)
+
+internal fun LanFrames.writeHello(hello: Hello) = write(hello, HELLO_LIMIT)
+
+internal fun LanFrames.readHello(): Hello = read(HELLO_LIMIT)
+
+/**
+ * 校验对端 Hello：协议版本、账号一致、不是本机。
+ * expectedDeviceId 仅在主动连接时非空，用于防止 NSD 信息与实际对端不一致。
+ */
+internal fun Hello.rejectReason(localDeviceId: String, localAccountId: String, expectedDeviceId: String?): String? = when {
+    protocol != LAN_LINK_VERSION -> "两台设备的局域网协议版本不一致，请都更新到最新版本"
+    accountId != localAccountId -> "对端设备不属于同一账户"
+    deviceId == localDeviceId -> "不能与本机同步"
+    expectedDeviceId != null && deviceId != expectedDeviceId -> "对端设备与发现到的设备不一致"
+    else -> null
+}
+
 internal fun SyncEpoch.requireCompatible() {
     check(protocol == LAN_SYNC_VERSION) { "同步协议版本不一致" }
 }
@@ -105,8 +134,7 @@ internal class LanSyncProtocol(private val library: SyncLibrary) {
                     versions = mergeVersions(checkNotNull(local).versions, entry.versions),
                     author = minOf(local.author, entry.author),
                 )))
-                Difference.ResolveConflict -> resolveConflict(snapshot.revision(checkNotNull(local)), incoming)
-                    .let { listOfNotNull(it.primary, it.copy) }
+                Difference.ResolveConflict -> listOf(resolveConflict(snapshot.revision(checkNotNull(local)), incoming))
                 Difference.Keep -> error("unexpected difference")
             }
             val received = library.receive(snapshot.copy(paths = available), changes, fetch = ::fetch)

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { gzipSync } from 'node:zlib';
 import { SyncService } from '../src/sync';
 import {
   authHeaders,
@@ -300,5 +301,211 @@ describe('云同步存储与接口', () => {
       headers: authHeaders(fresh.accessToken),
     });
     expect(manifest.json()).toEqual({ protocol: 4, conversations: [] });
+  });
+
+  it('清单支持 ETag 条件请求，内容未变返回 304', async () => {
+    const { ctx, token } = await ready();
+    await put(ctx, token, 'conv-1', conversation('conv-1'), { createOnly: true });
+
+    const first = await ctx.app.inject({
+      method: 'GET',
+      url: '/v1/sync/manifest',
+      headers: authHeaders(token),
+    });
+    expect(first.statusCode).toBe(200);
+    const etag = first.headers.etag;
+    expect(typeof etag).toBe('string');
+
+    const cached = await ctx.app.inject({
+      method: 'GET',
+      url: '/v1/sync/manifest',
+      headers: { ...authHeaders(token), 'if-none-match': String(etag) },
+    });
+    expect(cached.statusCode).toBe(304);
+    expect(cached.body).toBe('');
+
+    await put(ctx, token, 'conv-2', conversation('conv-2'), { createOnly: true });
+    const changed = await ctx.app.inject({
+      method: 'GET',
+      url: '/v1/sync/manifest',
+      headers: { ...authHeaders(token), 'if-none-match': String(etag) },
+    });
+    expect(changed.statusCode).toBe(200);
+    expect(changed.headers.etag).not.toBe(etag);
+  });
+
+  it('批量拉取一次返回多个会话，缺失项与账户隔离正确', async () => {
+    const { ctx, token } = await ready();
+    const first = conversation('conv-1');
+    const second = conversation('conv-2');
+    const firstRaw = serialized(first).raw;
+    const secondRaw = serialized(second).raw;
+    await put(ctx, token, 'conv-1', first, { createOnly: true });
+    await put(ctx, token, 'conv-2', second, { createOnly: true });
+
+    const fetched = await ctx.app.inject({
+      method: 'POST',
+      url: '/v1/sync/notes/fetch',
+      headers: authHeaders(token),
+      payload: { ids: ['conv-1', 'conv-2', 'conv-missing'] },
+    });
+    expect(fetched.statusCode).toBe(200);
+    const notes = (fetched.json() as { notes: Array<{ id: string; payload: string | null }> }).notes;
+    expect(notes).toHaveLength(3);
+    expect(notes[0]).toMatchObject({ id: 'conv-1', payload: firstRaw });
+    expect(notes[1]).toMatchObject({ id: 'conv-2', payload: secondRaw });
+    expect(notes[2]).toMatchObject({ id: 'conv-missing', entry: null, payload: null });
+
+    const otherIdentity = createIdentity();
+    await register(ctx, otherIdentity);
+    const other = await login(ctx, otherIdentity);
+    const isolated = await ctx.app.inject({
+      method: 'POST',
+      url: '/v1/sync/notes/fetch',
+      headers: authHeaders(other.accessToken),
+      payload: { ids: ['conv-1'] },
+    });
+    expect((isolated.json() as { notes: Array<{ payload: string | null }> }).notes[0]!.payload).toBeNull();
+  });
+
+  it('批量提交逐项返回 applied / conflict / error，且支持删除', async () => {
+    const { ctx, token } = await ready();
+    const original = conversation('conv-1');
+    const originalDigest = serialized(original).digest;
+    await put(ctx, token, 'conv-1', original, { createOnly: true });
+
+    const updated = conversation('conv-1', { title: '批量更新', updatedAt: 1_700_000_200_000 });
+    const updatedRaw = serialized(updated).raw;
+    const updatedDigest = serialized(updated).digest;
+    const created = conversation('conv-2');
+    const createdSerialized = serialized(created);
+    const invalid = conversation('conv-3', { secret: 'x' });
+
+    const batch = await ctx.app.inject({
+      method: 'POST',
+      url: '/v1/sync/notes/batch',
+      headers: authHeaders(token),
+      payload: {
+        items: [
+          {
+            id: 'conv-1',
+            payload: updatedRaw,
+            digest: updatedDigest,
+            versions: { 'device-a': 2 },
+            author: 'device-a',
+            baseDigest: originalDigest,
+          },
+          {
+            id: 'conv-2',
+            payload: createdSerialized.raw,
+            digest: createdSerialized.digest,
+            versions: { 'device-a': 1 },
+            author: 'device-a',
+            baseDigest: null,
+            createOnly: true,
+          },
+          {
+            id: 'conv-1',
+            payload: serialized(original).raw,
+            digest: serialized(original).digest,
+            versions: { 'device-a': 3 },
+            author: 'device-a',
+            baseDigest: originalDigest,
+          },
+          {
+            id: 'conv-3',
+            payload: serialized(invalid).raw,
+            digest: serialized(invalid).digest,
+            versions: { 'device-a': 1 },
+            author: 'device-a',
+            baseDigest: null,
+            createOnly: true,
+          },
+        ],
+      },
+    });
+    expect(batch.statusCode).toBe(200);
+    const results = (batch.json() as {
+      results: Array<{ id: string; status: string; entry?: { digest: string | null }; code?: string }>;
+    }).results;
+    expect(results.map((result) => result.status)).toEqual(['applied', 'applied', 'conflict', 'error']);
+    expect(results[0]!.entry?.digest).toBe(updatedDigest);
+    expect(results[2]!.entry?.digest).toBe(updatedDigest);
+    expect(results[3]!.code).toBe('invalid_payload');
+
+    const removal = await ctx.app.inject({
+      method: 'POST',
+      url: '/v1/sync/notes/batch',
+      headers: authHeaders(token),
+      payload: {
+        items: [
+          {
+            id: 'conv-2',
+            payload: null,
+            digest: null,
+            versions: { 'device-a': 2 },
+            author: 'device-a',
+            baseDigest: createdSerialized.digest,
+          },
+        ],
+      },
+    });
+    expect(removal.statusCode).toBe(200);
+    expect((removal.json() as { results: Array<{ status: string; entry: { digest: null } }> }).results[0])
+      .toMatchObject({ status: 'applied', entry: { digest: null } });
+  });
+
+  it('批量提交按条目数计入写入限流', async () => {
+    const { ctx, token } = await ready({ RATE_WRITE_REQUESTS_MINUTE: '2' });
+    const items = ['c1', 'c2', 'c3'].map((id) => {
+      const payload = conversation(id);
+      const encoded = serialized(payload);
+      return {
+        id,
+        payload: encoded.raw,
+        digest: encoded.digest,
+        versions: { 'device-a': 1 },
+        author: 'device-a',
+        baseDigest: null,
+        createOnly: true,
+      };
+    });
+    const limited = await ctx.app.inject({
+      method: 'POST',
+      url: '/v1/sync/notes/batch',
+      headers: authHeaders(token),
+      payload: { items },
+    });
+    expect(limited.statusCode).toBe(429);
+    expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+  });
+
+  it('接受 gzip 压缩的请求体，摘要按解压后的内容校验', async () => {
+    const { ctx, token } = await ready();
+    const payload = conversation('conv-1', { title: '压缩请求' });
+    const { raw, digest } = serialized(payload);
+
+    const accepted = await ctx.app.inject({
+      method: 'PUT',
+      url: '/v1/sync/notes/conv-1',
+      headers: {
+        ...noteHeaders({ token, digest, createOnly: true }),
+        'content-encoding': 'gzip',
+      },
+      payload: gzipSync(Buffer.from(raw, 'utf8')),
+    });
+    expect(accepted.statusCode).toBe(200);
+    expect((accepted.json() as { entry: { digest: string } }).entry.digest).toBe(digest);
+
+    const corrupted = await ctx.app.inject({
+      method: 'PUT',
+      url: '/v1/sync/notes/conv-2',
+      headers: {
+        ...noteHeaders({ token, digest, createOnly: true }),
+        'content-encoding': 'gzip',
+      },
+      payload: Buffer.from('not-gzip'),
+    });
+    expect(corrupted.statusCode).toBe(400);
   });
 });

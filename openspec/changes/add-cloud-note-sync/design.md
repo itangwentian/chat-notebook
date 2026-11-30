@@ -5,7 +5,7 @@
 见 `proposal.md` 的 Why。当前实现层面的约束：
 
 - 服务端目录 `server/`（与客户端同仓库）已有 Fastify + SQLite 骨架与邮箱认证实现，但本变更改用密钥身份，邮箱相关表、密码哈希、SMTP 与邮件令牌全部移除，测试数据清空重建。
-- 客户端 `D:\CODES\chat_notebook` 已有完整的局域网同步实现：`SyncLibrary.snapshot()` 产出 `SyncManifest`（会话标识、摘要、版本向量、作者、可用附件）、`differences()` 判定差异、`resolveConflict()` 做并集合并与删除冲突副本、`SyncAttachments` 以 SHA-256 校验并去重写入、`RecordRepository.applySyncRevisions()` 原子落盘。
+- 客户端 `D:\CODES\chat_notebook` 已有完整的局域网同步实现：`SyncLibrary.snapshot()` 产出 `SyncManifest`（会话标识、摘要、版本向量、作者、可用附件）、`differences()` 判定差异、`resolveConflict()` 做并集合并（删除优先）、`SyncAttachments` 以 SHA-256 校验并去重写入、`RecordRepository.applySyncRevisions()` 原子落盘。
 - 客户端已声明 `INTERNET` 权限、使用 OkHttp 与 Kotlin Serialization，`usesCleartextTraffic=false`；设置页目前只有局域网同步面板（`SettingsScreen.kt` 调用 `LanSyncPanel`）。
 - 客户端现有规范 `local-only-privacy` 要求不接入外部服务，需要在本变更实施时改为“默认本地优先 + 云同步显式选择加入”。
 - 部署目标是自备 VPS（2 GB 内存 / 95 GB 磁盘，root SSH），适合轻量常驻服务与 SQLite，而不是需要独立数据库集群的方案。
@@ -118,7 +118,7 @@
 1. 确保访问令牌有效；过期则用刷新令牌 + 签名轮换。刷新失败（令牌失效、签名失败、会话被吊销）则重新走挑战登录。
 2. 生成客户端清单，拉取服务端清单，计算差异。
 3. 拉取需要的会话，经摘要校验后由 `SyncLibrary.receive()` 原子落盘。
-4. 对并发冲突在本地合并，生成主版本与必要的删除冲突副本。
+4. 对并发冲突在本地合并；删除优先，不生成副本会话。
 5. 逐条提交会话（CAS）。
 6. 收到 409 时重新拉取当前条目、合并并重试；超过上限则保留本地状态并在设置页报告，下轮继续。
 7. 更新同步状态与用量。

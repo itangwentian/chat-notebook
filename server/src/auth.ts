@@ -17,6 +17,9 @@ import {
 
 export type ChallengePurpose = 'login' | 'delete_account';
 
+/** 设备最近一次鉴权请求在此时长内视为在线。 */
+export const ONLINE_TTL_MS = 120_000;
+
 export interface AuthContext {
   /** 账户内部主键（accounts.id），供同步等内部逻辑使用。 */
   accountId: string;
@@ -46,6 +49,16 @@ export interface SessionSummary {
   platform: string | null;
   createdAt: number;
   lastActiveAt: number;
+  current: boolean;
+}
+
+export interface DeviceSummary {
+  deviceId: string;
+  name: string | null;
+  platform: string | null;
+  createdAt: number;
+  lastSeenAt: number;
+  online: boolean;
   current: boolean;
 }
 
@@ -80,6 +93,7 @@ interface ChallengeRow {
 interface SessionRow {
   id: string;
   account_id: string;
+  device_id: string | null;
   device_name: string | null;
   platform: string | null;
   refresh_family_id: string;
@@ -103,6 +117,7 @@ interface AccessTokenRow {
   publicAccountId: string;
   status: string;
   sessionId: string;
+  deviceId: string | null;
   revokedAt: number | null;
   expiresAt: number;
 }
@@ -336,6 +351,7 @@ export class AuthService {
         )
         .run(hashToken(accessToken), row.session_id, account.id, accessExpiresAt, now);
       this.db.prepare('UPDATE sessions SET last_active_at = ? WHERE id = ?').run(now, row.session_id);
+      if (session.device_id) this.touchDevice(account.id, session.device_id, now);
     })();
 
     return {
@@ -355,7 +371,8 @@ export class AuthService {
     const row = this.db
       .prepare(
         `SELECT a.id AS accountId, a.account_id AS publicAccountId, a.status AS status,
-                s.id AS sessionId, s.revoked_at AS revokedAt, t.expires_at AS expiresAt
+                s.id AS sessionId, s.device_id AS deviceId, s.revoked_at AS revokedAt,
+                t.expires_at AS expiresAt
          FROM access_tokens t
          JOIN sessions s ON s.id = t.session_id
          JOIN accounts a ON a.id = t.account_id
@@ -376,6 +393,7 @@ export class AuthService {
       throw new ApiError(403, 'account_disabled', '账户已被停用');
     }
     this.db.prepare('UPDATE sessions SET last_active_at = ? WHERE id = ?').run(now, row.sessionId);
+    if (row.deviceId) this.touchDevice(row.accountId, row.deviceId, now);
     return {
       accountId: row.accountId,
       publicAccountId: row.publicAccountId,
@@ -407,6 +425,80 @@ export class AuthService {
       lastActiveAt: row.last_active_at,
       current: row.id === context.sessionId,
     }));
+  }
+
+  heartbeat(context: AuthContext, input: { deviceId: string; name?: string; platform?: string }): void {
+    const now = this.clock();
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT INTO devices (account_id, device_id, name, platform, created_at, last_seen_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(account_id, device_id) DO UPDATE SET
+             name = COALESCE(excluded.name, devices.name),
+             platform = COALESCE(excluded.platform, devices.platform),
+             last_seen_at = excluded.last_seen_at`,
+        )
+        .run(
+          context.accountId,
+          input.deviceId,
+          input.name ?? null,
+          input.platform ?? null,
+          now,
+          now,
+        );
+      this.db
+        .prepare('UPDATE sessions SET device_id = ? WHERE id = ? AND account_id = ?')
+        .run(input.deviceId, context.sessionId, context.accountId);
+    })();
+  }
+
+  listDevices(context: AuthContext): DeviceSummary[] {
+    const now = this.clock();
+    const session = this.getSession(context.sessionId);
+    const currentDeviceId = session?.account_id === context.accountId ? session.device_id : null;
+    const rows = this.db
+      .prepare(
+        `SELECT device_id, name, platform, created_at, last_seen_at
+         FROM devices
+         WHERE account_id = ?
+         ORDER BY last_seen_at DESC, device_id ASC`,
+      )
+      .all(context.accountId) as Array<{
+      device_id: string;
+      name: string | null;
+      platform: string | null;
+      created_at: number;
+      last_seen_at: number;
+    }>;
+    return rows.map((row) => ({
+      deviceId: row.device_id,
+      name: row.name,
+      platform: row.platform,
+      createdAt: row.created_at,
+      lastSeenAt: row.last_seen_at,
+      online: now - row.last_seen_at <= ONLINE_TTL_MS,
+      current: row.device_id === currentDeviceId,
+    }));
+  }
+
+  removeDevice(context: AuthContext, deviceId: string): void {
+    const session = this.getSession(context.sessionId);
+    if (!session || session.account_id !== context.accountId) {
+      throw new ApiError(401, 'unauthorized', '会话已失效');
+    }
+    if (session.device_id === deviceId) {
+      throw new ApiError(409, 'CANNOT_REMOVE_CURRENT', '不能移除当前设备');
+    }
+    this.db.transaction(() => {
+      // 外键级联会清理这些会话的 refresh_tokens / access_tokens。
+      this.db
+        .prepare('DELETE FROM sessions WHERE account_id = ? AND device_id = ?')
+        .run(context.accountId, deviceId);
+      this.db
+        .prepare('DELETE FROM devices WHERE account_id = ? AND device_id = ?')
+        .run(context.accountId, deviceId);
+    })();
   }
 
   revokeSession(context: AuthContext, sessionId: string): void {
@@ -582,6 +674,12 @@ export class AuthService {
       return;
     }
     this.failures.set(publicAccountId, { count, lockedUntil: 0 });
+  }
+
+  private touchDevice(accountId: string, deviceId: string, now: number): void {
+    this.db
+      .prepare('UPDATE devices SET last_seen_at = ? WHERE account_id = ? AND device_id = ?')
+      .run(now, accountId, deviceId);
   }
 
   private findAccountByPublicId(accountId: string): AccountRow | undefined {

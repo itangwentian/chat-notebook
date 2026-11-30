@@ -40,6 +40,9 @@ import com.chatnotebook.app.R
 import com.chatnotebook.app.data.ChatRepository
 import com.chatnotebook.app.data.PersistentChatRepository
 
+/** 局域网同步入口开关；无云端身份时面板会提示先创建或导入身份。 */
+private const val LanSyncEntryEnabled = true
+
 @Composable
 fun SettingsRoute(repository: ChatRepository, onBack: () -> Unit, onPickDirectory: () -> Unit) {
     SettingsScreen(
@@ -47,7 +50,9 @@ fun SettingsRoute(repository: ChatRepository, onBack: () -> Unit, onPickDirector
             (repository as? PersistentChatRepository)?.let { CloudSyncPanel(it.cloudSync) }
         },
         syncContent = {
-            (repository as? PersistentChatRepository)?.let { LanSyncPanel(it.lanSync, onPickDirectory) }
+            if (LanSyncEntryEnabled) {
+                (repository as? PersistentChatRepository)?.let { LanSyncPanel(it.lanSync, onPickDirectory) }
+            }
         },
         updateContent = { UpdatePanel() },
         onBack = onBack,

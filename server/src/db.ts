@@ -88,6 +88,24 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_conversations_deleted ON conversations(deleted, updated_at);
     `,
   },
+  {
+    version: 2,
+    sql: `
+      CREATE TABLE devices (
+        account_id   TEXT NOT NULL,
+        device_id    TEXT NOT NULL,
+        name         TEXT,
+        platform     TEXT,
+        created_at   INTEGER NOT NULL,
+        last_seen_at INTEGER NOT NULL,
+        PRIMARY KEY (account_id, device_id),
+        FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+      );
+
+      ALTER TABLE sessions ADD COLUMN device_id TEXT;
+      CREATE INDEX idx_sessions_device ON sessions(account_id, device_id);
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string, fileName = 'chat-notebook.sqlite'): Db {

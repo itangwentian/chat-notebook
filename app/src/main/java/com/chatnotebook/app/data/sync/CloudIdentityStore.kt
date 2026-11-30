@@ -1,6 +1,7 @@
 package com.chatnotebook.app.data.sync
 
 import android.content.Context
+import java.security.KeyPair
 import java.security.PrivateKey
 
 /** 公钥账户的展示信息；私钥不出现在该结构中。 */
@@ -54,6 +55,12 @@ internal class CloudIdentityStore(
     }
 
     fun sign(message: String): String = CloudCrypto.sign(privateKey(), message)
+
+    /** 局域网 TLS 复用云端身份：同一账户下的设备持有同一个密钥对。 */
+    fun keyPair(): KeyPair {
+        val publicKey = checkNotNull(publicKey) { "尚未创建云端身份" }
+        return KeyPair(CloudCrypto.decodePublicKey(publicKey), privateKey())
+    }
 
     @Synchronized
     fun tokens(): CloudTokens? {

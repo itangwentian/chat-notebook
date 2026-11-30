@@ -418,6 +418,56 @@ class RecordRepositoryTest {
         }
     }
 
+    @Test fun deletedMessageStaysDeletedAfterConcurrentPeerEdit(): Unit = runBlocking {
+        val secondDb = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), RecordDatabase::class.java)
+            .allowMainThreadQueries().build()
+        try {
+            val second = RecordRepository(MemoryStore(), secondDb)
+            repository.initializeEmpty()
+            second.initializeEmpty()
+            val aFiles = SyncMemoryAttachments()
+            val bFiles = SyncMemoryAttachments()
+            repository.update { it.copy(sessions = listOf(session("a")), messages = listOf(message("one", "a"), message("two", "a"))) }
+            second.update { it.copy(sessions = listOf(session("a")), messages = listOf(message("one", "a"), message("two", "a"))) }
+            repository.startSyncTracking("phone-a")
+            second.startSyncTracking("phone-b")
+            val cache = RuntimeEnvironment.getApplication().cacheDir
+            val a = LanSyncProtocol(SyncLibrary(repository, SyncAttachments(aFiles, cache)))
+            val b = LanSyncProtocol(SyncLibrary(second, SyncAttachments(bFiles, cache)))
+            val address = InetAddress.getLoopbackAddress()
+
+            suspend fun round() = ServerSocket(0, 1, address).use { server ->
+                val accept = async(Dispatchers.IO) {
+                    server.accept().use { socket ->
+                        socket.soTimeout = 5000
+                        b.exchange(LanFrames(socket), initiator = false)
+                    }
+                }
+                Socket(address, server.localPort).use { socket ->
+                    socket.soTimeout = 5000
+                    a.exchange(LanFrames(socket), initiator = true)
+                }
+                accept.await()
+            }
+
+            round()
+            ChatSessionService(repository).deleteMessages(setOf("one"))
+            ChatSessionService(second).edit("two", "乙改")
+            round()
+
+            assertTrue(repository.current().messages.single { it.id == "one" }.isDeleted)
+            assertTrue(second.current().messages.single { it.id == "one" }.isDeleted)
+            assertEquals("乙改", second.current().messages.single { it.id == "two" }.currentContent)
+            assertEquals("乙改", repository.current().messages.single { it.id == "two" }.currentContent)
+
+            round()
+            assertTrue(repository.current().messages.single { it.id == "one" }.isDeleted)
+            assertTrue(second.current().messages.single { it.id == "one" }.isDeleted)
+        } finally {
+            secondDb.close()
+        }
+    }
+
     @Test fun renamedSessionTitleReachesPeerWithoutMessageChanges(): Unit = runBlocking {
         val secondDb = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), RecordDatabase::class.java)
             .allowMainThreadQueries().build()

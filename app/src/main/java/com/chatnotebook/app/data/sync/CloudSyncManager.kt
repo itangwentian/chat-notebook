@@ -64,6 +64,7 @@ internal class CloudSyncManager(
         val tokens = api.login(challenge.challengeId, signature, deviceName)
         check(tokens.accountId == accountId) { "服务端返回的账户标识不一致" }
         identity.saveTokens(CloudTokens(tokens.accessToken, tokens.refreshToken))
+        runCatching { api.heartbeat(tokens.accessToken, device, deviceName) }
         CloudIdentity(accountId, publicKey)
     }
 
@@ -87,6 +88,19 @@ internal class CloudSyncManager(
         authorized { token -> api.revokeSession(token, sessionId) }
     }
 
+    /** 上报当前设备在线；失败不影响同步（旧服务端没有该接口）。 */
+    suspend fun heartbeat() = withContext(Dispatchers.IO) {
+        runCatching { authorized { token -> api.heartbeat(token, device, deviceName) } }
+        Unit
+    }
+
+    /** 账户下的设备注册表；仅当服务端支持该接口时可用。 */
+    suspend fun devices(): List<CloudDeviceSummary> = authorized { token -> api.devices(token) }
+
+    suspend fun removeDevice(deviceId: String) {
+        authorized { token -> api.removeDevice(token, deviceId) }
+    }
+
     /** 用新的删除账户挑战签名后删除云端数据，成功后清除本机身份。 */
     suspend fun deleteAccount(): Unit = withContext(Dispatchers.IO) {
         val accountId = checkNotNull(identity.accountId) { "尚未创建云端身份" }
@@ -99,6 +113,7 @@ internal class CloudSyncManager(
     suspend fun sync(): CloudSyncResult = withContext(Dispatchers.IO) {
         val local = checkNotNull(workspace) { "记录目录未就绪" }
         local.startTracking(device)
+        runCatching { authorized { token -> api.heartbeat(token, device, deviceName) } }
         var pushed = 0
         var pulled = 0
         repeat(MAX_ROUNDS) { round ->
@@ -120,12 +135,16 @@ internal class CloudSyncManager(
 
     private suspend fun pull(peer: SyncPeer, snapshot: LibrarySnapshot, remote: SyncManifest): Int {
         val planned = mutableListOf<ConversationRevision>()
-        for (difference in differences(snapshot.manifest, remote)) {
+        val differencesList = differences(snapshot.manifest, remote)
+        // 一次批量拉取本轮需要的全部会话，避免逐会话往返。
+        val fetchIds = differencesList.filter { it.needsRemoteConversation }.mapNotNull { it.remote?.id }.distinct()
+        val fetched = if (fetchIds.isEmpty()) emptyMap() else peer.fetchNotes(fetchIds)
+        for (difference in differencesList) {
             if (difference.decision == Difference.Keep) continue
             val entry = difference.remote ?: continue
             val local = difference.local
             val incoming = if (difference.decision == Difference.Accept || difference.decision == Difference.ResolveConflict) {
-                val note = if (entry.digest == null) null else checkNotNull(peer.note(entry.id)) { "服务端缺少会话内容" }
+                val note = if (entry.digest == null) null else checkNotNull(fetched[entry.id]) { "服务端缺少会话内容" }
                 ConversationRevision(entry, note)
             } else {
                 ConversationRevision(entry, snapshot.notes[entry.id].takeIf { entry.digest != null })
@@ -138,11 +157,7 @@ internal class CloudSyncManager(
                         author = minOf(local.author, entry.author),
                     ),
                 )
-                Difference.ResolveConflict -> {
-                    val resolution = resolveConflict(snapshot.revision(checkNotNull(local)), incoming)
-                    planned += resolution.primary
-                    resolution.copy?.let { planned += it }
-                }
+                Difference.ResolveConflict -> planned += resolveConflict(snapshot.revision(checkNotNull(local)), incoming)
                 Difference.Keep -> Unit
             }
         }
@@ -154,20 +169,26 @@ internal class CloudSyncManager(
 
     private suspend fun push(peer: SyncPeer, snapshot: LibrarySnapshot, remote: SyncManifest): PushTransfer {
         val remoteById = remote.conversations.associateBy { it.id }
-        var pushed = 0
-        for (entry in snapshot.manifest.conversations) {
+        val items = snapshot.manifest.conversations.mapNotNull { entry ->
             val server = remoteById[entry.id]
-            if (server?.digest == entry.digest) continue
+            if (server?.digest == entry.digest) return@mapNotNull null
             // 服务端从未见过的本地墓碑无需上传。
-            if (entry.digest == null && server == null) continue
-            try {
-                peer.commit(server, entry, snapshot.notes[entry.id])
-                pushed++
-            } catch (error: SyncConflictException) {
-                return PushTransfer(pushed, conflicted = true)
+            if (entry.digest == null && server == null) return@mapNotNull null
+            SyncCommitItem(server, entry, snapshot.notes[entry.id])
+        }
+        if (items.isEmpty()) return PushTransfer(0, conflicted = false)
+        // 一次性批量提交：由通道按条目数/体积分块，最后统一处理冲突。
+        val outcomes = peer.commitAll(items)
+        var pushed = 0
+        var conflicted = false
+        for (outcome in outcomes) {
+            when (outcome) {
+                is SyncCommitOutcome.Applied -> pushed += 1
+                is SyncCommitOutcome.Conflict -> conflicted = true
+                is SyncCommitOutcome.Failed -> throw SyncPeerException("云端拒绝写入：${outcome.message}")
             }
         }
-        return PushTransfer(pushed, conflicted = false)
+        return PushTransfer(pushed, conflicted)
     }
 
     private suspend fun <T> authorized(block: suspend (String) -> T): T {

@@ -25,9 +25,8 @@ class SyncConflictsTest {
 
         val resolution = resolveConflict(a, b)
         assertEquals(resolution, resolveConflict(b, a))
-        assertNull(resolution.copy)
 
-        val merged = requireNotNull(resolution.primary.conversation)
+        val merged = requireNotNull(resolution.conversation)
         assertEquals("note", merged.id)
         assertEquals("笔记", merged.title)
         assertEquals(1, merged.createdAt)
@@ -37,15 +36,15 @@ class SyncConflictsTest {
             merged.messages.map { it.id },
         )
         assertEquals("甲的编辑", merged.messages.single { it.id == "visible" }.currentContent)
-        assertEquals(mapOf("a" to 1L, "b" to 1L), resolution.primary.entry.versions)
-        assertEquals(merged.digest(), resolution.primary.entry.digest)
+        assertEquals(mapOf("a" to 1L, "b" to 1L), resolution.entry.versions)
+        assertEquals(merged.digest(), resolution.entry.digest)
     }
 
     @Test fun unionKeepsInteractionsFromBothSides() {
         val a = revision("a", "甲的编辑", 2, extraReactions = listOf(ReactionRecord("visible", "👍")))
         val b = revision("b", "乙的编辑", 1, extraReactions = listOf(ReactionRecord("visible", "🎉")))
 
-        val merged = requireNotNull(resolveConflict(a, b).primary.conversation)
+        val merged = requireNotNull(resolveConflict(a, b).conversation)
 
         assertEquals(setOf("📝", "👍", "🎉"), merged.reactions.map { it.emoji }.toSet())
         assertEquals(1, merged.quotes.size)
@@ -53,14 +52,25 @@ class SyncConflictsTest {
         assertEquals(1, merged.messageMerges.size)
     }
 
-    @Test fun newerMessageVersionWinsInEitherDirection() {
+    @Test fun deletionWinsOverConcurrentEditInEitherDirection() {
         val deleted = message("shared", "原文", createdAt = 5, updatedAt = 10, isDeleted = true)
         val edited = message("shared", "乙改", createdAt = 5, updatedAt = 8).copy(contentVersion = 2)
         val a = revision("a", "甲的编辑", 2, extraMessages = listOf(deleted))
         val b = revision("b", "乙的编辑", 1, extraMessages = listOf(edited))
 
-        val merged = requireNotNull(resolveConflict(a, b).primary.conversation)
-        assertEquals(resolveConflict(b, a).primary.conversation, merged)
+        val merged = requireNotNull(resolveConflict(a, b).conversation)
+        assertEquals(resolveConflict(b, a).conversation, merged)
+        assertTrue(merged.messages.single { it.id == "shared" }.isDeleted)
+    }
+
+    @Test fun deletionSurvivesClockSkewAndHigherEditVersion() {
+        val deleted = message("shared", "原文", createdAt = 5, updatedAt = 10, isDeleted = true)
+        val alive = message("shared", "原文", createdAt = 5, updatedAt = 9_999).copy(contentVersion = 9)
+        val a = revision("a", "甲的编辑", 2, extraMessages = listOf(deleted))
+        val b = revision("b", "乙的编辑", 1, extraMessages = listOf(alive))
+
+        val merged = requireNotNull(resolveConflict(a, b).conversation)
+        assertEquals(resolveConflict(b, a).conversation, merged)
         assertTrue(merged.messages.single { it.id == "shared" }.isDeleted)
     }
 
@@ -68,14 +78,14 @@ class SyncConflictsTest {
         val a = revision("a", "甲的编辑", 500, extraMessages = listOf(message("a-only", "甲新增", createdAt = 2)))
         val b = revision("b", "乙的编辑", 1)
         val resolution = resolveConflict(a, b)
-        val merged = requireNotNull(resolution.primary.conversation)
+        val merged = requireNotNull(resolution.conversation)
 
         val imported = merged.toSession { error("no attachments") }
         val codec = SessionFileCodec()
         assertEquals(imported, codec.decodeSession(codec.encodeSession(5, 10, imported)).payload)
 
         val before = SyncManifest(conversations = listOf(b.entry))
-        val resolved = SyncManifest(conversations = listOf(resolution.primary.entry))
+        val resolved = SyncManifest(conversations = listOf(resolution.entry))
         assertTrue(differences(before, resolved).all { it.decision == Difference.Accept })
         assertTrue(differences(resolved, resolved).all { it.decision == Difference.Keep })
     }
@@ -103,9 +113,9 @@ class SyncConflictsTest {
             ),
         )
 
-        val merged = requireNotNull(resolveConflict(a, b).primary.conversation)
+        val merged = requireNotNull(resolveConflict(a, b).conversation)
 
-        assertEquals(merged, resolveConflict(b, a).primary.conversation)
+        assertEquals(merged, resolveConflict(b, a).conversation)
         assertEquals(
             listOf("a-only", "b-only", "cancelled-newer", "fired-other", "terminal-tie"),
             merged.reminders.map { it.id },
@@ -115,17 +125,16 @@ class SyncConflictsTest {
         assertEquals(REMINDER_FIRED, merged.reminders.single { it.id == "fired-other" }.status)
     }
 
-    @Test fun concurrentDeleteKeepsTheDeleteAndAnEditableCopyRegardlessOfClock() {
+    @Test fun concurrentDeleteWinsWithoutKeepingAnEditedCopy() {
         val edited = revision("writer", "保留编辑", 2)
         val deleted = ConversationRevision(localRevision(null, edited.entry.id, null, "deleter"), null)
 
         val resolution = resolveConflict(deleted, edited)
 
         assertEquals(resolution, resolveConflict(edited, deleted))
-        assertNull(resolution.primary.conversation)
-        assertNull(resolution.primary.entry.digest)
-        assertEquals(mapOf("deleter" to 1L, "writer" to 1L), resolution.primary.entry.versions)
-        assertEquals("保留编辑", resolution.copy!!.conversation!!.messages.single { !it.isDeleted }.currentContent)
+        assertNull(resolution.conversation)
+        assertNull(resolution.entry.digest)
+        assertEquals(mapOf("deleter" to 1L, "writer" to 1L), resolution.entry.versions)
     }
 
     private fun message(

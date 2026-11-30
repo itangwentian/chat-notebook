@@ -5,6 +5,7 @@ import com.chatnotebook.app.data.RecordPayload
 import com.chatnotebook.app.data.SessionFileCodec
 import com.chatnotebook.app.data.SessionRecord
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.builtins.serializer
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -89,6 +90,95 @@ class HttpSyncPeerTest {
     @Test fun noteReturnsNullForMissingConversation() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(404).setBody("""{"code":"note_not_found","message":"无"}"""))
         assertNull(peer.note("conv"))
+    }
+
+    @Test fun manifestUsesEtagAndAcceptsNotModified() = runBlocking {
+        val cache = ManifestCache()
+        val cachedPeer = HttpSyncPeer(OkHttpClient(), server.url("/").toString(), { "token" }, cache)
+        server.enqueue(
+            MockResponse()
+                .setHeader("etag", "\"manifest-1\"")
+                .setBody("""{"protocol":4,"conversations":[]}"""),
+        )
+        assertEquals(4, cachedPeer.manifest().protocol)
+
+        server.enqueue(MockResponse().setResponseCode(304))
+        assertEquals(4, cachedPeer.manifest().protocol)
+
+        server.takeRequest()
+        val cachedRequest = server.takeRequest()
+        assertEquals("\"manifest-1\"", cachedRequest.getHeader("if-none-match"))
+    }
+
+    @Test fun fetchNotesUsesSingleBatchRequest() = runBlocking {
+        val payload = syncJson.encodeToString(SyncConversation.serializer(), conversation.canonical())
+        val payloadLiteral = syncJson.encodeToString(String.serializer(), payload)
+        server.enqueue(
+            MockResponse().setBody(
+                """{"notes":[{"id":"conv","entry":${entryObject(digest, 1)},"payload":$payloadLiteral},""" +
+                    """{"id":"missing","entry":null,"payload":null}]}""",
+            ),
+        )
+
+        val notes = peer.fetchNotes(listOf("conv", "missing"))
+
+        assertEquals(conversation, notes["conv"])
+        assertNull(notes["missing"])
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/v1/sync/notes/fetch", request.path)
+        assertTrue(request.body.readUtf8().contains("\"conv\""))
+    }
+
+    @Test fun fetchNotesFallsBackWhenBatchEndpointMissing() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(404).setBody("""{"code":"not_found","message":"无"}"""))
+        server.enqueue(MockResponse().setBody(syncJson.encodeToString(SyncConversation.serializer(), conversation.canonical())))
+
+        val notes = peer.fetchNotes(listOf("conv"))
+
+        assertEquals(conversation, notes["conv"])
+        assertEquals("POST", server.takeRequest().method)
+        assertEquals("/v1/sync/notes/conv", server.takeRequest().path)
+    }
+
+    @Test fun commitAllMapsPerItemOutcomes() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"results":[""" +
+                    """{"id":"conv","status":"applied","entry":${entryObject(digest, 2)}},""" +
+                    """{"id":"conv","status":"conflict","entry":${entryObject(remoteDigest, 3)}},""" +
+                    """{"id":"conv","status":"error","code":"quota_exceeded","message":"超限"}""" +
+                    """]}""",
+            ),
+        )
+        val items = listOf(
+            SyncCommitItem(null, entry(digest, 1), conversation),
+            SyncCommitItem(entry(baseDigest, 1), entry(digest, 2), conversation),
+            SyncCommitItem(entry(baseDigest, 1), entry(digest, 3), conversation),
+        )
+
+        val outcomes = peer.commitAll(items)
+
+        assertTrue(outcomes[0] is SyncCommitOutcome.Applied)
+        assertEquals(remoteDigest, (outcomes[1] as SyncCommitOutcome.Conflict).entry?.digest)
+        assertEquals("quota_exceeded", (outcomes[2] as SyncCommitOutcome.Failed).code)
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/v1/sync/notes/batch", request.path)
+        val body = request.body.readUtf8()
+        assertTrue(body.contains("\"createOnly\":true"))
+        assertTrue(body.contains("\"baseDigest\":\"$baseDigest\""))
+    }
+
+    @Test fun commitAllFallsBackWhenBatchEndpointMissing() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(404).setBody("""{"code":"not_found","message":"无"}"""))
+        server.enqueue(MockResponse().setBody(entryJson(digest = digest, version = 1)))
+
+        val outcomes = peer.commitAll(listOf(SyncCommitItem(null, entry(digest, 1), conversation)))
+
+        assertTrue(outcomes.single() is SyncCommitOutcome.Applied)
+        assertEquals("POST", server.takeRequest().method)
+        assertEquals("/v1/sync/notes/conv", server.takeRequest().path)
     }
 
     @Test fun mapsAuthConflictAndRateLimitErrors() {

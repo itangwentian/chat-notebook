@@ -3,6 +3,8 @@ import Fastify, {
   type FastifyRequest,
   type FastifyServerOptions,
 } from 'fastify';
+import { Transform } from 'node:stream';
+import { createGunzip } from 'node:zlib';
 import { z } from 'zod';
 import { AuthService, type AuthContext } from './auth';
 import type { AppConfig } from './config';
@@ -10,8 +12,8 @@ import type { Db } from './db';
 import { ApiError } from './errors';
 import { ByteRateLimiter, SlidingWindowLimiter, enforceLimit } from './rateLimit';
 import { diskFreeBytes as defaultDiskFreeBytes } from './disk';
-import { SyncService } from './sync';
-import { maskAccountId } from './security/tokens';
+import { MAX_BATCH_ITEMS, SyncService } from './sync';
+import { maskAccountId, sha256Hex } from './security/tokens';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -60,6 +62,46 @@ const refreshSchema = z
     signature: signatureSchema,
   })
   .strict();
+
+const heartbeatSchema = z
+  .object({
+    deviceId: z.string().min(16).max(64),
+    name: z.string().min(1).max(50).optional(),
+    platform: z.string().min(1).max(30).optional(),
+  })
+  .strict();
+
+const fetchNotesSchema = z
+  .object({
+    ids: z.array(z.string().min(1).max(128)).min(1).max(MAX_BATCH_ITEMS),
+  })
+  .strict();
+
+const batchNoteSchema = z
+  .object({
+    id: z.string().min(1).max(128),
+    /** null 表示删除墓碑。 */
+    payload: z.string().nullable(),
+    digest: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
+    versions: z.record(z.string(), z.number()),
+    author: z.string().min(1).max(128),
+    baseDigest: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
+    createOnly: z.boolean().optional(),
+  })
+  .strict();
+
+const batchNotesSchema = z
+  .object({
+    items: z.array(batchNoteSchema).min(1).max(MAX_BATCH_ITEMS),
+  })
+  .strict();
+
+/** 支持 W/ 前缀与逗号分隔的 ETag 列表。 */
+function etagMatches(header: string | undefined, etag: string): boolean {
+  if (!header) return false;
+  if (header.trim() === '*') return true;
+  return header.split(',').some((part) => part.trim().replace(/^W\//, '') === etag);
+}
 
 function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
   const result = schema.safeParse(body ?? {});
@@ -149,6 +191,33 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   });
   app.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, _body, done) => {
     done(new ApiError(415, 'unsupported_media_type', '只接受 application/json 文本请求'));
+  });
+
+  // 客户端可用 Content-Encoding: gzip 压缩请求体；解压后大小仍受 bodyLimit 限制。
+  app.addHook('preParsing', async (request, _reply, payload) => {
+    const encoding = headerValue(request, 'content-encoding')?.toLowerCase();
+    if (!encoding || encoding === 'identity') return payload;
+    if (encoding !== 'gzip') {
+      throw new ApiError(415, 'unsupported_encoding', '仅支持 gzip 压缩请求');
+    }
+    const limit = config.bodyLimitBytes;
+    // 解压后的长度与压缩体长度不同，去掉 Content-Length 让解析器跳过长度校验。
+    delete request.headers['content-length'];
+    let size = 0;
+    const gunzip = createGunzip();
+    const counter = new Transform({
+      transform(chunk: Buffer, _encoding, callback) {
+        size += chunk.length;
+        if (size > limit) {
+          callback(new ApiError(413, 'payload_too_large', '解压后的请求体超过大小限制'));
+          return;
+        }
+        callback(null, chunk);
+      },
+    });
+    gunzip.on('error', () => counter.destroy(new ApiError(400, 'invalid_payload', 'gzip 请求体损坏')));
+    payload.pipe(gunzip).pipe(counter);
+    return counter;
   });
 
   app.addHook('onRequest', async (request) => {
@@ -286,6 +355,30 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     return auth.listSessions(context);
   });
 
+  app.post('/v1/devices/heartbeat', async (request, reply) => {
+    const context = await requireAuth(request);
+    const body = parseBody(heartbeatSchema, request.body);
+    auth.heartbeat(context, {
+      deviceId: body.deviceId,
+      ...(body.name ? { name: body.name } : {}),
+      ...(body.platform ? { platform: body.platform } : {}),
+    });
+    return reply.code(204).send();
+  });
+
+  app.get('/v1/devices', async (request) => {
+    const context = await requireAuth(request);
+    return { devices: auth.listDevices(context) };
+  });
+
+  app.delete('/v1/devices/:deviceId', async (request, reply) => {
+    const context = await requireAuth(request);
+    const params = request.params as { deviceId?: string };
+    if (!params.deviceId) throw new ApiError(404, 'not_found', '设备不存在');
+    auth.removeDevice(context, params.deviceId);
+    return reply.code(204).send();
+  });
+
   app.delete('/v1/sessions/:id', async (request, reply) => {
     const context = await requireAuth(request);
     const params = request.params as { id?: string };
@@ -324,9 +417,57 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
 
   // ------------------------------------------------------------------ 同步
 
-  app.get('/v1/sync/manifest', async (request) => {
+  app.get('/v1/sync/manifest', async (request, reply) => {
     const context = await requireAuth(request);
-    return sync.manifest(context.accountId);
+    const manifest = sync.manifest(context.accountId);
+    // 以序列化结果计算 ETag：内容未变时客户端带 If-None-Match 即可拿到 304，省掉整份清单。
+    const body = JSON.stringify(manifest);
+    const etag = `"${sha256Hex(Buffer.from(body, 'utf8'))}"`;
+    reply.header('etag', etag);
+    reply.header('cache-control', 'private, no-cache');
+    if (etagMatches(headerValue(request, 'if-none-match'), etag)) {
+      return reply.code(304).send();
+    }
+    reply.header('content-type', 'application/json; charset=utf-8');
+    return reply.send(body);
+  });
+
+  // 批量拉取：一次请求取回多个会话，显著减少移动网络的往返次数。
+  app.post('/v1/sync/notes/fetch', async (request, reply) => {
+    const context = await requireAuth(request);
+    const body = parseBody(fetchNotesSchema, request.body);
+    const notes = sync.getNotes(context.accountId, body.ids);
+    reply.header('content-type', 'application/json; charset=utf-8');
+    return reply.send(JSON.stringify({ notes }));
+  });
+
+  // 批量提交：逐项返回 applied / conflict / error，单项失败不影响其余条目。
+  app.post('/v1/sync/notes/batch', async (request) => {
+    const context = await requireAuth(request);
+    const body = parseBody(batchNotesSchema, request.body);
+    const now = clock();
+    // 批量不绕过限流：按条目数计次、按未压缩字节计量。
+    for (let index = 0; index < body.items.length; index += 1) {
+      enforceLimit(writeRequests.consume(`write:${context.accountId}`, now));
+    }
+    let totalBytes = 0;
+    for (const item of body.items) {
+      if (item.payload !== null) totalBytes += Buffer.byteLength(item.payload, 'utf8');
+    }
+    enforceLimit(writeBytes.consume(`bytes:${context.accountId}`, totalBytes, now));
+    const results = sync.batchApply(
+      body.items.map((item) => ({
+        accountId: context.accountId,
+        conversationId: item.id,
+        rawBody: item.payload === null ? null : Buffer.from(item.payload, 'utf8'),
+        declaredDigest: item.digest,
+        versions: item.versions,
+        author: item.author,
+        createOnly: item.createOnly ?? item.baseDigest === null,
+        baseDigest: item.baseDigest,
+      })),
+    );
+    return { results };
   });
 
   app.get('/v1/sync/notes/:id', async (request, reply) => {

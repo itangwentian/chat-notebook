@@ -104,8 +104,9 @@ fun PrivacyConsentScreen(onAgree: () -> Unit, onExit: () -> Unit) {
                 style = MaterialTheme.typography.bodyLarge,
             )
             Text(
-                text = "聊天笔记是一款本地记事工具。局域网同步默认关闭，扫码授权后仅与自己的设备直接交换笔记。" +
-                    "麦克风用于主动录音，相机用于主动扫描配对二维码。应用无需账号，不集成广告或统计 SDK。",
+                text = "聊天笔记是一款本地记事工具。局域网同步默认关闭，开启后仅与登录同一云端账户、" +
+                    "同处局域网且同时在线的设备直接交换笔记，图片与录音等附件不经过服务器。" +
+                    "麦克风用于主动录音。应用无需注册，不集成广告或统计 SDK。",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

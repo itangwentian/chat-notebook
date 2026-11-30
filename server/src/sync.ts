@@ -15,6 +15,8 @@ const MAX_MESSAGE_TEXT = 200_000;
 const MAX_MESSAGES = 20_000;
 const MAX_ATTACHMENTS_PER_MESSAGE = 20;
 const MAX_RECORD_LIST = 20_000;
+/** 单次批量拉取 / 批量提交允许的最大条目数。 */
+export const MAX_BATCH_ITEMS = 100;
 
 const CONVERSATION_KEYS = new Set([
   'id',
@@ -92,6 +94,30 @@ export interface DeleteNoteInput {
   author: string;
 }
 
+/** 批量读取的单条结果；[entry] / [payload] 为 null 表示云端不存在或已是墓碑。 */
+export interface NotePayload {
+  id: string;
+  entry: ManifestEntry | null;
+  payload: string | null;
+}
+
+/** 批量提交的单条输入；[rawBody] 为 null 表示删除墓碑。 */
+export interface BatchNoteInput {
+  accountId: string;
+  conversationId: string;
+  rawBody: Buffer | null;
+  declaredDigest: string | null;
+  versions: Record<string, number>;
+  author: string;
+  createOnly: boolean;
+  baseDigest: string | null;
+}
+
+export type BatchNoteOutcome =
+  | { id: string; status: 'applied'; entry: ManifestEntry }
+  | { id: string; status: 'conflict'; entry: ManifestEntry | null }
+  | { id: string; status: 'error'; code: string; message: string };
+
 export interface SyncServiceOptions {
   db: Db;
   config: AppConfig;
@@ -136,6 +162,102 @@ export class SyncService {
       throw new ApiError(404, 'not_found', '云端不存在该会话');
     }
     return { entry: this.toEntry(row), payload: row.payload };
+  }
+
+  /**
+   * 批量读取会话内容：一次查询取回多个会话，减少移动网络的往返次数。
+   * 缺失或墓碑的条目返回 null；总字节超过配额时整体拒绝，由客户端拆分重试。
+   */
+  getNotes(accountId: string, ids: string[]): NotePayload[] {
+    if (ids.length === 0) return [];
+    if (ids.length > MAX_BATCH_ITEMS) {
+      throw new ApiError(400, 'invalid_payload', `单次最多读取 ${MAX_BATCH_ITEMS} 个会话`);
+    }
+    const unique = [...new Set(ids)];
+    for (const id of unique) this.assertConversationId(id);
+    const placeholders = unique.map(() => '?').join(',');
+    const rows = this.db
+      .prepare(
+        `SELECT session_id, digest, versions_json, author, deleted, payload, bytes
+           FROM conversations
+          WHERE account_id = ? AND session_id IN (${placeholders})`,
+      )
+      .all(accountId, ...unique) as Array<Pick<ConversationRow, 'session_id' | 'digest' | 'versions_json' | 'author' | 'deleted' | 'payload' | 'bytes'>>;
+    const byId = new Map(rows.map((row) => [row.session_id, row]));
+    const result: NotePayload[] = [];
+    let totalBytes = 0;
+    for (const id of unique) {
+      const row = byId.get(id);
+      if (!row || row.deleted === 1 || row.payload === null) {
+        result.push({ id, entry: null, payload: null });
+        continue;
+      }
+      totalBytes += row.bytes;
+      if (totalBytes > this.config.quotas.fetchBytes) {
+        throw new ApiError(413, 'response_too_large', '批量拉取超过大小限制，请拆分为更小的批次', {
+          limitBytes: this.config.quotas.fetchBytes,
+        });
+      }
+      result.push({ id, entry: this.toEntry(row), payload: row.payload });
+    }
+    return result;
+  }
+
+  /** 批量提交：逐项执行，单条冲突或校验失败只影响该项，不中断其余条目。 */
+  batchApply(items: BatchNoteInput[]): BatchNoteOutcome[] {
+    const outcomes: BatchNoteOutcome[] = [];
+    for (const item of items) {
+      try {
+        const entry = item.rawBody === null
+          ? this.deleteNote({
+              accountId: item.accountId,
+              conversationId: item.conversationId,
+              baseDigest: item.baseDigest ?? '',
+              versions: item.versions,
+              author: item.author,
+            })
+          : this.putNote({
+              accountId: item.accountId,
+              conversationId: item.conversationId,
+              payload: this.parsePayload(item),
+              rawBody: item.rawBody,
+              declaredDigest: item.declaredDigest ?? '',
+              versions: item.versions,
+              author: item.author,
+              createOnly: item.createOnly,
+              baseDigest: item.baseDigest,
+            });
+        outcomes.push({ id: item.conversationId, status: 'applied', entry });
+      } catch (error) {
+        if (error instanceof ApiError) {
+          if (error.statusCode === 409) {
+            const entry = (error.extra.entry ?? null) as ManifestEntry | null;
+            outcomes.push({ id: item.conversationId, status: 'conflict', entry });
+          } else {
+            outcomes.push({
+              id: item.conversationId,
+              status: 'error',
+              code: error.code,
+              message: error.message,
+            });
+          }
+          continue;
+        }
+        throw error;
+      }
+    }
+    return outcomes;
+  }
+
+  private parsePayload(item: BatchNoteInput): unknown {
+    if (!item.declaredDigest) {
+      throw new ApiError(400, 'invalid_payload', '缺少内容摘要');
+    }
+    try {
+      return JSON.parse(item.rawBody!.toString('utf8'));
+    } catch {
+      throw new ApiError(400, 'invalid_payload', '请求体必须是合法 JSON');
+    }
   }
 
   putNote(input: PutNoteInput): ManifestEntry {

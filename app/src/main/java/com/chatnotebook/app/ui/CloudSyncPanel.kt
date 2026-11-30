@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.chatnotebook.app.data.sync.CLOUD_SYNC_SERVER
 import com.chatnotebook.app.data.sync.CloudAccountInfo
 import com.chatnotebook.app.data.sync.CloudCrypto
+import com.chatnotebook.app.data.sync.CloudDeviceSummary
 import com.chatnotebook.app.data.sync.CloudSessionSummary
 import com.chatnotebook.app.data.sync.CloudSyncPhase
 import com.chatnotebook.app.data.sync.CloudSyncScheduler
@@ -62,6 +63,7 @@ internal data class CloudPanelState(
     val status: CloudSyncStatus = CloudSyncStatus(),
     val account: CloudAccountInfo? = null,
     val sessions: List<CloudSessionSummary> = emptyList(),
+    val devices: List<CloudDeviceSummary> = emptyList(),
     val busy: Boolean = false,
     val message: String = "",
     val recovery: RecoveryExport? = null,
@@ -76,6 +78,7 @@ internal fun CloudSyncPanel(scheduler: CloudSyncScheduler) {
     var loggedIn by remember { mutableStateOf(scheduler.hasSession()) }
     var account by remember { mutableStateOf<CloudAccountInfo?>(null) }
     var sessions by remember { mutableStateOf(emptyList<CloudSessionSummary>()) }
+    var devices by remember { mutableStateOf(emptyList<CloudDeviceSummary>()) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var recovery by remember { mutableStateOf<RecoveryExport?>(null) }
@@ -86,6 +89,7 @@ internal fun CloudSyncPanel(scheduler: CloudSyncScheduler) {
             loggedIn = false
             account = null
             sessions = emptyList()
+            devices = emptyList()
         }
     }
 
@@ -94,6 +98,8 @@ internal fun CloudSyncPanel(scheduler: CloudSyncScheduler) {
             busy = true
             runCatching { scheduler.accountInfo() }.onSuccess { account = it }.onFailure { failed(it) }
             runCatching { scheduler.sessions() }.onSuccess { sessions = it }.onFailure { failed(it) }
+            // 旧服务端没有设备接口：失败时回退到会话聚合展示。
+            runCatching { scheduler.devices() }.onSuccess { devices = it }
             busy = false
         }
     }
@@ -108,6 +114,7 @@ internal fun CloudSyncPanel(scheduler: CloudSyncScheduler) {
             status = status,
             account = account,
             sessions = sessions,
+            devices = devices,
             busy = busy,
             message = message,
             recovery = recovery,
@@ -170,6 +177,7 @@ internal fun CloudSyncPanel(scheduler: CloudSyncScheduler) {
                 loggedIn = false
                 account = null
                 sessions = emptyList()
+                devices = emptyList()
                 busy = false
             }
         },
@@ -179,6 +187,7 @@ internal fun CloudSyncPanel(scheduler: CloudSyncScheduler) {
             loggedIn = false
             account = null
             sessions = emptyList()
+            devices = emptyList()
             recovery = null
         },
         onTogglePause = { scheduler.pause(status.phase != CloudSyncPhase.Paused) },
@@ -194,6 +203,17 @@ internal fun CloudSyncPanel(scheduler: CloudSyncScheduler) {
                 busy = false
             }
         },
+        onRemoveDevice = { deviceId ->
+            scope.launch {
+                busy = true
+                runCatching { scheduler.removeDevice(deviceId) }
+                    .onSuccess { message = "已移除该设备" }
+                    .onFailure { failed(it) }
+                runCatching { scheduler.sessions() }.onSuccess { sessions = it }
+                runCatching { scheduler.devices() }.onSuccess { devices = it }
+                busy = false
+            }
+        },
         onDeleteAccount = {
             scope.launch {
                 busy = true
@@ -203,6 +223,7 @@ internal fun CloudSyncPanel(scheduler: CloudSyncScheduler) {
                         loggedIn = false
                         account = null
                         sessions = emptyList()
+                        devices = emptyList()
                         message = "云端账户已删除，本机笔记保留"
                     }
                     .onFailure { failed(it) }
@@ -227,10 +248,12 @@ internal fun CloudSyncSection(
     onSyncNow: () -> Unit,
     onRefreshAccount: () -> Unit,
     onRevokeSessions: (List<String>) -> Unit,
+    onRemoveDevice: (String) -> Unit,
     onDeleteAccount: () -> Unit,
 ) {
     var dialog by remember { mutableStateOf<CloudDialog?>(null) }
     var pendingRevoke by remember { mutableStateOf<DeviceSessionGroup?>(null) }
+    var pendingRemove by remember { mutableStateOf<CloudDeviceSummary?>(null) }
 
     Card(
         modifier = Modifier
@@ -258,6 +281,7 @@ internal fun CloudSyncSection(
                     onTogglePause = onTogglePause,
                     onRefresh = onRefreshAccount,
                     onRevoke = { pendingRevoke = it },
+                    onRemoveDevice = { pendingRemove = it },
                     onExport = { dialog = CloudDialog.Export },
                     onLogOut = { dialog = CloudDialog.Logout },
                     onDelete = { dialog = CloudDialog.Delete },
@@ -357,6 +381,27 @@ internal fun CloudSyncSection(
             dismissButton = { TextButton(onClick = { pendingRevoke = null }) { Text("取消") } },
         )
     }
+
+    val remove = pendingRemove
+    if (remove != null) {
+        AlertDialog(
+            onDismissRequest = { pendingRemove = null },
+            title = { Text("移除设备？") },
+            text = {
+                Text(
+                    "将从云端设备列表移除「${deviceLabel(remove)}」并吊销其全部登录会话。" +
+                        "该设备的局域网同步依赖同一私钥，移除后仍可能在局域网内与你同步。",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { pendingRemove = null; onRemoveDevice(remove.deviceId) },
+                    modifier = Modifier.testTag("cloud_confirm_remove_device"),
+                ) { Text("移除设备") }
+            },
+            dismissButton = { TextButton(onClick = { pendingRemove = null }) { Text("取消") } },
+        )
+    }
 }
 
 @Composable
@@ -411,11 +456,12 @@ private fun CloudLoggedIn(
     onTogglePause: () -> Unit,
     onRefresh: () -> Unit,
     onRevoke: (DeviceSessionGroup) -> Unit,
+    onRemoveDevice: (CloudDeviceSummary) -> Unit,
     onExport: () -> Unit,
     onLogOut: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val devices = groupSessionsByDevice(state.sessions)
+    val groups = groupSessionsByDevice(state.sessions)
     Text("账户 ${state.account?.accountId ?: maskAccountId(state.accountId)}", Modifier.testTag("cloud_account_id"))
     Text("服务器 $CLOUD_SYNC_SERVER")
     Text(cloudStatusLine(state.status), Modifier.testTag("cloud_status"))
@@ -425,8 +471,15 @@ private fun CloudLoggedIn(
     state.status.retryAt?.let { Text("预计 ${formatDate(it)} 重试") }
     state.account?.let { account ->
         Text("云端用量 ${formatBytes(account.usageBytes)} / ${formatBytes(account.quotas.accountBytes)}")
-        val count = if (devices.isEmpty()) account.activeSessions else devices.size
-        Text("活跃设备 $count 台", style = MaterialTheme.typography.bodySmall)
+        Text(
+            if (state.devices.isEmpty()) {
+                val count = if (groups.isEmpty()) account.activeSessions else groups.size
+                "活跃设备 $count 台"
+            } else {
+                "活跃设备 ${state.devices.count { it.online }} / ${state.devices.size} 台"
+            },
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = onSyncNow, modifier = Modifier.testTag("cloud_sync_now")) { Text("立即同步") }
@@ -436,27 +489,32 @@ private fun CloudLoggedIn(
         TextButton(onClick = onRefresh, modifier = Modifier.testTag("cloud_refresh")) { Text("刷新用量") }
     }
     Text("已登录设备", style = MaterialTheme.typography.titleSmall)
-    if (devices.isEmpty()) {
-        Text("暂未获取到设备列表")
-    } else {
-        devices.forEach { device ->
-            Row(Modifier.fillMaxWidth()) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (device.current) "${device.label}（当前设备）" else device.label)
-                    Text(
-                        "最近活跃 ${formatDate(device.lastActiveAt)}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                if (device.current) {
-                    if (device.revocableSessions.isNotEmpty()) {
-                        TextButton(onClick = { onRevoke(device) }) { Text("清理旧登录") }
-                    }
-                } else {
-                    TextButton(onClick = { onRevoke(device) }) { Text("退出该设备") }
-                }
-            }
+    when {
+        state.devices.isNotEmpty() -> state.devices.forEach { device ->
+            val currentGroup = groups.firstOrNull { it.current }
+            DeviceRow(
+                label = deviceLabel(device) + if (device.current) "（当前设备）" else "",
+                subtitle = "${if (device.online) "在线" else "离线"} · 最近活跃 ${formatDate(device.lastSeenAt)}",
+                action = when {
+                    device.current -> currentGroup?.revocableSessions?.isNotEmpty() == true
+                    else -> true
+                },
+                actionLabel = if (device.current) "清理旧登录" else "移除设备",
+                onAction = {
+                    if (device.current) currentGroup?.let(onRevoke) else onRemoveDevice(device)
+                },
+            )
         }
+        groups.isNotEmpty() -> groups.forEach { group ->
+            DeviceRow(
+                label = if (group.current) "${group.label}（当前设备）" else group.label,
+                subtitle = "最近活跃 ${formatDate(group.lastActiveAt)}",
+                action = (group.current && group.revocableSessions.isNotEmpty()) || !group.current,
+                actionLabel = if (group.current) "清理旧登录" else "退出该设备",
+                onAction = { onRevoke(group) },
+            )
+        }
+        else -> Text("暂未获取到设备列表")
     }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = onExport, modifier = Modifier.testTag("cloud_export_recovery")) {
@@ -468,6 +526,26 @@ private fun CloudLoggedIn(
         }
     }
 }
+
+@Composable
+private fun DeviceRow(
+    label: String,
+    subtitle: String,
+    action: Boolean,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f)) {
+            Text(label)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall)
+        }
+        if (action) TextButton(onClick = onAction) { Text(actionLabel) }
+    }
+}
+
+private fun deviceLabel(device: CloudDeviceSummary): String =
+    device.name?.trim()?.takeIf { it.isNotEmpty() } ?: device.platform ?: device.deviceId.take(8)
 
 @Composable
 private fun ImportRecoveryDialog(

@@ -283,6 +283,19 @@ class CloudSyncManagerTest {
             accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
         }
 
+        override suspend fun heartbeat(accessToken: String, deviceId: String, name: String?) {
+            accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
+        }
+
+        override suspend fun devices(accessToken: String): List<CloudDeviceSummary> {
+            accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
+            return emptyList()
+        }
+
+        override suspend fun removeDevice(accessToken: String, deviceId: String) {
+            accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
+        }
+
         override suspend fun logout(accessToken: String) {
             accessTokens.remove(accessToken)
         }

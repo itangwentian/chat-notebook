@@ -30,6 +30,7 @@ const envSchema = z.object({
   QUOTA_CONVERSATION_BYTES: integer(1_048_576, 1024),
   QUOTA_CONVERSATIONS: integer(500, 1),
   QUOTA_MANIFEST_BYTES: integer(2_097_152, 1024),
+  QUOTA_FETCH_BYTES: integer(8_388_608, 1024),
 
   RATE_REGISTER_IP_HOURLY: integer(5, 1),
   RATE_REGISTER_IP_DAILY: integer(20, 1),
@@ -68,6 +69,7 @@ export interface AppConfig {
     conversationBytes: number;
     conversations: number;
     manifestBytes: number;
+    fetchBytes: number;
   };
   rateLimits: {
     registerIpHourly: number;
@@ -114,6 +116,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
       conversationBytes: env.QUOTA_CONVERSATION_BYTES,
       conversations: env.QUOTA_CONVERSATIONS,
       manifestBytes: env.QUOTA_MANIFEST_BYTES,
+      fetchBytes: env.QUOTA_FETCH_BYTES,
     },
     rateLimits: {
       registerIpHourly: env.RATE_REGISTER_IP_HOURLY,

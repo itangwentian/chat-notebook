@@ -36,23 +36,10 @@ private const val TIMEOUT_MS = 8_000
 internal const val SESSION_RETRY_MIN_MS = 500L
 internal const val SESSION_RETRY_MAX_MS = 10_000L
 
-/** 同步端口范围，避开系统临时端口段，减少与系统分配端口的冲突。 */
-internal const val LAN_PORT_BASE = 20_000
-internal const val LAN_PORT_COUNT = 9_000
-
 internal data class LanInterface(val network: Network, val address: LinkAddress) {
     fun canReach(peer: InetAddress): Boolean =
         peer != address.address && !peer.isAnyLocalAddress && !peer.isLoopbackAddress && !peer.isMulticastAddress &&
             sameSubnet(address.address.address, peer.address, address.prefixLength)
-}
-
-/**
- * 一对已配对设备共用的同步端口：两个指纹按固定顺序参与哈希，两端算出同一个端口，
- * 无需 mDNS 发现即可直连。
- */
-internal fun lanPort(first: String, second: String): Int {
-    val pair = listOf(first, second).sorted()
-    return LAN_PORT_BASE + sha256("lan-port:${pair[0]}:${pair[1]}".toByteArray()).take(4).toInt(16) % LAN_PORT_COUNT
 }
 
 internal fun sameSubnet(local: ByteArray, remote: ByteArray, prefixLength: Int): Boolean {
@@ -66,7 +53,7 @@ internal fun sameSubnet(local: ByteArray, remote: ByteArray, prefixLength: Int):
 
 /**
  * 在条件满足时维持一次网络会话。会话因服务发布、发现或监听失败而结束时，
- * 按退避重建，避免一次瞬时错误让同步或配对永久停止。
+ * 按退避重建，避免一次瞬时错误让同步永久停止。
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal fun <T> foregroundLanSessions(
@@ -143,7 +130,7 @@ internal class LanTransport(private val context: Context) {
         .build()
 
     /**
-     * 在局域网地址上绑定监听端口。传入 0 时由系统分配端口，供配对二维码携带。
+     * 在局域网地址上绑定监听端口。传入 0 时由系统分配端口，随后通过 NSD 广播真实端口。
      */
     fun bind(lan: LanInterface, port: Int = 0): Inet4Listener {
         val socket = Inet4Listener()

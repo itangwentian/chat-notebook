@@ -4,8 +4,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -29,6 +31,12 @@ internal interface CloudApi {
     suspend fun sessions(accessToken: String): List<CloudSessionSummary>
 
     suspend fun revokeSession(accessToken: String, sessionId: String)
+
+    suspend fun heartbeat(accessToken: String, deviceId: String, name: String?)
+
+    suspend fun devices(accessToken: String): List<CloudDeviceSummary>
+
+    suspend fun removeDevice(accessToken: String, deviceId: String)
 
     suspend fun logout(accessToken: String)
 
@@ -83,6 +91,21 @@ internal data class CloudSessionSummary(
     val current: Boolean = false,
 )
 
+/** 账户下注册的设备；[online] 由服务端按最近心跳判定，[current] 表示当前登录会话所在设备。 */
+@Serializable
+internal data class CloudDeviceSummary(
+    val deviceId: String,
+    val name: String? = null,
+    val platform: String? = null,
+    val createdAt: Long,
+    val lastSeenAt: Long,
+    val online: Boolean = false,
+    val current: Boolean = false,
+)
+
+@Serializable
+internal data class DevicesResponse(val devices: List<CloudDeviceSummary>)
+
 /** OkHttp 实现：只发送公钥、挑战与签名，响应错误码映射为稳定异常类型。 */
 internal class HttpCloudApi(
     private val client: OkHttpClient,
@@ -124,6 +147,22 @@ internal class HttpCloudApi(
         delete(accessToken, "v1", "sessions", sessionId)
     }
 
+    override suspend fun heartbeat(accessToken: String, deviceId: String, name: String?) {
+        // 只发送非空字段：服务端校验是严格模式，不接受 null。
+        val body = buildJsonObject {
+            put("deviceId", deviceId)
+            if (name != null) put("name", name)
+        }
+        postUnit("v1", "devices", "heartbeat", body = body.toString(), accessToken = accessToken)
+    }
+
+    override suspend fun devices(accessToken: String): List<CloudDeviceSummary> =
+        get<DevicesResponse>("v1", "devices", accessToken = accessToken).devices
+
+    override suspend fun removeDevice(accessToken: String, deviceId: String) {
+        delete(accessToken, "v1", "devices", deviceId)
+    }
+
     override suspend fun logout(accessToken: String) {
         execute(
             builder("v1", "auth", "logout")
@@ -141,7 +180,14 @@ internal class HttpCloudApi(
         )
     }
 
-    override fun peer(accessToken: String): SyncPeer = HttpSyncPeer(client, base.toString()) { accessToken }
+    override fun peer(accessToken: String): SyncPeer {
+        // 同一令牌期间的多次同步复用 ETag 缓存；令牌轮换后自然失效，且限制缓存条目数。
+        if (manifestCaches.size > MAX_MANIFEST_CACHES) manifestCaches.clear()
+        val cache = manifestCaches.getOrPut(accessToken) { ManifestCache() }
+        return HttpSyncPeer(client, base.toString(), { accessToken }, cache)
+    }
+
+    private val manifestCaches = java.util.concurrent.ConcurrentHashMap<String, ManifestCache>()
 
     private suspend inline fun <reified T> get(vararg segments: String, accessToken: String): T =
         responseJson.decodeFromString(
@@ -163,6 +209,15 @@ internal class HttpCloudApi(
 
     private suspend inline fun <reified T> post(vararg segments: String, body: String): T =
         responseJson.decodeFromString(execute(postRequest(*segments, body = body)))
+
+    private suspend fun postUnit(vararg segments: String, body: String, accessToken: String) {
+        execute(
+            builder(*segments)
+                .post(body.toRequestBody(JSON))
+                .header("authorization", "Bearer $accessToken")
+                .build(),
+        )
+    }
 
     private fun postRequest(vararg segments: String, body: String): Request =
         builder(*segments).post(body.toRequestBody(JSON)).build()
@@ -213,5 +268,6 @@ internal class HttpCloudApi(
     private companion object {
         val JSON = "application/json; charset=utf-8".toMediaType()
         val responseJson = Json(syncJson) { ignoreUnknownKeys = true }
+        const val MAX_MANIFEST_CACHES = 8
     }
 }
