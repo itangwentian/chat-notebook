@@ -20,14 +20,18 @@ internal class SyncLibrary(
         val contentByPath = mutableMapOf<String, AttachmentContent>()
         val paths = mutableMapOf<AttachmentContent, String>()
         val notes = SessionFileCodec().split(payload).mapValues { (_, part) ->
-            part.toSyncConversation { path ->
+            part.toSyncConversation { attachment ->
+                val path = attachment.relativePath
                 contentByPath.getOrPut(path) {
                     val known = state.attachmentIndex[path]
-                    val verified = try { attachments.identify(path) } catch (error: IOException) {
+                    val placeholder = cloudMissingContent(path, attachment.sizeBytes)
+                    val verified = if (placeholder != null) null else try {
+                        attachments.identify(path)
+                    } catch (error: IOException) {
                         if (known == null) throw IOException("附件无法读取，且还没有可用于恢复的同步记录", error)
                         null
                     }
-                    val identity = known ?: checkNotNull(verified)
+                    val identity = known ?: placeholder ?: checkNotNull(verified)
                     if (identity == verified) paths[identity] = path
                     identity
                 }

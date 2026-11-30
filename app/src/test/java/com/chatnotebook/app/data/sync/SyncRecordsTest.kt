@@ -105,6 +105,6 @@ class SyncRecordsTest {
 
     private fun project(
         records: RecordPayload,
-        resolve: (String) -> AttachmentContent = { error("unexpected attachment") },
+        resolve: (MessageAttachment) -> AttachmentContent = { error("unexpected attachment") },
     ) = SessionFileCodec().split(records).getValue(session.id).toSyncConversation(resolve)
 }

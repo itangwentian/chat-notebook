@@ -184,10 +184,12 @@ internal fun CloudSyncPanel(scheduler: CloudSyncScheduler) {
         onTogglePause = { scheduler.pause(status.phase != CloudSyncPhase.Paused) },
         onSyncNow = { scheduler.requestNow() },
         onRefreshAccount = refresh,
-        onRevokeSession = { id ->
+        onRevokeSessions = { ids ->
             scope.launch {
                 busy = true
-                runCatching { scheduler.revokeSession(id) }.onFailure { failed(it) }
+                ids.forEach { id ->
+                    runCatching { scheduler.revokeSession(id) }.onFailure { failed(it) }
+                }
                 runCatching { scheduler.sessions() }.onSuccess { sessions = it }
                 busy = false
             }
@@ -224,11 +226,11 @@ internal fun CloudSyncSection(
     onTogglePause: () -> Unit,
     onSyncNow: () -> Unit,
     onRefreshAccount: () -> Unit,
-    onRevokeSession: (String) -> Unit,
+    onRevokeSessions: (List<String>) -> Unit,
     onDeleteAccount: () -> Unit,
 ) {
     var dialog by remember { mutableStateOf<CloudDialog?>(null) }
-    var pendingRevoke by remember { mutableStateOf<CloudSessionSummary?>(null) }
+    var pendingRevoke by remember { mutableStateOf<DeviceSessionGroup?>(null) }
 
     Card(
         modifier = Modifier
@@ -273,7 +275,7 @@ internal fun CloudSyncSection(
             onDismissRequest = { dialog = null },
             title = { Text("创建云端身份？") },
             text = {
-                Text("将生成本机专用的密钥。私钥只保存在本机，服务器只保存公钥。创建后请立即导出恢复文件；私钥或恢复文件丢失后无法找回账户。")
+                Text("将生成本机专用的密钥。私钥只保存在本机，服务器只保存公钥。创建后请立即导出恢复文件；私钥或恢复文件丢失后无法找回账户，但不影响本机笔记与附件。")
             },
             confirmButton = {
                 TextButton(
@@ -307,7 +309,7 @@ internal fun CloudSyncSection(
         CloudDialog.Forget -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text("清除本机云端身份？") },
-            text = { Text("将删除本机保存的私钥与令牌。若尚未导出恢复文件，将永久失去该云端账户的访问权，但云端已同步的笔记不会被删除。") },
+            text = { Text("将删除本机保存的私钥与令牌。若尚未导出恢复文件，将永久失去该云端账户的访问权，但云端已同步的笔记不会被删除。本机笔记与附件不受影响，仍可离线使用。") },
             confirmButton = {
                 TextButton(
                     onClick = { dialog = null; onForgetIdentity() },
@@ -333,15 +335,24 @@ internal fun CloudSyncSection(
 
     val revoke = pendingRevoke
     if (revoke != null) {
+        val ids = revoke.revocableSessions.map { it.id }
         AlertDialog(
             onDismissRequest = { pendingRevoke = null },
-            title = { Text("退出该设备？") },
-            text = { Text("将立即吊销「${revoke.label()}」的登录会话，此操作不可撤销。") },
+            title = { Text(if (revoke.current) "清理旧登录？" else "退出该设备？") },
+            text = {
+                Text(
+                    if (revoke.current) {
+                        "将立即吊销「${revoke.label}」的 ${ids.size} 个旧登录会话，保留当前登录。"
+                    } else {
+                        "将立即吊销「${revoke.label}」的 ${ids.size} 个登录会话，此操作不可撤销。"
+                    },
+                )
+            },
             confirmButton = {
                 TextButton(
-                    onClick = { pendingRevoke = null; onRevokeSession(revoke.id) },
+                    onClick = { pendingRevoke = null; onRevokeSessions(ids) },
                     modifier = Modifier.testTag("cloud_confirm_revoke"),
-                ) { Text("退出该设备") }
+                ) { Text(if (revoke.current) "清理旧登录" else "退出该设备") }
             },
             dismissButton = { TextButton(onClick = { pendingRevoke = null }) { Text("取消") } },
         )
@@ -350,8 +361,8 @@ internal fun CloudSyncSection(
 
 @Composable
 private fun CloudNotice(onAccept: () -> Unit) {
-    Text("云端同步把笔记文字保存到 $CLOUD_SYNC_SERVER，用于多设备同步。只同步文字，不上传图片与语音。")
-    Text("账户由本机生成的密钥标识，没有邮箱和密码；私钥只保存在本机。恢复文件与私钥丢失后无法找回。")
+    Text("云端同步把笔记文字保存到 $CLOUD_SYNC_SERVER，用于多设备同步。只同步文字，不上传图片与语音。开启后随保存自动同步，并每分钟校正一次。")
+    Text("账户由本机生成的密钥标识，没有邮箱和密码；私钥只保存在本机。恢复文件与私钥丢失后无法找回云端账户，但不影响本机笔记与附件。本地数据安全由你自行负责。")
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = onAccept, modifier = Modifier.testTag("cloud_accept_notice")) {
             Text("了解并启用")
@@ -399,11 +410,12 @@ private fun CloudLoggedIn(
     onSyncNow: () -> Unit,
     onTogglePause: () -> Unit,
     onRefresh: () -> Unit,
-    onRevoke: (CloudSessionSummary) -> Unit,
+    onRevoke: (DeviceSessionGroup) -> Unit,
     onExport: () -> Unit,
     onLogOut: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val devices = groupSessionsByDevice(state.sessions)
     Text("账户 ${state.account?.accountId ?: maskAccountId(state.accountId)}", Modifier.testTag("cloud_account_id"))
     Text("服务器 $CLOUD_SYNC_SERVER")
     Text(cloudStatusLine(state.status), Modifier.testTag("cloud_status"))
@@ -413,7 +425,8 @@ private fun CloudLoggedIn(
     state.status.retryAt?.let { Text("预计 ${formatDate(it)} 重试") }
     state.account?.let { account ->
         Text("云端用量 ${formatBytes(account.usageBytes)} / ${formatBytes(account.quotas.accountBytes)}")
-        Text("活跃设备 ${account.activeSessions} 台", style = MaterialTheme.typography.bodySmall)
+        val count = if (devices.isEmpty()) account.activeSessions else devices.size
+        Text("活跃设备 $count 台", style = MaterialTheme.typography.bodySmall)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = onSyncNow, modifier = Modifier.testTag("cloud_sync_now")) { Text("立即同步") }
@@ -423,20 +436,24 @@ private fun CloudLoggedIn(
         TextButton(onClick = onRefresh, modifier = Modifier.testTag("cloud_refresh")) { Text("刷新用量") }
     }
     Text("已登录设备", style = MaterialTheme.typography.titleSmall)
-    if (state.sessions.isEmpty()) {
+    if (devices.isEmpty()) {
         Text("暂未获取到设备列表")
     } else {
-        state.sessions.forEach { session ->
+        devices.forEach { device ->
             Row(Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
-                    Text(session.label())
+                    Text(if (device.current) "${device.label}（当前设备）" else device.label)
                     Text(
-                        "最近活跃 ${formatDate(session.lastActiveAt)}",
+                        "最近活跃 ${formatDate(device.lastActiveAt)}",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                if (!session.current) {
-                    TextButton(onClick = { onRevoke(session) }) { Text("退出该设备") }
+                if (device.current) {
+                    if (device.revocableSessions.isNotEmpty()) {
+                        TextButton(onClick = { onRevoke(device) }) { Text("清理旧登录") }
+                    }
+                } else {
+                    TextButton(onClick = { onRevoke(device) }) { Text("退出该设备") }
                 }
             }
         }
@@ -476,7 +493,7 @@ private fun ImportRecoveryDialog(
         title = { Text("导入恢复文件") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("粘贴恢复文件内容，或从文件选择。导入会替换本机当前身份。")
+                Text("粘贴恢复文件内容，或从文件选择。导入会替换本机当前身份，本机笔记与附件不受影响。")
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
@@ -610,9 +627,30 @@ private fun ExportRecoveryDialog(
 
 private enum class CloudDialog { Create, Import, Export, Logout, Forget, Delete }
 
-private fun CloudSessionSummary.label(): String {
-    val name = deviceName ?: platform ?: "未知设备"
-    return if (current) "$name（当前设备）" else name
+/** 同一台设备重复登录产生的多个会话在列表中合并为一条。 */
+internal data class DeviceSessionGroup(
+    val label: String,
+    val sessions: List<CloudSessionSummary>,
+) {
+    val current: Boolean get() = sessions.any { it.current }
+    val lastActiveAt: Long get() = sessions.maxOf { it.lastActiveAt }
+    val revocableSessions: List<CloudSessionSummary> get() = sessions.filterNot { it.current }
+}
+
+internal fun groupSessionsByDevice(sessions: List<CloudSessionSummary>): List<DeviceSessionGroup> {
+    val grouped = LinkedHashMap<String, MutableList<CloudSessionSummary>>()
+    sessions.forEach { session ->
+        val key = session.deviceName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: session.platform
+            ?: session.id
+        grouped.getOrPut(key) { mutableListOf() }.add(session)
+    }
+    return grouped.values.map { members ->
+        DeviceSessionGroup(
+            label = members.first().let { it.deviceName ?: it.platform ?: "未知设备" },
+            sessions = members.sortedByDescending { it.lastActiveAt },
+        )
+    }
 }
 
 internal fun maskAccountId(accountId: String?): String {

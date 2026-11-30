@@ -1,0 +1,612 @@
+import crypto from 'node:crypto';
+import type { AppConfig } from './config';
+import type { Db } from './db';
+import { ApiError } from './errors';
+import { SlidingWindowLimiter, enforceLimit } from './rateLimit';
+import {
+  buildAuthMessage,
+  buildDeleteAccountMessage,
+  buildRefreshMessage,
+  hashToken,
+  isValidAccountId,
+  parseP256PublicKey,
+  randomToken,
+  sha256Hex,
+  verifyP256Signature,
+} from './security/tokens';
+
+export type ChallengePurpose = 'login' | 'delete_account';
+
+export interface AuthContext {
+  /** 账户内部主键（accounts.id），供同步等内部逻辑使用。 */
+  accountId: string;
+  /** 对外账户标识：sha256(SPKI DER) 的小写十六进制。 */
+  publicAccountId: string;
+  sessionId: string;
+  status: string;
+}
+
+export interface IssuedSession {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+  accountId: string;
+  sessionId: string;
+}
+
+export interface ChallengeResult {
+  challengeId: string;
+  nonce: string;
+  expiresAt: number;
+}
+
+export interface SessionSummary {
+  id: string;
+  deviceName: string | null;
+  platform: string | null;
+  createdAt: number;
+  lastActiveAt: number;
+  current: boolean;
+}
+
+export interface AccountSummary {
+  accountId: string;
+  status: string;
+  usageBytes: number;
+  createdAt: number;
+  activeSessions: number;
+}
+
+interface AccountRow {
+  id: string;
+  account_id: string;
+  public_key_spki: string;
+  status: string;
+  usage_bytes: number;
+  created_at: number;
+  updated_at: number;
+}
+
+interface ChallengeRow {
+  id: string;
+  account_id: string;
+  purpose: string;
+  nonce_hash: string;
+  expires_at: number;
+  used_at: number | null;
+  created_at: number;
+}
+
+interface SessionRow {
+  id: string;
+  account_id: string;
+  device_name: string | null;
+  platform: string | null;
+  refresh_family_id: string;
+  last_active_at: number;
+  revoked_at: number | null;
+  created_at: number;
+}
+
+interface RefreshTokenRow {
+  token_hash: string;
+  session_id: string;
+  family_id: string;
+  expires_at: number;
+  used_at: number | null;
+  revoked_at: number | null;
+  created_at: number;
+}
+
+interface AccessTokenRow {
+  accountId: string;
+  publicAccountId: string;
+  status: string;
+  sessionId: string;
+  revokedAt: number | null;
+  expiresAt: number;
+}
+
+interface LoginFailure {
+  count: number;
+  lockedUntil: number;
+}
+
+export interface AuthServiceOptions {
+  db: Db;
+  config: AppConfig;
+  clock?: () => number;
+}
+
+export class AuthService {
+  private readonly db: Db;
+  private readonly config: AppConfig;
+  private readonly clock: () => number;
+  /**
+   * 挑战 nonce 由 challengeId 通过进程内密钥派生，数据库只保存它的 SHA-256。
+   * 进程重启后旧挑战自动失效（TTL 仅 120 秒），不会留下可复用的明文 nonce。
+   */
+  private readonly challengeSecret = crypto.randomBytes(32);
+  private readonly failures = new Map<string, LoginFailure>();
+  private readonly registerIpHourly: SlidingWindowLimiter;
+  private readonly registerIpDaily: SlidingWindowLimiter;
+  private readonly challengeIpMinute: SlidingWindowLimiter;
+  private readonly challengeAccountMinute: SlidingWindowLimiter;
+  private readonly loginIpMinute: SlidingWindowLimiter;
+
+  constructor(options: AuthServiceOptions) {
+    this.db = options.db;
+    this.config = options.config;
+    this.clock = options.clock ?? (() => Date.now());
+    this.registerIpHourly = new SlidingWindowLimiter(this.config.rateLimits.registerIpHourly, 60 * 60 * 1000);
+    this.registerIpDaily = new SlidingWindowLimiter(this.config.rateLimits.registerIpDaily, 24 * 60 * 60 * 1000);
+    this.challengeIpMinute = new SlidingWindowLimiter(this.config.rateLimits.challengeIpMinute, 60 * 1000);
+    this.challengeAccountMinute = new SlidingWindowLimiter(
+      this.config.rateLimits.challengeAccountMinute,
+      60 * 1000,
+    );
+    this.loginIpMinute = new SlidingWindowLimiter(this.config.rateLimits.loginIpMinute, 60 * 1000);
+  }
+
+  register(input: {
+    publicKey: string;
+    ip: string;
+    deviceName?: string;
+    platform?: string;
+  }): { accountId: string; created: boolean } {
+    const now = this.clock();
+    enforceLimit(this.registerIpHourly.consume(`ip:${input.ip}`, now));
+    enforceLimit(this.registerIpDaily.consume(`ip:${input.ip}`, now));
+
+    let parsed: ReturnType<typeof parseP256PublicKey>;
+    try {
+      parsed = parseP256PublicKey(input.publicKey);
+    } catch {
+      throw new ApiError(400, 'invalid_payload', '公钥必须是 P-256 SPKI DER 的 Base64URL 编码');
+    }
+
+    const accountId = sha256Hex(parsed.der);
+    const encoded = parsed.der.toString('base64url');
+    const existing = this.findAccountByPublicId(accountId);
+    if (existing) {
+      return { accountId: existing.account_id, created: false };
+    }
+    if (this.findAccountByPublicKey(encoded)) {
+      // 同一公钥的规范化编码必然得到同一 accountId；此分支只用于防御异常数据。
+      return { accountId, created: false };
+    }
+
+    try {
+      this.db
+        .prepare(
+          `INSERT INTO accounts (id, account_id, public_key_spki, status, usage_bytes, created_at, updated_at)
+           VALUES (?, ?, ?, 'active', 0, ?, ?)`,
+        )
+        .run(crypto.randomUUID(), accountId, encoded, now, now);
+      return { accountId, created: true };
+    } catch (error) {
+      if ((error as { code?: string }).code?.startsWith('SQLITE_CONSTRAINT')) {
+        const raced = this.findAccountByPublicId(accountId);
+        if (raced) return { accountId: raced.account_id, created: false };
+      }
+      throw error;
+    }
+  }
+
+  challenge(input: { accountId: string; purpose?: ChallengePurpose; ip: string }): ChallengeResult {
+    const now = this.clock();
+    const purpose = input.purpose ?? 'login';
+    enforceLimit(this.challengeIpMinute.consume(`ip:${input.ip}`, now));
+    if (!isValidAccountId(input.accountId)) {
+      throw new ApiError(400, 'invalid_payload', '账户标识格式不正确');
+    }
+    const account = this.findAccountByPublicId(input.accountId);
+    if (!account) {
+      throw new ApiError(404, 'account_not_found', '账户不存在');
+    }
+    enforceLimit(this.challengeAccountMinute.consume(`account:${account.account_id}`, now));
+
+    const challengeId = crypto.randomBytes(16).toString('base64url');
+    const nonce = this.deriveNonce(challengeId, purpose);
+    const expiresAt = now + this.config.tokens.challengeTtlMs;
+    this.db
+      .prepare(
+        `INSERT INTO auth_challenges (id, account_id, purpose, nonce_hash, expires_at, used_at, created_at)
+         VALUES (?, ?, ?, ?, ?, NULL, ?)`,
+      )
+      .run(challengeId, account.account_id, purpose, sha256Hex(nonce), expiresAt, now);
+    return { challengeId, nonce, expiresAt };
+  }
+
+  login(input: {
+    challengeId: string;
+    signature: string;
+    ip: string;
+    deviceName?: string;
+    platform?: string;
+  }): IssuedSession {
+    const now = this.clock();
+    enforceLimit(this.loginIpMinute.consume(`ip:${input.ip}`, now));
+
+    const challenge = this.getChallenge(input.challengeId);
+    if (!challenge || challenge.purpose !== 'login') {
+      throw new ApiError(401, 'challenge_expired', '挑战已失效，请重新获取');
+    }
+    if (challenge.used_at !== null) {
+      throw new ApiError(401, 'challenge_used', '挑战已被使用，请重新获取');
+    }
+    // 原子消费挑战：并发请求只有一个能拿到 changes === 1。
+    this.markChallengeUsed(challenge.id, now);
+    this.ensureNotLocked(challenge.account_id, now);
+    if (challenge.expires_at <= now) {
+      throw new ApiError(401, 'challenge_expired', '挑战已过期，请重新获取');
+    }
+
+    const account = this.findAccountByPublicId(challenge.account_id);
+    if (!account) {
+      throw new ApiError(404, 'account_not_found', '账户不存在');
+    }
+    if (account.status !== 'active') {
+      throw new ApiError(403, 'account_disabled', '账户已被停用');
+    }
+
+    const nonce = this.deriveNonce(challenge.id, 'login');
+    if (sha256Hex(nonce) !== challenge.nonce_hash) {
+      throw new ApiError(401, 'challenge_expired', '挑战已失效，请重新获取');
+    }
+    const publicKey = crypto.createPublicKey({
+      key: Buffer.from(account.public_key_spki, 'base64url'),
+      format: 'der',
+      type: 'spki',
+    });
+    if (!verifyP256Signature(publicKey, buildAuthMessage(challenge.id, nonce), input.signature)) {
+      this.recordFailure(account.account_id);
+      throw new ApiError(401, 'invalid_signature', '签名校验失败');
+    }
+    this.failures.delete(account.account_id);
+    return this.createSession(account, input.deviceName, input.platform);
+  }
+
+  refresh(input: { refreshToken: string; signature: string; ip: string }): IssuedSession {
+    const now = this.clock();
+    enforceLimit(this.loginIpMinute.consume(`refresh:${input.ip}`, now));
+
+    const row = this.db
+      .prepare('SELECT * FROM refresh_tokens WHERE token_hash = ?')
+      .get(hashToken(input.refreshToken)) as RefreshTokenRow | undefined;
+    if (!row) {
+      throw new ApiError(401, 'token_invalid', '刷新令牌无效');
+    }
+    if (row.used_at !== null) {
+      this.revokeFamily(row.family_id, now);
+      throw new ApiError(401, 'token_reused', '刷新令牌已被使用，已吊销该会话族');
+    }
+    if (row.revoked_at !== null) {
+      throw new ApiError(401, 'token_invalid', '刷新令牌已失效');
+    }
+    if (row.expires_at <= now) {
+      throw new ApiError(401, 'token_expired', '刷新令牌已过期');
+    }
+
+    const session = this.getSession(row.session_id);
+    if (!session || session.revoked_at !== null) {
+      throw new ApiError(401, 'token_invalid', '会话已失效');
+    }
+    const account = this.findAccountById(session.account_id);
+    if (!account) {
+      throw new ApiError(401, 'token_invalid', '账户不存在');
+    }
+    if (account.status !== 'active') {
+      throw new ApiError(403, 'account_disabled', '账户已被停用');
+    }
+    this.ensureNotLocked(account.account_id, now);
+
+    const publicKey = crypto.createPublicKey({
+      key: Buffer.from(account.public_key_spki, 'base64url'),
+      format: 'der',
+      type: 'spki',
+    });
+    if (!verifyP256Signature(publicKey, buildRefreshMessage(input.refreshToken), input.signature)) {
+      this.recordFailure(account.account_id);
+      throw new ApiError(401, 'invalid_signature', '签名校验失败');
+    }
+    this.failures.delete(account.account_id);
+
+    const accessToken = randomToken(32);
+    const refreshToken = randomToken(32);
+    const accessExpiresAt = now + this.config.tokens.accessTtlMs;
+    const refreshExpiresAt = now + this.config.tokens.refreshTtlMs;
+    this.db.transaction(() => {
+      const changed = this.db
+        .prepare('UPDATE refresh_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL')
+        .run(now, row.token_hash);
+      if (changed.changes !== 1) {
+        throw new ApiError(401, 'token_reused', '刷新令牌已被使用');
+      }
+      this.db
+        .prepare(
+          `INSERT INTO refresh_tokens (token_hash, session_id, family_id, expires_at, used_at, revoked_at, created_at)
+           VALUES (?, ?, ?, ?, NULL, NULL, ?)`,
+        )
+        .run(hashToken(refreshToken), row.session_id, row.family_id, refreshExpiresAt, now);
+      this.db
+        .prepare(
+          `INSERT INTO access_tokens (token_hash, session_id, account_id, expires_at, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(hashToken(accessToken), row.session_id, account.id, accessExpiresAt, now);
+      this.db.prepare('UPDATE sessions SET last_active_at = ? WHERE id = ?').run(now, row.session_id);
+    })();
+
+    return {
+      accessToken,
+      refreshToken,
+      expiresIn: Math.floor(this.config.tokens.accessTtlMs / 1000),
+      accountId: account.account_id,
+      sessionId: row.session_id,
+    };
+  }
+
+  logout(context: AuthContext): void {
+    this.revokeSession(context, context.sessionId);
+  }
+
+  authenticate(token: string): AuthContext {
+    const row = this.db
+      .prepare(
+        `SELECT a.id AS accountId, a.account_id AS publicAccountId, a.status AS status,
+                s.id AS sessionId, s.revoked_at AS revokedAt, t.expires_at AS expiresAt
+         FROM access_tokens t
+         JOIN sessions s ON s.id = t.session_id
+         JOIN accounts a ON a.id = t.account_id
+         WHERE t.token_hash = ?`,
+      )
+      .get(hashToken(token)) as AccessTokenRow | undefined;
+    if (!row) {
+      throw new ApiError(401, 'unauthorized', '缺少或无效的访问令牌');
+    }
+    const now = this.clock();
+    if (row.expiresAt <= now) {
+      throw new ApiError(401, 'token_expired', '访问令牌已过期');
+    }
+    if (row.revokedAt !== null) {
+      throw new ApiError(401, 'unauthorized', '会话已失效');
+    }
+    if (row.status !== 'active') {
+      throw new ApiError(403, 'account_disabled', '账户已被停用');
+    }
+    this.db.prepare('UPDATE sessions SET last_active_at = ? WHERE id = ?').run(now, row.sessionId);
+    return {
+      accountId: row.accountId,
+      publicAccountId: row.publicAccountId,
+      sessionId: row.sessionId,
+      status: row.status,
+    };
+  }
+
+  listSessions(context: AuthContext): SessionSummary[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, device_name, platform, created_at, last_active_at
+         FROM sessions
+         WHERE account_id = ? AND revoked_at IS NULL
+         ORDER BY created_at DESC, id DESC`,
+      )
+      .all(context.accountId) as Array<{
+      id: string;
+      device_name: string | null;
+      platform: string | null;
+      created_at: number;
+      last_active_at: number;
+    }>;
+    return rows.map((row) => ({
+      id: row.id,
+      deviceName: row.device_name,
+      platform: row.platform,
+      createdAt: row.created_at,
+      lastActiveAt: row.last_active_at,
+      current: row.id === context.sessionId,
+    }));
+  }
+
+  revokeSession(context: AuthContext, sessionId: string): void {
+    const session = this.getSession(sessionId);
+    if (!session || session.account_id !== context.accountId) {
+      throw new ApiError(404, 'not_found', '会话不存在');
+    }
+    const now = this.clock();
+    this.db.transaction(() => {
+      this.db
+        .prepare('UPDATE sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
+        .run(now, sessionId);
+      this.db.prepare('DELETE FROM access_tokens WHERE session_id = ?').run(sessionId);
+      this.db
+        .prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE session_id = ? AND revoked_at IS NULL')
+        .run(now, sessionId);
+    })();
+  }
+
+  getAccountSummary(context: AuthContext): AccountSummary {
+    const account = this.findAccountById(context.accountId);
+    if (!account) {
+      throw new ApiError(401, 'unauthorized', '账户不存在');
+    }
+    const activeSessions = (
+      this.db
+        .prepare('SELECT COUNT(*) AS count FROM sessions WHERE account_id = ? AND revoked_at IS NULL')
+        .get(account.id) as { count: number }
+    ).count;
+    return {
+      accountId: account.account_id,
+      status: account.status,
+      usageBytes: account.usage_bytes,
+      createdAt: account.created_at,
+      activeSessions,
+    };
+  }
+
+  deleteAccount(context: AuthContext, challengeId: string, signature: string): void {
+    const now = this.clock();
+    const challenge = this.getChallenge(challengeId);
+    if (!challenge || challenge.purpose !== 'delete_account') {
+      throw new ApiError(401, 'challenge_expired', '挑战已失效，请重新获取');
+    }
+    if (challenge.used_at !== null) {
+      throw new ApiError(401, 'challenge_used', '挑战已被使用，请重新获取');
+    }
+    // 原子消费挑战：并发请求只有一个能拿到 changes === 1。
+    this.markChallengeUsed(challenge.id, now);
+    if (challenge.expires_at <= now) {
+      throw new ApiError(401, 'challenge_expired', '挑战已过期，请重新获取');
+    }
+    if (challenge.account_id !== context.publicAccountId) {
+      throw new ApiError(401, 'challenge_expired', '挑战与当前账户不匹配');
+    }
+    const account = this.findAccountById(context.accountId);
+    if (!account) {
+      throw new ApiError(401, 'unauthorized', '账户不存在');
+    }
+    const nonce = this.deriveNonce(challenge.id, 'delete_account');
+    if (sha256Hex(nonce) !== challenge.nonce_hash) {
+      throw new ApiError(401, 'challenge_expired', '挑战已失效，请重新获取');
+    }
+    const publicKey = crypto.createPublicKey({
+      key: Buffer.from(account.public_key_spki, 'base64url'),
+      format: 'der',
+      type: 'spki',
+    });
+    if (!verifyP256Signature(publicKey, buildDeleteAccountMessage(challenge.id, nonce), signature)) {
+      throw new ApiError(401, 'invalid_signature', '签名校验失败');
+    }
+
+    this.db.transaction(() => {
+      this.db.prepare('DELETE FROM auth_challenges WHERE account_id = ?').run(account.account_id);
+      // 外键级联会清理 conversations / sessions / access_tokens / refresh_tokens。
+      this.db.prepare('DELETE FROM accounts WHERE id = ?').run(account.id);
+    })();
+    this.failures.delete(account.account_id);
+  }
+
+  // ------------------------------------------------------------------ 内部辅助
+
+  private deriveNonce(challengeId: string, purpose: ChallengePurpose): string {
+    return crypto
+      .createHmac('sha256', this.challengeSecret)
+      .update(`${purpose}:${challengeId}`)
+      .digest('base64url');
+  }
+
+  private createSession(account: AccountRow, deviceName?: string, platform?: string): IssuedSession {
+    const now = this.clock();
+    const sessionId = crypto.randomUUID();
+    const familyId = sessionId;
+    const accessToken = randomToken(32);
+    const refreshToken = randomToken(32);
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT INTO sessions (id, account_id, device_name, platform, refresh_family_id, last_active_at, revoked_at, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, NULL, ?)`,
+        )
+        .run(sessionId, account.id, deviceName ?? null, platform ?? null, familyId, now, now);
+      this.db
+        .prepare(
+          `INSERT INTO refresh_tokens (token_hash, session_id, family_id, expires_at, used_at, revoked_at, created_at)
+           VALUES (?, ?, ?, ?, NULL, NULL, ?)`,
+        )
+        .run(
+          hashToken(refreshToken),
+          sessionId,
+          familyId,
+          now + this.config.tokens.refreshTtlMs,
+          now,
+        );
+      this.db
+        .prepare(
+          `INSERT INTO access_tokens (token_hash, session_id, account_id, expires_at, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(hashToken(accessToken), sessionId, account.id, now + this.config.tokens.accessTtlMs, now);
+    })();
+    return {
+      accessToken,
+      refreshToken,
+      expiresIn: Math.floor(this.config.tokens.accessTtlMs / 1000),
+      accountId: account.account_id,
+      sessionId,
+    };
+  }
+
+  private revokeFamily(familyId: string, now: number): void {
+    this.db.transaction(() => {
+      this.db
+        .prepare('UPDATE sessions SET revoked_at = ? WHERE refresh_family_id = ? AND revoked_at IS NULL')
+        .run(now, familyId);
+      this.db
+        .prepare(
+          'DELETE FROM access_tokens WHERE session_id IN (SELECT id FROM sessions WHERE refresh_family_id = ?)',
+        )
+        .run(familyId);
+      this.db
+        .prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL')
+        .run(now, familyId);
+    })();
+  }
+
+  private markChallengeUsed(challengeId: string, now: number): void {
+    const result = this.db
+      .prepare('UPDATE auth_challenges SET used_at = ? WHERE id = ? AND used_at IS NULL')
+      .run(now, challengeId);
+    if (result.changes !== 1) {
+      throw new ApiError(401, 'challenge_used', '挑战已被使用，请重新获取');
+    }
+  }
+
+  private ensureNotLocked(publicAccountId: string, now: number): void {
+    const failure = this.failures.get(publicAccountId);
+    if (!failure || failure.lockedUntil === 0) return;
+    if (failure.lockedUntil > now) {
+      throw new ApiError(429, 'rate_limited', '登录失败次数过多，请稍后再试', {
+        retryAfterSeconds: Math.max(1, Math.ceil((failure.lockedUntil - now) / 1000)),
+      });
+    }
+    this.failures.delete(publicAccountId);
+  }
+
+  private recordFailure(publicAccountId: string): void {
+    const now = this.clock();
+    const current = this.failures.get(publicAccountId);
+    const count = (current?.count ?? 0) + 1;
+    if (count >= this.config.auth.maxFailures) {
+      this.failures.set(publicAccountId, { count: 0, lockedUntil: now + this.config.auth.lockoutMs });
+      return;
+    }
+    this.failures.set(publicAccountId, { count, lockedUntil: 0 });
+  }
+
+  private findAccountByPublicId(accountId: string): AccountRow | undefined {
+    return this.db.prepare('SELECT * FROM accounts WHERE account_id = ?').get(accountId) as
+      | AccountRow
+      | undefined;
+  }
+
+  private findAccountByPublicKey(encoded: string): AccountRow | undefined {
+    return this.db.prepare('SELECT * FROM accounts WHERE public_key_spki = ?').get(encoded) as
+      | AccountRow
+      | undefined;
+  }
+
+  private findAccountById(id: string): AccountRow | undefined {
+    return this.db.prepare('SELECT * FROM accounts WHERE id = ?').get(id) as AccountRow | undefined;
+  }
+
+  private getChallenge(id: string): ChallengeRow | undefined {
+    return this.db.prepare('SELECT * FROM auth_challenges WHERE id = ?').get(id) as
+      | ChallengeRow
+      | undefined;
+  }
+
+  private getSession(id: string): SessionRow | undefined {
+    return this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as SessionRow | undefined;
+  }
+}

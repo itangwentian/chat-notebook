@@ -133,7 +133,7 @@ internal data class SyncConversation(
 }
 
 internal fun SessionFilePayload.toSyncConversation(
-    attachmentContent: (String) -> AttachmentContent,
+    attachmentContent: (MessageAttachment) -> AttachmentContent,
 ): SyncConversation = SyncConversation(
     id = session.id,
     title = session.title,
@@ -150,7 +150,7 @@ internal fun SessionFilePayload.toSyncConversation(
                     it.mimeType,
                     it.durationMs,
                     it.createdAt,
-                    attachmentContent(it.relativePath),
+                    attachmentContent(it),
                     it.fileName,
                 )
             },

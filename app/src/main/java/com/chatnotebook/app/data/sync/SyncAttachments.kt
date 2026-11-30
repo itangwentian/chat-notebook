@@ -29,7 +29,7 @@ internal class SyncAttachments(private val store: AttachmentStore, private val c
         val paths = required.distinctBy { it.content }.associate { item ->
             val known = available[item.content]?.takeIf { verify(it, item.content) }
             if (known == null) missing += item.content
-            item.content to (known ?: attachmentRelativePath("cloud-missing-${item.content.sha256}"))
+            item.content to (known ?: cloudMissingPath(item.content))
         }
         return PreparedSyncAttachments(paths, emptyList(), store, missing)
     }
@@ -118,6 +118,21 @@ internal class SyncAttachments(private val store: AttachmentStore, private val c
         else -> if (item.kind == "audio") "m4a" else "jpg"
     }
 }
+
+private val cloudMissingPattern =
+    Regex("^${Regex.escape(ATTACHMENT_DIRECTORY)}cloud-missing-([0-9a-f]{64})$")
+
+private fun cloudMissingPath(content: AttachmentContent): String =
+    attachmentRelativePath("cloud-missing-${content.sha256}")
+
+/**
+ * 云端通道不下载附件，缺失附件在会话文件里写入占位路径。
+ * 快照需要按占位路径还原原始摘要，否则摘要与云端记录不一致且每次同步都会失败。
+ */
+internal fun cloudMissingContent(path: String, sizeBytes: Long): AttachmentContent? =
+    cloudMissingPattern.matchEntire(path)?.groupValues?.get(1)?.let { sha ->
+        runCatching { AttachmentContent(sha, sizeBytes) }.getOrNull()
+    }
 
 internal class PreparedSyncAttachments(
     val paths: Map<AttachmentContent, String>,

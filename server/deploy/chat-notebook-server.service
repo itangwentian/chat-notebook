@@ -1,0 +1,26 @@
+[Unit]
+Description=Chat Notebook cloud sync server
+Documentation=https://github.com/example/chat-notebook-server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=chat-notebook
+Group=chat-notebook
+WorkingDirectory=/opt/chat-notebook-server
+EnvironmentFile=/etc/chat-notebook/server.env
+ExecStart=/usr/bin/node /opt/chat-notebook-server/dist/index.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/chat-notebook
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

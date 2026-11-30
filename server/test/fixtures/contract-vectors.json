@@ -1,0 +1,25 @@
+{
+  "protocol": 4,
+  "note": "客户端 SyncConversation.canonical() 经 syncJson(encodeDefaults=true) 序列化后的字节必须与 canonicalJson 完全一致，服务端按其 UTF-8 字节计算 SHA-256。",
+  "conversations": [
+    {
+      "id": "contract-sample",
+      "canonicalJson": "{\"id\":\"contract-sample\",\"title\":\"契约样例\",\"createdAt\":1700000000000,\"updatedAt\":1700000001000,\"messages\":[{\"id\":\"msg-1\",\"role\":\"user\",\"rawContent\":\"hello\",\"currentContent\":\"hello\",\"contentVersion\":1,\"createdAt\":1700000000000,\"updatedAt\":1700000000000,\"isDeleted\":false,\"formatSegments\":[],\"attachments\":[]}],\"editHistory\":[],\"quotes\":[],\"reactions\":[],\"mergeRelations\":[],\"messageMerges\":[],\"document\":null}",
+      "sha256": "d397d1ad0c467d462e60bd5bb706d9d82172debd38fbeca697d9b02602c6fad0",
+      "versions": { "device-a": 3, "device-b": 2 },
+      "author": "device-a"
+    },
+    {
+      "id": "contract-attachment",
+      "canonicalJson": "{\"id\":\"contract-attachment\",\"title\":\"附件元数据\",\"createdAt\":1700000000000,\"updatedAt\":1700000002000,\"messages\":[{\"id\":\"msg-1\",\"role\":\"user\",\"rawContent\":\"file\",\"currentContent\":\"file\",\"contentVersion\":2,\"createdAt\":1700000000000,\"updatedAt\":1700000002000,\"isDeleted\":false,\"formatSegments\":[],\"attachments\":[{\"id\":\"att-1\",\"kind\":\"file\",\"mimeType\":\"application/pdf\",\"durationMs\":0,\"createdAt\":1700000000000,\"content\":{\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"sizeBytes\":1024},\"fileName\":\"spec.pdf\"}]}],\"editHistory\":[],\"quotes\":[],\"reactions\":[],\"mergeRelations\":[],\"messageMerges\":[],\"document\":null}",
+      "sha256": "a61bbad0073c4c17ca9222c80d69a03078dbda813442e97652891fb9c9b5f9f7",
+      "versions": { "device-a": 5 },
+      "author": "device-a"
+    }
+  ],
+  "tombstone": {
+    "id": "contract-sample",
+    "versions": { "device-a": 4, "device-b": 2 },
+    "author": "device-b"
+  }
+}

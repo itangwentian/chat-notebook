@@ -44,7 +44,7 @@ class CloudSyncSettingsTest {
         var toggled = false
         var synced = false
         var refreshed = false
-        var revoked: String? = null
+        var revoked: List<String>? = null
         var deleted = false
     }
 
@@ -68,7 +68,7 @@ class CloudSyncSettingsTest {
                     onTogglePause = { recorder.toggled = true },
                     onSyncNow = { recorder.synced = true },
                     onRefreshAccount = { recorder.refreshed = true },
-                    onRevokeSession = { recorder.revoked = it },
+                    onRevokeSessions = { recorder.revoked = it },
                     onDeleteAccount = { recorder.deleted = true },
                 )
             }
@@ -166,7 +166,7 @@ class CloudSyncSettingsTest {
 
         compose.onNodeWithText("退出该设备").performClick()
         compose.onNodeWithTag("cloud_confirm_revoke").performClick()
-        assertEquals("s2", recorder.revoked)
+        assertEquals(listOf("s2"), recorder.revoked)
 
         compose.onNodeWithTag("cloud_logout").performClick()
         compose.onNodeWithText("本机笔记与云端身份保留", substring = true).assertIsDisplayed()
@@ -177,6 +177,44 @@ class CloudSyncSettingsTest {
         compose.onNodeWithText("此操作不可撤销", substring = true).assertIsDisplayed()
         compose.onNodeWithTag("cloud_confirm_delete").performClick()
         assertTrue(recorder.deleted)
+    }
+
+    @Test
+    fun duplicateLoginsOfSameDeviceCollapseIntoOneRow() {
+        val recorder = Recorder()
+        val account = CloudAccountInfo(
+            accountId = "a",
+            createdAt = 0,
+            usageBytes = 0,
+            quotas = CloudQuotas(accountBytes = 1024L, conversationBytes = 1024L, conversations = 20, manifestBytes = 65_536),
+            activeSessions = 4,
+        )
+        val sessions = listOf(
+            CloudSessionSummary("s1", "这台手机", "android", 0, 1_700_000_300_000, current = true),
+            CloudSessionSummary("s2", "这台手机", "android", 0, 1_700_000_200_000),
+            CloudSessionSummary("s3", "这台手机", "android", 0, 1_700_000_100_000),
+            CloudSessionSummary("s4", "平板", "android", 0, 1_700_000_000_000),
+        )
+        show(
+            CloudPanelState(
+                noticeAccepted = true,
+                hasIdentity = true,
+                loggedIn = true,
+                accountId = "a",
+                account = account,
+                sessions = sessions,
+            ),
+            recorder,
+        )
+
+        compose.onNodeWithText("活跃设备 2 台").assertIsDisplayed()
+        compose.onNodeWithText("这台手机（当前设备）").assertIsDisplayed()
+        compose.onNodeWithText("平板").assertIsDisplayed()
+
+        compose.onNodeWithText("清理旧登录").performClick()
+        compose.onNodeWithText("保留当前登录", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("cloud_confirm_revoke").performClick()
+        assertEquals(listOf("s2", "s3"), recorder.revoked)
     }
 
     @Test
@@ -198,6 +236,7 @@ class CloudSyncSettingsTest {
 
         compose.onNodeWithTag("cloud_forget_identity").performClick()
         compose.onNodeWithText("将永久失去该云端账户的访问权", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("本机笔记与附件不受影响", substring = true).assertIsDisplayed()
         compose.onNodeWithTag("cloud_confirm_forget").performClick()
         assertTrue(recorder.forgotten)
     }

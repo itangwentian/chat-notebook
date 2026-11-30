@@ -56,8 +56,8 @@ internal fun cloudBackoffMillis(attempt: Int): Long =
     (30_000L shl (attempt - 1).coerceIn(0, 5)).coerceAtMost(15 * 60_000L)
 
 /**
- * 云端自动同步调度：仅在前台且已登录时运行，本地保存后防抖触发，失败按指数退避重试，
- * 网络恢复或新的本地保存会立即唤醒等待。
+ * 云端自动同步调度：仅在前台且已登录时运行，本地保存后防抖触发，
+ * 每分钟再做一次校正同步；失败按指数退避重试，网络恢复或新的本地保存会立即唤醒等待。
  */
 internal class CloudSyncScheduler(
     context: Context,
@@ -91,6 +91,13 @@ internal class CloudSyncScheduler(
 
     init {
         watchNetwork()
+        scope.launch {
+            while (true) {
+                delay(CORRECTION_INTERVAL_MS)
+                val phase = statusFlow.value.phase
+                if (canRun() && (phase == CloudSyncPhase.Off || phase == CloudSyncPhase.Idle)) requestNow()
+            }
+        }
     }
 
     /** 记录目录打开或切换时更新工作区；传 null 表示目录不可用。 */
@@ -260,6 +267,7 @@ internal class CloudSyncScheduler(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                android.util.Log.w("CloudSync", "sync attempt failed", error)
                 val failure = cloudFailure(error)
                 if (failure.fatal) {
                     if (error is SyncAuthException) identity.clearTokens()
@@ -316,5 +324,6 @@ internal class CloudSyncScheduler(
         const val KEY_LAST_SUCCESS = "last_success"
         const val KEY_NOTICE = "notice_accepted"
         const val DEBOUNCE_MS = 1_500L
+        const val CORRECTION_INTERVAL_MS = 60_000L
     }
 }

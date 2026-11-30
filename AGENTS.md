@@ -10,5 +10,6 @@
 - 当前规范放在 `openspec/specs/`，进行中的变更放在 `openspec/changes/`，完成后归档到 `openspec/changes/archive/`。
 - 需求和说明使用简体中文，保留 OpenSpec 结构标题以及 SHALL/MUST 等规范关键字。
 - 技术栈已确定为 Kotlin 原生 Android、Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow；计划引入 Room、Retrofit/OkHttp、Kotlin Serialization。当前骨架可用 `gradlew.bat assembleDebug`、`testDebugUnitTest` 和 `lintDebug` 验证。区分已实现的占位界面与 OpenSpec 中尚未实施的持久化能力。
+- 仓库为单仓库：Android 工程位于仓库根目录（`settings.gradle.kts`、`app/`、`gradlew.bat`），云同步服务端位于 `server/`（Node.js + TypeScript，独立 `npm run build` / `npm test`）。Android 工程必须保持可独立构建，`server/` 不得成为 Android 构建的前置条件；两端只通过 HTTP 契约与 `server/test/fixtures/contract-vectors.json` 共享样例耦合。
 - Codex 工作流位于 `.agents/skills/openspec-*/SKILL.md`；执行相应工作流前阅读其说明。
 - 完成变更后运行相关检查及 OpenSpec 校验，并如实记录尚未完成的验证。

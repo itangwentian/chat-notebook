@@ -31,3 +31,14 @@ Thumbs.db
 # 环境变量
 .env
 .env.*
+!server/.env.example
+
+# 云同步服务端（server/）：只提交源码、测试与配置样例
+server/node_modules/
+server/dist/
+server/coverage/
+server/data/
+server/*.db
+server/*.db-*
+server/*.sqlite
+server/*.sqlite-*

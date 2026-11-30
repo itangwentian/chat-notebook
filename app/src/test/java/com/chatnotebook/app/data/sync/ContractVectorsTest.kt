@@ -133,7 +133,12 @@ class ContractVectorsTest {
     private companion object {
         fun locateFixture(): File {
             System.getProperty("contract.vectors")?.let { return File(it) }
-            return File("../../chat_notebook_server/server/test/fixtures/contract-vectors.json")
+            val candidates = listOf(
+                File("../server/test/fixtures/contract-vectors.json"),
+                File("../../server/test/fixtures/contract-vectors.json"),
+                File("server/test/fixtures/contract-vectors.json"),
+            )
+            return candidates.firstOrNull { it.isFile } ?: candidates.first()
         }
     }
 }

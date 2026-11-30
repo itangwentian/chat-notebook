@@ -1,0 +1,28 @@
+# Caddy 反向代理示例
+# 将 sync.example.com 替换为实际域名；Caddy 会自动申请并续期 TLS 证书。
+sync.example.com {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# 只允许 JSON 与常规方法，附件上传没有入口
+	@notJson method POST PUT DELETE
+	request_body @notJson {
+		max_size 2MB
+	}
+
+	reverse_proxy 127.0.0.1:8080 {
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+
+	log {
+		output file /var/log/caddy/chat-notebook.log
+		format json
+	}
+}

@@ -5,11 +5,13 @@ context: |
   All artifacts must be written in zh-CN.
   Keep OpenSpec structural headings and SHALL/MUST keywords in English.
   Project: chat_notebook.
-  Version control: local Subversion (SVN); this directory is a trunk working copy.
-  Use svn status/diff/update/commit rather than Git commands.
-  Native Android stack: Kotlin, Jetpack Compose, Material 3, MVVM + Repository, Coroutines/Flow, Room, Retrofit/OkHttp, Kotlin Serialization, Gradle Kotlin DSL.
-  The app currently has only a buildable UI scaffold; see the active change for planned behavior and storage.
-  Build with gradlew.bat assembleDebug; run testDebugUnitTest and lintDebug.
+  Single repository: the Android app lives at the repository root and the cloud sync server lives in `server/`.
+  Version control: Git (remote https://github.com/itangwentian/chat-notebook).
+  Native Android stack: Kotlin, Jetpack Compose, Material 3, MVVM + Repository, Coroutines/Flow, OkHttp, Kotlin Serialization, Gradle Kotlin DSL.
+  Build the app from the repository root with gradlew.bat :app:assembleRelease; verify with :app:testDebugUnitTest and :app:lintDebug.
+  The Android project MUST stay independently buildable: `server/` is never a build prerequisite for the app.
+  Server stack: Node.js >= 22, TypeScript, Fastify, better-sqlite3; build and test inside `server/` with npm run build and npm test.
+  The two sides share only the HTTP contract and `server/test/fixtures/contract-vectors.json`, which the client ContractVectorsTest reads directly.
   Records must be stored as maintainable files in a user-selected local directory that survives uninstall; Room may serve as a rebuildable index.
 
 # Per-artifact rules (optional)

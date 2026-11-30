@@ -2,9 +2,15 @@ package com.chatnotebook.app.data
 
 import android.net.Uri
 import androidx.room.Room
+import com.chatnotebook.app.data.sync.AttachmentContent
+import com.chatnotebook.app.data.sync.ConversationRevision
 import com.chatnotebook.app.data.sync.Difference
 import com.chatnotebook.app.data.sync.DirectoryRevision
+import com.chatnotebook.app.data.sync.SyncAttachment
+import com.chatnotebook.app.data.sync.SyncConversation
 import com.chatnotebook.app.data.sync.SyncManifest
+import com.chatnotebook.app.data.sync.SyncManifestEntry
+import com.chatnotebook.app.data.sync.SyncMessage
 import com.chatnotebook.app.data.sync.differences
 import com.chatnotebook.app.data.sync.sha256
 import com.chatnotebook.app.data.sync.LanFrames
@@ -452,6 +458,52 @@ class RecordRepositoryTest {
             assertEquals("对端改名", repository.current().sessions.single { it.id == "a" }.title)
         } finally {
             secondDb.close()
+        }
+    }
+
+    @Test fun cloudSnapshotToleratesPlaceholderAttachmentAfterMetadataOnlyPull(): Unit = runBlocking {
+        repository.initializeEmpty()
+        repository.startSyncTracking("phone-a")
+        val library = SyncLibrary(
+            repository,
+            SyncAttachments(SyncMemoryAttachments(), RuntimeEnvironment.getApplication().cacheDir),
+        )
+        val empty = library.snapshot()
+
+        val content = AttachmentContent(sha256(byteArrayOf(1, 2, 3, 4)), 4)
+        val conversation = SyncConversation(
+            id = "a",
+            title = "a",
+            createdAt = 100,
+            updatedAt = 100,
+            messages = listOf(
+                SyncMessage(
+                    "one", "user", "one", "one", 1, 100, 100, false, emptyList(),
+                    listOf(SyncAttachment("image", "image", "image/png", 0, 100, content)),
+                ),
+            ),
+            editHistory = emptyList(),
+            quotes = emptyList(),
+            reactions = emptyList(),
+            mergeRelations = emptyList(),
+            messageMerges = emptyList(),
+            document = null,
+        )
+        val entry = SyncManifestEntry("a", conversation.digest(), mapOf("phone-a" to 1L), "phone-a")
+
+        library.receive(empty, listOf(ConversationRevision(entry, conversation)), allowMissingAttachments = true) {
+            throw IOException("云端同步只同步文字，不下载附件")
+        }
+
+        val placeholder = attachmentRelativePath("cloud-missing-${content.sha256}")
+        val received = repository.current().messages.single { it.id == "one" }.attachments.single()
+        assertEquals(placeholder, received.relativePath)
+
+        repeat(2) {
+            val snapshot = library.snapshot()
+            assertEquals(conversation.digest(), snapshot.manifest.conversations.single().digest)
+            assertTrue(snapshot.paths.isEmpty())
+            assertTrue(snapshot.manifest.availableAttachments.isEmpty())
         }
     }
 
