@@ -770,7 +770,7 @@ class ChatViewModel(
             }
             val linkCard = draft.text
                 .takeIf { attachments.isEmpty() }
-                ?.let(SharedContent::linkUrl)
+                ?.let(SharedContent::linkInText)
                 ?.let { url -> linkPreview.fetch(url) }
             val sentId = try {
                 repository.sendMessage(sessionId, draft.text, attachments, null, linkCard)

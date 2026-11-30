@@ -14,14 +14,15 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
 class SharedContentTest {
-    @Test fun linkUrlAcceptsOnlySingleHttpLinks() {
-        assertEquals("https://example.com/a", SharedContent.linkUrl(" https://example.com/a "))
-        assertEquals("http://example.com", SharedContent.linkUrl("http://example.com"))
-        assertNull(SharedContent.linkUrl("ftp://example.com/a"))
-        assertNull(SharedContent.linkUrl("file:///tmp/a.html"))
-        assertNull(SharedContent.linkUrl("看看 https://example.com/a"))
-        assertNull(SharedContent.linkUrl("https://example.com/a 这段说明"))
-        assertNull(SharedContent.linkUrl("普通文字"))
+    @Test fun linkInTextExtractsFirstWebLink() {
+        assertEquals("https://example.com/a", SharedContent.linkInText("  https://example.com/a "))
+        assertEquals("http://example.com", SharedContent.linkInText("详见 http://example.com"))
+        assertEquals("https://example.com/a", SharedContent.linkInText("看这个 https://example.com/a，不错"))
+        assertEquals("https://example.com/a", SharedContent.linkInText("https://example.com/a。"))
+        assertEquals("https://example.com/a", SharedContent.linkInText("https://example.com/a 复制此链接"))
+        assertEquals("https://example.com/a", SharedContent.linkInText("https://example.com/a https://example.com/b"))
+        assertNull(SharedContent.linkInText("ftp://example.com/a"))
+        assertNull(SharedContent.linkInText("普通文字"))
     }
 
     @Test fun parsesSendText() {

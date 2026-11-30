@@ -31,12 +31,13 @@ object SharedContent {
         return SharedPayload(text, uris)
     }
 
-    /** 去除首尾空白后只有一段 http/https 链接时返回该链接，否则返回 null。 */
-    fun linkUrl(text: String): String? {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return null
-        val url = trimmed.toHttpUrlOrNull() ?: return null
-        return trimmed.takeIf { url.scheme == "http" || url.scheme == "https" }
+    /** 从分享文字中取出第一个 http/https 链接，忽略前后的说明文字。 */
+    fun linkInText(text: String): String? {
+        val candidate = URL_IN_TEXT.find(text)?.value ?: return null
+        val url = candidate.trimEnd { ch ->
+            ch.isWhitespace() || ch in TRIM_CHARS || ch in '\u4E00'..'\u9FFF'
+        }
+        return url.takeIf { it.toHttpUrlOrNull() != null }
     }
 
     private fun singleStream(intent: Intent): List<Uri> {
@@ -64,4 +65,7 @@ object SharedContent {
 
     private fun clipUris(clip: ClipData): List<Uri> =
         (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+
+    private const val TRIM_CHARS = "。，；：！？、）》】」』,.;:!?'\""
+    private val URL_IN_TEXT = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE)
 }

@@ -229,6 +229,26 @@ class ChatScreenTest {
     }
 
     @Test
+    fun linkCardWithExplanationShowsBothTextAndCard() {
+        val card = LinkCardRecord("https://example.com/post", "示例文章", "example.com", "这是文章简介")
+        val message = state.messages.single().copy(
+            rawContent = "看这个 https://example.com/post",
+            currentContent = "看这个 https://example.com/post",
+            linkCard = card,
+        )
+        compose.setContent {
+            MaterialTheme {
+                ChatScreen(state.copy(messages = listOf(message)), ChatActions())
+            }
+        }
+
+        compose.onNodeWithText("看这个 https://example.com/post").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("link_card_m1").assertIsDisplayed()
+        compose.onNodeWithText("示例文章").assertIsDisplayed()
+        compose.onNodeWithText("这是文章简介").assertIsDisplayed()
+    }
+
+    @Test
     fun linkCardRendersAndCopiesUrlWithoutEdit() {
         val card = LinkCardRecord("https://example.com/post", "示例文章", "example.com", "这是文章简介")
         val message = state.messages.single().copy(rawContent = card.url, linkCard = card)
@@ -355,7 +375,7 @@ class ChatScreenTest {
     }
 
     @Test
-    fun fileAttachmentShowsNameTypeAndSavesFromLongPressMenu() {
+    fun fileAttachmentTapOpensOtherAppsAndLongPressOpensMessageMenu() {
         val file = MessageAttachment(
             "file1",
             "file",
@@ -367,28 +387,24 @@ class ChatScreenTest {
             "年度报告.pdf",
         )
         val withFile = state.messages.single().copy(attachments = listOf(file))
-        var opened: MessageAttachment? = null
-        var saved: MessageAttachment? = null
+        var openedOther: MessageAttachment? = null
         compose.setContent {
             MaterialTheme {
                 ChatScreen(
                     state.copy(messages = listOf(withFile)),
-                    ChatActions(
-                        openAttachment = { opened = it },
-                        saveAttachment = { saved = it },
-                    ),
+                    ChatActions(openAttachmentWithOtherApp = { openedOther = it }),
                 )
             }
         }
 
         compose.onNodeWithText("年度报告.pdf").assertIsDisplayed()
         compose.onNodeWithText("PDF 文件").assertIsDisplayed()
+
         compose.onNodeWithTag("message_file_file1").performClick()
-        assertEquals(file, opened)
+        assertEquals(file, openedOther)
+
         compose.onNodeWithTag("message_file_file1").performTouchInput { longClick() }
-        compose.onNodeWithTag("file_save_menu_file1").assertIsDisplayed()
-        compose.onNodeWithTag("file_save_menu_file1").performClick()
-        assertEquals(file, saved)
+        compose.onNodeWithTag("menu_copy").assertIsDisplayed()
     }
 
     @Test

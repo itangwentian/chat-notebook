@@ -197,8 +197,7 @@ data class ChatActions(
     val onRemoveDraftAttachment: (MessageAttachment) -> Unit = {},
     val onVoiceRecorded: (File, Long) -> Unit = { _, _ -> },
     val attachmentUri: (String) -> Uri? = { null },
-    val openAttachment: (MessageAttachment) -> Unit = {},
-    val saveAttachment: (MessageAttachment) -> Unit = {},
+    val openAttachmentWithOtherApp: (MessageAttachment) -> Unit = {},
     val saveImage: (MessageAttachment, Uri) -> Unit = { _, _ -> },
     val shareImage: (MessageAttachment, Uri) -> Unit = { _, _ -> },
     val onShowNotice: (String) -> Unit = {},
@@ -705,8 +704,8 @@ private fun MessageBubble(
     val recording = message.attachments.firstOrNull { it.kind == "audio" }
     val files = message.attachments.filter { it.kind == "file" }
     val linkCard = message.linkCard
-    val hasText = linkCard == null &&
-        (message.currentContent.isNotBlank() || message.formatSegments.isNotEmpty())
+    val hasText = (message.currentContent.isNotBlank() || message.formatSegments.isNotEmpty()) &&
+        (linkCard == null || message.currentContent.trim() != linkCard.url)
     val context = LocalContext.current
     val openFailedText = stringResource(R.string.link_open_failed)
     val openLink: (String) -> Unit = { url ->
@@ -770,6 +769,18 @@ private fun MessageBubble(
                         ),
                 ) {
                     Column {
+                        if (hasText) {
+                            Text(
+                                text = if (message.formatSegments.isEmpty()) {
+                                    AnnotatedString(message.currentContent)
+                                } else {
+                                    buildSegmentsText(message.formatSegments)
+                                },
+                                style = formatTextStyle(format),
+                                color = formatColor(format),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
                         if (linkCard != null) {
                             LinkCardBubble(
                                 card = linkCard,
@@ -784,25 +795,13 @@ private fun MessageBubble(
                                 onLongClick = { if (!multiSelect) menuOpen = true },
                             )
                         }
-                        if (hasText) {
-                            Text(
-                                text = if (message.formatSegments.isEmpty()) {
-                                    AnnotatedString(message.currentContent)
-                                } else {
-                                    buildSegmentsText(message.formatSegments)
-                                },
-                                style = formatTextStyle(format),
-                                color = formatColor(format),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
-                        }
                         if (images.isNotEmpty()) {
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 contentPadding = PaddingValues(
                                     start = 8.dp,
                                     end = 8.dp,
-                                    top = if (hasText) 0.dp else 8.dp,
+                                    top = if (hasText || linkCard != null) 0.dp else 8.dp,
                                     bottom = 8.dp,
                                 ),
                             ) {
@@ -849,18 +848,20 @@ private fun MessageBubble(
                                 files.forEach { attachment ->
                                     FileAttachmentRow(
                                         attachment = attachment,
-                                        onClick = {
+                                        selectMode = multiSelect,
+                                        onSelect = { actions.onMessageClick(message.id) },
+                                        onLongPress = {
                                             if (multiSelect) {
                                                 actions.onMessageClick(message.id)
                                             } else {
-                                                actions.openAttachment(attachment)
+                                                menuOpen = true
                                             }
                                         },
-                                        onSave = {
+                                        onOpen = {
                                             if (multiSelect) {
                                                 actions.onMessageClick(message.id)
                                             } else {
-                                                actions.saveAttachment(attachment)
+                                                actions.openAttachmentWithOtherApp(attachment)
                                             }
                                         },
                                     )
@@ -1239,63 +1240,55 @@ private fun AudioAttachmentRow(
 @Composable
 private fun FileAttachmentRow(
     attachment: MessageAttachment,
-    onClick: () -> Unit,
-    onSave: () -> Unit,
+    selectMode: Boolean,
+    onSelect: () -> Unit,
+    onLongPress: () -> Unit,
+    onOpen: () -> Unit,
 ) {
     val typeLabel = fileTypeLabel(attachment)
-    var menuOpen by remember { mutableStateOf(false) }
-    Box {
-        Surface(
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier
-                .widthIn(max = 280.dp)
-                .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
-                .testTag("message_file_${attachment.id}"),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = typeLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                    )
-                }
-                Column(modifier = Modifier.padding(start = 10.dp)) {
-                    Text(
-                        text = attachment.displayFileName(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "$typeLabel 文件",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.file_save_local)) },
-                onClick = {
-                    menuOpen = false
-                    onSave()
-                },
-                modifier = Modifier.testTag("file_save_menu_${attachment.id}"),
+    Surface(
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .widthIn(max = 280.dp)
+            .combinedClickable(
+                onClick = { if (selectMode) onSelect() else onOpen() },
+                onLongClick = onLongPress,
             )
+            .testTag("message_file_${attachment.id}"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = typeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
+            }
+            Column(modifier = Modifier.padding(start = 10.dp)) {
+                Text(
+                    text = attachment.displayFileName(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "$typeLabel 文件",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

@@ -1132,8 +1132,9 @@ class ChatViewModelTest {
         assertEquals(listOf(card.url), preview.fetched)
     }
 
-    @Test fun textWithLinkStaysPlainMessage() = runTest {
-        val preview = FakeLinkPreview(LinkCardRecord("https://example.com/a", "示例", "example.com"))
+    @Test fun textWithLinkBecomesCardAndKeepsExplanation() = runTest {
+        val card = LinkCardRecord("https://example.com/a", "示例", "example.com")
+        val preview = FakeLinkPreview(card)
         val linked = ChatViewModel(repository, preview)
         linked.createSession()
 
@@ -1142,8 +1143,10 @@ class ChatViewModelTest {
         linked.confirmShareTarget(linked.uiState.value.activeSessionId!!)
         advanceUntilIdle()
 
-        assertNull(linked.uiState.value.messages.single().linkCard)
-        assertTrue(preview.fetched.isEmpty())
+        val message = linked.uiState.value.messages.single()
+        assertEquals(card, message.linkCard)
+        assertEquals("看这个 https://example.com/a", message.currentContent)
+        assertEquals(listOf("https://example.com/a"), preview.fetched)
     }
 
     @Test fun shareWaitsForDirectoryRestore() = runTest {

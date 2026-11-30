@@ -31,7 +31,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chatnotebook.app.compliance.PrivacyConsent
 import com.chatnotebook.app.data.DocumentBlock
 import com.chatnotebook.app.data.MessageAttachment
-import com.chatnotebook.app.data.displayFileName
 import com.chatnotebook.app.data.PersistentChatRepository
 import com.chatnotebook.app.data.SessionDocumentBlocks
 import com.chatnotebook.app.reminder.ReminderNotifications
@@ -51,11 +50,8 @@ import com.chatnotebook.app.ui.PrivacyConsentScreen
 import com.chatnotebook.app.ui.ReminderPermission
 import com.chatnotebook.app.ui.SettingsRoute
 import com.chatnotebook.app.ui.OrganizationResultsScreen
-import java.io.IOException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val repository by lazy { PersistentChatRepository.shared(this) }
@@ -267,69 +263,29 @@ class MainActivity : ComponentActivity() {
                             .onFailure { showToast(R.string.share_image_failed) }
                     }
                 }
-                var pendingAttachmentSave by remember { mutableStateOf<MessageAttachment?>(null) }
-                val attachmentSavePicker = rememberLauncherForActivityResult(
-                    ActivityResultContracts.StartActivityForResult(),
-                ) { result ->
-                    val request = pendingAttachmentSave
-                    pendingAttachmentSave = null
-                    val target = result.data?.data
-                    if (result.resultCode != Activity.RESULT_OK || target == null || request == null) {
-                        return@rememberLauncherForActivityResult
-                    }
-                    val source = model.attachmentUri(request.relativePath)
-                    if (source == null) {
-                        showToast(R.string.save_file_failed)
-                        return@rememberLauncherForActivityResult
-                    }
-                    scope.launch {
-                        runCatching {
-                            withContext(Dispatchers.IO) {
-                                val input = contentResolver.openInputStream(source)
-                                    ?: throw IOException("无法读取附件")
-                                input.use { from ->
-                                    val output = contentResolver.openOutputStream(target, "w")
-                                        ?: throw IOException("无法写入文件")
-                                    output.use { to -> from.copyTo(to) }
-                                }
-                            }
-                        }.onSuccess { showToast(R.string.save_file_done) }
-                            .onFailure {
-                                discardEmptyDocument(target)
-                                showToast(R.string.save_file_failed)
-                            }
-                    }
-                }
-                val openAttachment: (MessageAttachment) -> Unit = { attachment ->
+                val attachmentViewIntent: (MessageAttachment) -> Intent? = { attachment ->
                     val uri = model.attachmentUri(attachment.relativePath)
                     if (uri == null) {
-                        model.showNotice(getString(R.string.open_file_failed))
+                        null
                     } else {
                         val mime = attachment.mimeType
                             .takeIf { it.isNotBlank() && it != "application/octet-stream" }
                             ?: "*/*"
-                        runCatching {
-                            startActivity(
-                                Intent(Intent.ACTION_VIEW)
-                                    .setDataAndType(uri, mime)
-                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                            )
-                        }.onFailure { model.showNotice(getString(R.string.open_file_failed)) }
+                        Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(uri, mime)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                 }
-                val saveAttachment: (MessageAttachment) -> Unit = { attachment ->
-                    pendingAttachmentSave = attachment
-                    runCatching {
-                        attachmentSavePicker.launch(
-                            Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                                addCategory(Intent.CATEGORY_OPENABLE)
-                                type = attachment.mimeType.takeIf { it.isNotBlank() } ?: "*/*"
-                                putExtra(Intent.EXTRA_TITLE, attachment.displayFileName())
-                            },
-                        )
-                    }.onFailure {
-                        pendingAttachmentSave = null
-                        model.showNotice(getString(R.string.save_file_failed))
+                val openAttachmentWithOtherApp: (MessageAttachment) -> Unit = { attachment ->
+                    val intent = attachmentViewIntent(attachment)
+                    if (intent == null) {
+                        model.showNotice(getString(R.string.open_file_failed))
+                    } else {
+                        runCatching {
+                            startActivity(
+                                Intent.createChooser(intent, getString(R.string.open_with_other_app)),
+                            )
+                        }.onFailure { model.showNotice(getString(R.string.open_file_failed)) }
                     }
                 }
                 var pendingExport by remember { mutableStateOf<PendingExport?>(null) }
@@ -426,8 +382,7 @@ class MainActivity : ComponentActivity() {
                             onRemoveDraftAttachment = model::removeDraftAttachment,
                             onVoiceRecorded = model::addVoiceRecording,
                             attachmentUri = model::attachmentUri,
-                            openAttachment = openAttachment,
-                            saveAttachment = saveAttachment,
+                            openAttachmentWithOtherApp = openAttachmentWithOtherApp,
                             saveImage = saveImage,
                             shareImage = shareImage,
                             onShowNotice = model::showNotice,

@@ -91,9 +91,7 @@
     <string name="save_to_gallery_permission_denied">需要存储权限才能保存</string>
     <string name="share_image_failed">无法转发图片，请重试</string>
     <string name="open_file_failed">没有可以打开该文件的应用</string>
-    <string name="save_file_done">已保存到所选位置</string>
-    <string name="save_file_failed">文件保存失败，请重试</string>
-    <string name="file_save_local">保存到本地</string>
+    <string name="open_with_other_app">选择打开方式</string>
     <string name="recording">录音中</string>
     <string name="stop_recording">停止录音</string>
     <string name="record_permission_denied">未授予录音权限，无法录音</string>
