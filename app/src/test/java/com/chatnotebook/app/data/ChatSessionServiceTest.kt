@@ -186,15 +186,19 @@ class ChatSessionServiceTest {
         assertEquals(listOf("已有对话"), repository.current().sessions.map { it.title })
     }
 
-    @Test fun seedingSkipsWhenOnlyDeletedConversationsRemain() = runBlocking {
+    @Test fun seedingCreatesDefaultsWhenOnlyDeletedConversationsRemain() = runBlocking {
         val repository = RecordRepository(MemorySnapshotStore(), newDatabase())
         repository.ensureWritable()
-        val service = ChatSessionService(repository, newId = { "deleted" })
+        var counter = 0
+        val service = ChatSessionService(repository, now = { 100L }, newId = { "id${++counter}" })
         service.create("已删除对话")
-        service.delete("deleted") {}
+        service.delete("id1") {}
 
-        assertEquals(null, service.seedDefaultConversations())
-        assertTrue(repository.current().sessions.all { it.isDeleted })
+        val draftId = service.seedDefaultConversations()
+
+        val visible = repository.current().sessions.filter { !it.isDeleted }.associateBy { it.title }
+        assertEquals(setOf("极其重要", "草稿"), visible.keys)
+        assertEquals(draftId, visible.getValue("草稿").id)
     }
 
     private fun image(name: String) =

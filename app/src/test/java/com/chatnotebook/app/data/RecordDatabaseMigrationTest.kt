@@ -15,7 +15,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [26])
 class RecordDatabaseMigrationTest {
     /** Room 2.8's MigrationTestHelper conflicts with Robolectric drivers, so v1 is built from its exported schema. */
-    @Test fun migratingFromOneToNineKeepsExistingRecords() {
+    @Test fun migratingFromOneToTenKeepsExistingRecords() {
         val context = RuntimeEnvironment.getApplication()
         val databaseFile = context.getDatabasePath("migration-test")
         databaseFile.parentFile?.mkdirs()
@@ -69,18 +69,20 @@ class RecordDatabaseMigrationTest {
                 RecordDatabase.MIGRATION_6_7,
                 RecordDatabase.MIGRATION_7_8,
                 RecordDatabase.MIGRATION_8_9,
+                RecordDatabase.MIGRATION_9_10,
             )
             .allowMainThreadQueries()
             .build()
         try {
             room.openHelper.readableDatabase
-                .query("SELECT rawContent, aiRequestId, formatSegmentsJson, attachmentsJson FROM messages WHERE id = 'm1'")
+                .query("SELECT rawContent, aiRequestId, formatSegmentsJson, attachmentsJson, linkCardJson FROM messages WHERE id = 'm1'")
                 .use { cursor ->
                     assertTrue(cursor.moveToFirst())
                     assertEquals("原始内容", cursor.getString(0))
                     assertTrue(cursor.isNull(1))
                     assertEquals("", cursor.getString(2))
                     assertEquals("", cursor.getString(3))
+                    assertEquals("", cursor.getString(4))
                 }
             room.openHelper.readableDatabase.query(
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN " +

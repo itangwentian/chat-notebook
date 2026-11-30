@@ -37,6 +37,17 @@ data class MessageRecord(
     val formatSegments: List<MessageFormatSegment> = emptyList(),
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val attachments: List<MessageAttachment> = emptyList(),
+    /** 链接卡片；仅分享纯链接的消息才带有该字段。 */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val linkCard: LinkCardRecord? = null,
+)
+
+/** 链接卡片的展示信息；正文仍保存原始链接，便于复制与转发。 */
+@Serializable
+data class LinkCardRecord(
+    val url: String,
+    val title: String,
+    val siteName: String,
 )
 
 @Serializable
@@ -373,6 +384,9 @@ class SessionFileCodec {
                     it.sizeBytes > 0 &&
                     it.durationMs >= 0
             }) { "Invalid attachment metadata" }
+            require(message.linkCard == null || message.linkCard.url.startsWith("http")) {
+                "Invalid link card"
+            }
         }
     }
 

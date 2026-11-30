@@ -53,6 +53,9 @@
     <string name="places_label">地点</string>
     <string name="uncertain_label">不确定</string>
     <string name="copy">复制</string>
+    <string name="copied">已复制</string>
+    <string name="link_open_failed">无法打开链接</string>
+    <string name="share_unsupported">暂不支持分享该类型的内容</string>
     <string name="edit">编辑</string>
     <string name="quote">引用</string>
     <string name="multi_select">多选</string>

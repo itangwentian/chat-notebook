@@ -30,6 +30,29 @@ class SnapshotCodecTest {
         assertEquals(updated, codec.decode(codec.encode(2, 2, updated)).payload)
     }
 
+    @Test fun linkCardsRoundTripAndOldSnapshotsKeepChecksum() {
+        val session = SessionRecord("s", "主题", 1, 1)
+        val message = MessageRecord(
+            id = "m", sessionId = "s", role = "user", rawContent = "https://example.com", createdAt = 1,
+        )
+        val base = RecordPayload(sessions = listOf(session), messages = listOf(message))
+        val before = codec.encode(15, 15, base).toString(Charsets.UTF_8)
+        assertFalse(before.contains("linkCard"))
+
+        val decoded = codec.decode(before.toByteArray())
+        assertEquals(null, decoded.payload.messages.single().linkCard)
+        assertEquals(
+            before,
+            codec.encode(decoded.generation, decoded.createdAt, decoded.payload).toString(Charsets.UTF_8),
+        )
+
+        val card = LinkCardRecord("https://example.com", "示例站点", "example.com")
+        val withCard = base.copy(messages = listOf(message.copy(linkCard = card)))
+        val bytes = codec.encode(16, 16, withCard)
+        assertTrue(bytes.toString(Charsets.UTF_8).contains("linkCard"))
+        assertEquals(card, codec.decode(bytes).payload.messages.single().linkCard)
+    }
+
     @Test fun sessionDocumentRoundTripAndValidation() {
         val payload = RecordPayload(
             sessions = listOf(SessionRecord("s", "主题", 1, 1)),

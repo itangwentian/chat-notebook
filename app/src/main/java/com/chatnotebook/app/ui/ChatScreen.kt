@@ -2,6 +2,7 @@ package com.chatnotebook.app.ui
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaPlayer
@@ -144,6 +145,7 @@ import com.chatnotebook.app.data.BubbleFormat
 import com.chatnotebook.app.data.BubbleTextStyle
 import com.chatnotebook.app.data.DocumentBlock
 import com.chatnotebook.app.data.EditRecord
+import com.chatnotebook.app.data.LinkCardRecord
 import com.chatnotebook.app.data.MessageAttachment
 import com.chatnotebook.app.data.MessageFormatSegment
 import com.chatnotebook.app.data.MessageRecord
@@ -693,7 +695,15 @@ private fun MessageBubble(
     var preview by remember(message.id) { mutableStateOf<MessageAttachment?>(null) }
     val images = message.attachments.filter { it.kind == "image" }
     val recording = message.attachments.firstOrNull { it.kind == "audio" }
-    val hasText = message.currentContent.isNotBlank() || message.formatSegments.isNotEmpty()
+    val linkCard = message.linkCard
+    val hasText = linkCard == null &&
+        (message.currentContent.isNotBlank() || message.formatSegments.isNotEmpty())
+    val context = LocalContext.current
+    val openFailedText = stringResource(R.string.link_open_failed)
+    val openLink: (String) -> Unit = { url ->
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { actions.onShowNotice(openFailedText) }
+    }
     val baseColor = if (isUser) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
@@ -751,6 +761,20 @@ private fun MessageBubble(
                         ),
                 ) {
                     Column {
+                        if (linkCard != null) {
+                            LinkCardBubble(
+                                card = linkCard,
+                                modifier = Modifier.testTag("link_card_${message.id}"),
+                                onClick = {
+                                    if (multiSelect) {
+                                        actions.onMessageClick(message.id)
+                                    } else {
+                                        openLink(linkCard.url)
+                                    }
+                                },
+                                onLongClick = { if (!multiSelect) menuOpen = true },
+                            )
+                        }
                         if (hasText) {
                             Text(
                                 text = if (message.formatSegments.isEmpty()) {
@@ -839,6 +863,54 @@ private fun MessageBubble(
             onDismiss = { preview = null },
             actions = actions,
         )
+    }
+}
+
+/** 链接卡片：整块可点击打开浏览器，长按与气泡一样弹出菜单。 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LinkCardBubble(
+    card: LinkCardRecord,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier
+            .padding(8.dp)
+            .widthIn(max = 300.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(
+                text = card.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (card.siteName.isNotBlank()) {
+                Text(
+                    text = card.siteName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            Text(
+                text = card.url,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
     }
 }
 
@@ -1390,6 +1462,7 @@ private fun MessageActionSheet(
     onCopy: (String) -> Unit,
 ) {
     val applied = reactions.firstNotNullOfOrNull { BubbleFormat.fromId(it.emoji) }
+    val copiedText = stringResource(R.string.copied)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -1434,9 +1507,10 @@ private fun MessageActionSheet(
                 }
                 MessageActionCard("⧉", stringResource(R.string.copy), "menu_copy", Modifier.weight(1f)) {
                     onDismiss()
-                    onCopy(message.currentContent)
+                    onCopy(message.linkCard?.url ?: message.currentContent)
+                    if (message.linkCard != null) actions.onShowNotice(copiedText)
                 }
-                if (message.role == "user") {
+                if (message.role == "user" && message.linkCard == null) {
                     MessageActionCard("✎", stringResource(R.string.edit), "menu_edit", Modifier.weight(1f)) {
                         onDismiss()
                         actions.onRequestEdit(message)
@@ -1716,7 +1790,8 @@ private fun DocumentImage(
 @Composable
 private fun Composer(state: ChatUiState, actions: ChatActions, compact: Boolean) {
     val context = LocalContext.current
-    val inputFocusRequester = rememberEditInputFocus(state.editing?.id)
+    // 进入编辑或引用时都要聚焦输入框并拉起输入法。
+    val inputFocusRequester = rememberEditInputFocus(state.editing?.id ?: state.quoteTarget?.id)
     var inputValue by remember {
         mutableStateOf(TextFieldValue(state.input, TextRange(state.input.length)))
     }
@@ -2112,13 +2187,16 @@ private fun ChatDrawer(state: ChatUiState, actions: ChatActions, onCloseDrawer: 
                                         actions.onRequestRename(session)
                                     },
                                 )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.delete)) },
-                                    onClick = {
-                                        menuSessionId = null
-                                        actions.onRequestDelete(session)
-                                    },
-                                )
+                                if (state.sessions.size > 1) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.delete)) },
+                                        onClick = {
+                                            menuSessionId = null
+                                            actions.onRequestDelete(session)
+                                        },
+                                        modifier = Modifier.testTag("delete_session_${session.id}"),
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.export)) },
                                     onClick = {

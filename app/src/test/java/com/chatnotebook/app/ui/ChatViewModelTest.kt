@@ -3,6 +3,7 @@ package com.chatnotebook.app.ui
 import android.net.Uri
 import com.chatnotebook.app.data.ChatRepository
 import com.chatnotebook.app.data.EditRecord
+import com.chatnotebook.app.data.LinkCardRecord
 import com.chatnotebook.app.data.MessageAttachment
 import com.chatnotebook.app.data.MessageRecord
 import com.chatnotebook.app.data.QuoteRecord
@@ -17,6 +18,7 @@ import com.chatnotebook.app.data.SessionAttachmentCleanupException
 import com.chatnotebook.app.data.SessionDocumentRecord
 import com.chatnotebook.app.data.SessionRecord
 import com.chatnotebook.app.reminder.LocalReminderSuggestion
+import com.chatnotebook.app.share.LinkPreview
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -138,6 +140,7 @@ class ChatViewModelTest {
     @Test fun deletionDismissesConfirmationAndReportsAttachmentCleanupFailure() = runTest {
         model.createSession()
         val session = model.uiState.value.sessions.single()
+        model.createSession()
         repository.cleanupError = SessionAttachmentCleanupException(
             mapOf("attachments/locked.jpg" to IOException("Attachment file is read-only")),
         )
@@ -145,9 +148,36 @@ class ChatViewModelTest {
         model.requestDelete(session)
         model.confirmDelete()
 
-        assertTrue(model.uiState.value.sessions.isEmpty())
+        assertEquals(1, model.uiState.value.sessions.size)
         assertNull(model.uiState.value.pendingDelete)
         assertEquals("对话已删除，1 个附件清理失败", model.uiState.value.notice)
+    }
+
+    @Test fun refusesToDeleteLastSession() = runTest {
+        model.createSession()
+        val only = model.uiState.value.sessions.single()
+
+        model.requestDelete(only)
+
+        assertNull(model.uiState.value.pendingDelete)
+        assertEquals("至少要保留一个对话", model.uiState.value.notice)
+        assertEquals(1, model.uiState.value.sessions.size)
+    }
+
+    @Test fun confirmDeleteRechecksRemainingSessionCount() = runTest {
+        model.createSession()
+        val target = model.uiState.value.sessions.single()
+        model.createSession()
+        model.requestDelete(target)
+        repository.sessionState.value = listOf(target)
+
+        model.confirmDelete()
+
+        assertNull(model.uiState.value.pendingDelete)
+        assertEquals("至少要保留一个对话", model.uiState.value.notice)
+        assertEquals(1, model.uiState.value.sessions.size)
+        assertEquals(target.id, model.uiState.value.sessions.single().id)
+        assertEquals(0, repository.deleteCalls)
     }
 
     @Test fun forwardsSelectedMessagesToChosenSession() = runTest {
@@ -885,6 +915,132 @@ class ChatViewModelTest {
         assertEquals("原消息已删除", model.uiState.value.notice)
         assertNull(model.uiState.value.scrollTargetId)
     }
+@Test fun sharedTextIsSentToCurrentSessionAndKeepsDraft() = runTest {
+        model.createSession()
+        val sessionId = model.uiState.value.activeSessionId
+        model.updateInput("草稿")
+
+        model.receiveShare("分享的文字", emptyList())
+        advanceUntilIdle()
+
+        assertEquals(sessionId, model.uiState.value.activeSessionId)
+        assertEquals("分享的文字", model.uiState.value.messages.single().rawContent)
+        assertEquals("草稿", model.uiState.value.input)
+    }
+
+    @Test fun shareWithoutConversationCreatesOne() = runTest {
+        model.receiveShare("第一条消息", emptyList())
+        advanceUntilIdle()
+
+        val sessionId = model.uiState.value.activeSessionId
+        assertNotNull(sessionId)
+        assertEquals("第一条消息", model.uiState.value.messages.single().rawContent)
+        assertEquals(1, model.uiState.value.sessions.size)
+    }
+
+    @Test fun sharedImagesAreImportedIntoOneMessage() = runTest {
+        model.createSession()
+
+        model.receiveShare("", listOf(Uri.parse("content://media/1"), Uri.parse("content://media/2")))
+        advanceUntilIdle()
+
+        val message = model.uiState.value.messages.single()
+        assertEquals(2, message.attachments.size)
+        assertEquals("", message.currentContent)
+    }
+
+    @Test fun shareBeyondImageLimitKeepsNineAndShowsNotice() = runTest {
+        model.createSession()
+
+        model.receiveShare("", (1..12).map { Uri.parse("content://media/$it") })
+        advanceUntilIdle()
+
+        assertEquals(9, model.uiState.value.messages.single().attachments.size)
+        assertTrue(model.uiState.value.notice!!.contains("最多保留 9 张图片"))
+    }
+
+    @Test fun failedImageImportStillSendsText() = runTest {
+        model.createSession()
+        repository.importImageFailure = true
+
+        model.receiveShare("带图文字", listOf(Uri.parse("content://media/1")))
+        advanceUntilIdle()
+
+        assertEquals("带图文字", model.uiState.value.messages.single().rawContent)
+        assertTrue(model.uiState.value.notice!!.contains("1 张图片未能导入"))
+    }
+
+    @Test fun shareWithoutDirectoryLeavesTextInInput() = runTest {
+        repository.directoryReady.value = false
+
+        model.receiveShare("分享的文字", emptyList())
+
+        assertEquals("分享的文字", model.uiState.value.input)
+        assertTrue(model.uiState.value.notice!!.contains("请先选择记录目录"))
+        assertTrue(model.uiState.value.messages.isEmpty())
+    }
+
+    @Test fun sendFailureKeepsShareAsDraft() = runTest {
+        model.createSession()
+        repository.sendError = IOException("写入失败")
+
+        model.receiveShare("分享的文字", listOf(Uri.parse("content://media/1")))
+        advanceUntilIdle()
+
+        assertEquals("分享的文字", model.uiState.value.input)
+        assertEquals(1, model.uiState.value.draftAttachments.size)
+        assertEquals("写入失败", model.uiState.value.notice)
+    }
+
+    @Test fun sharedLinkBecomesCardWithFetchedTitle() = runTest {
+        val card = LinkCardRecord("https://example.com/a", "示例文章", "example.com")
+        val preview = FakeLinkPreview(card)
+        val linked = ChatViewModel(repository, preview)
+        linked.createSession()
+
+        linked.receiveShare(card.url, emptyList())
+        advanceUntilIdle()
+
+        val message = linked.uiState.value.messages.single()
+        assertEquals(card, message.linkCard)
+        assertEquals(card.url, message.currentContent)
+        assertEquals(listOf(card.url), preview.fetched)
+    }
+
+    @Test fun textWithLinkStaysPlainMessage() = runTest {
+        val preview = FakeLinkPreview(LinkCardRecord("https://example.com/a", "示例", "example.com"))
+        val linked = ChatViewModel(repository, preview)
+        linked.createSession()
+
+        linked.receiveShare("看这个 https://example.com/a", emptyList())
+        advanceUntilIdle()
+
+        assertNull(linked.uiState.value.messages.single().linkCard)
+        assertTrue(preview.fetched.isEmpty())
+    }
+
+    @Test fun shareWaitsForDirectoryRestore() = runTest {
+        repository.savedDirectory = true
+        repository.restoreResult = true
+        repository.restoreGate = CompletableDeferred()
+        repository.sessionState.value = listOf(
+            SessionRecord("s1", "旧对话", createdAt = 1, updatedAt = 1, lastOpenedAt = 5),
+        )
+        val restoring = ChatViewModel(repository)
+        assertTrue(restoring.uiState.value.restoringDirectory)
+
+        restoring.receiveShare("恢复后分享", emptyList())
+        advanceUntilIdle()
+
+        assertTrue(restoring.uiState.value.messages.isEmpty())
+
+        repository.restoreGate?.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals("s1", restoring.uiState.value.activeSessionId)
+        assertEquals("恢复后分享", restoring.uiState.value.messages.single().rawContent)
+        assertEquals(1, restoring.uiState.value.sessions.size)
+    }
 }
 
 private class FakeChatRepository : ChatRepository {
@@ -894,6 +1050,7 @@ private class FakeChatRepository : ChatRepository {
     var sendGate: CompletableDeferred<Unit>? = null
     var sendError: Exception? = null
     var cleanupError: SessionAttachmentCleanupException? = null
+    var deleteCalls = 0
 
     override val directoryReady = MutableStateFlow(true)
     override val sessions: Flow<List<SessionRecord>> = sessionState
@@ -906,6 +1063,8 @@ private class FakeChatRepository : ChatRepository {
     var mergeCalls = 0
     var forwardCalls = 0
     val deletedAttachments = mutableListOf<String>()
+    val sentLinkCards = mutableListOf<LinkCardRecord?>()
+    var importImageFailure = false
 
     override fun messages(sessionId: String): Flow<List<MessageRecord>> =
         messageState.map { messages -> messages.filter { it.sessionId == sessionId } }
@@ -1058,6 +1217,7 @@ private class FakeChatRepository : ChatRepository {
     }
 
     override suspend fun deleteSession(id: String) {
+        deleteCalls += 1
         sessionState.update { sessions -> sessions.filterNot { it.id == id } }
         cleanupError?.let { throw it }
     }
@@ -1073,22 +1233,26 @@ private class FakeChatRepository : ChatRepository {
         text: String,
         attachments: List<MessageAttachment>,
         quotedMessageId: String?,
+        linkCard: LinkCardRecord?,
     ): String? {
         sendGate?.await()
         sendError?.let { throw it }
         if (text.isBlank() && attachments.isEmpty()) return null
         val id = "m${++counter}"
+        sentLinkCards += linkCard
         messageState.update { messages ->
             messages + MessageRecord(
                 id, sessionId, "user", text,
                 createdAt = counter.toLong(),
                 attachments = attachments,
+                linkCard = linkCard,
             )
         }
         return id
     }
 
     override suspend fun importImage(uri: Uri): Result<MessageAttachment> {
+        if (importImageFailure) return Result.failure(IOException("导入失败"))
         val id = "attachment${++counter}"
         return Result.success(
             MessageAttachment(id, "image", "attachments/$id.jpg", "image/jpeg", 3, 0, 1),
@@ -1108,4 +1272,15 @@ private class FakeChatRepository : ChatRepository {
     }
 
     override fun attachmentUri(relativePath: String): Uri? = null
+}
+
+private class FakeLinkPreview(
+    private val card: LinkCardRecord,
+) : LinkPreview() {
+    val fetched = mutableListOf<String>()
+
+    override suspend fun fetch(url: String): LinkCardRecord {
+        fetched += url
+        return card
+    }
 }

@@ -35,9 +35,9 @@ class ChatSessionService(
         return id
     }
 
-    /** 记录为空时创建两个默认对话并选中“草稿”；已有任何对话（含已删除）时返回 null。 */
+    /** 没有任何可见对话（例如目录被手动清空）时创建两个默认对话并选中“草稿”；已有可见对话时返回 null。 */
     suspend fun seedDefaultConversations(): String? {
-        if (records.current().sessions.isNotEmpty()) return null
+        if (records.current().sessions.any { !it.isDeleted }) return null
         val importantId = newId()
         val draftId = newId()
         val time = now()
@@ -104,6 +104,7 @@ class ChatSessionService(
         text: String,
         attachments: List<MessageAttachment> = emptyList(),
         quotedMessageId: String? = null,
+        linkCard: LinkCardRecord? = null,
     ): String? {
         val content = text.trim()
         if (content.isEmpty() && attachments.isEmpty()) return null
@@ -119,6 +120,7 @@ class ChatSessionService(
                     rawContent = content,
                     createdAt = time,
                     attachments = attachments,
+                    linkCard = linkCard,
                 ),
                 sessions = before.sessions.map {
                     if (it.id == sessionId) it.copy(updatedAt = time) else it
@@ -290,6 +292,7 @@ class ChatSessionService(
                     createdAt = time + index,
                     updatedAt = time + index,
                     attachments = message.attachments,
+                    linkCard = message.linkCard,
                 )
             }
             before.copy(

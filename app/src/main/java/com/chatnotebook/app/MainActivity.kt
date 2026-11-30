@@ -35,6 +35,8 @@ import com.chatnotebook.app.data.PersistentChatRepository
 import com.chatnotebook.app.data.SessionDocumentBlocks
 import com.chatnotebook.app.reminder.ReminderNotifications
 import com.chatnotebook.app.reminder.ReminderScheduler
+import com.chatnotebook.app.share.SharedContent
+import com.chatnotebook.app.share.SharedPayload
 import com.chatnotebook.app.ui.AppBackHandler
 import com.chatnotebook.app.ui.ChatActions
 import com.chatnotebook.app.ui.ChatScreen
@@ -57,7 +59,21 @@ class MainActivity : ComponentActivity() {
     /** 通知点击带来的跳转目标，Compose 侧消费后置空。 */
     private val notificationRoute = MutableStateFlow<ReminderNotifications.Route?>(null)
 
+    /** 其他应用分享进来的内容，Compose 侧消费后置空。 */
+    private val sharedPayload = MutableStateFlow<SharedPayload?>(null)
+
     private fun handleIntent(intent: Intent?) {
+        if (intent != null && SharedContent.isShareIntent(intent)) {
+            // 系统在 Activity 重建时会重复投递同一 Intent；先换成空 Intent，保证一次分享只处理一次。
+            setIntent(Intent(this, MainActivity::class.java))
+            val payload = intent.takeIf(SharedContent::isSupportedType)?.let(SharedContent::parse)
+            if (payload == null) {
+                showToast(R.string.share_unsupported)
+            } else {
+                sharedPayload.value = payload
+            }
+            return
+        }
         val route = ReminderNotifications.consumeRoute(intent) ?: return
         notificationRoute.value = route
         showOverLockScreen()
@@ -167,6 +183,7 @@ class MainActivity : ComponentActivity() {
                 )
                 val state by model.uiState.collectAsState()
                 val incomingRoute by notificationRoute.collectAsState()
+                val incomingShare by sharedPayload.collectAsState()
                 val notificationPermission = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission(),
                 ) { granted -> model.notifyPermissionResult(granted) }
@@ -185,6 +202,13 @@ class MainActivity : ComponentActivity() {
                         model.openSessionFromNotification(route.sessionId, route.messageId)
                         notificationRoute.value = null
                         clearLockScreenFlags()
+                    }
+                }
+                LaunchedEffect(incomingShare) {
+                    val payload = incomingShare
+                    if (payload != null) {
+                        sharedPayload.value = null
+                        model.receiveShare(payload.text, payload.uris)
                     }
                 }
                 LaunchedEffect(state.reminderPermission) {

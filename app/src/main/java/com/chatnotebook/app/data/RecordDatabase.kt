@@ -44,6 +44,7 @@ data class MessageEntity(
     val aiRequestId: String? = null,
     val formatSegmentsJson: String = "",
     val attachmentsJson: String = "",
+    val linkCardJson: String = "",
 )
 
 @Entity(
@@ -250,7 +251,7 @@ interface RecordDao {
         LlmConfigEntity::class, MergeRelationEntity::class, SessionDocumentEntity::class,
         ReminderEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class RecordDatabase : RoomDatabase() {
@@ -387,6 +388,13 @@ abstract class RecordDatabase : RoomDatabase() {
                 )
             }
         }
+    val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "ALTER TABLE messages ADD COLUMN linkCardJson TEXT NOT NULL DEFAULT ''",
+                )
+            }
+        }
     }
 }
 
@@ -396,6 +404,7 @@ fun MessageRecord.toEntity() = MessageEntity(
     isDeleted, processingStatus, aiRequestId,
     if (formatSegments.isEmpty()) "" else kotlinx.serialization.json.Json.encodeToString(formatSegments),
     if (attachments.isEmpty()) "" else kotlinx.serialization.json.Json.encodeToString(attachments),
+    if (linkCard == null) "" else kotlinx.serialization.json.Json.encodeToString(linkCard),
 )
 fun AiResultRecord.toEntity() = AiResultEntity(
     id, messageId, sourceContentVersion, cleanedContent, summary,
@@ -411,6 +420,8 @@ fun MessageEntity.toRecord() = MessageRecord(
     else kotlinx.serialization.json.Json.decodeFromString(formatSegmentsJson),
     if (attachmentsJson.isBlank()) emptyList()
     else kotlinx.serialization.json.Json.decodeFromString(attachmentsJson),
+    if (linkCardJson.isBlank()) null
+    else kotlinx.serialization.json.Json.decodeFromString(linkCardJson),
 )
 fun AiResultEntity.toRecord() = AiResultRecord(
     id, messageId, sourceContentVersion, cleanedContent, summary,

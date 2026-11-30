@@ -71,6 +71,7 @@ interface ChatRepository {
         text: String,
         attachments: List<MessageAttachment> = emptyList(),
         quotedMessageId: String? = null,
+        linkCard: LinkCardRecord? = null,
     ): String?
     suspend fun importImage(uri: Uri): Result<MessageAttachment>
     suspend fun importVoiceRecording(file: File, durationMs: Long): Result<MessageAttachment>
@@ -105,6 +106,7 @@ class PersistentChatRepository(
             RecordDatabase.MIGRATION_6_7,
             RecordDatabase.MIGRATION_7_8,
             RecordDatabase.MIGRATION_8_9,
+            RecordDatabase.MIGRATION_9_10,
         )
         .build()
     private val lock = Mutex()
@@ -379,9 +381,10 @@ class PersistentChatRepository(
         text: String,
         attachments: List<MessageAttachment>,
         quotedMessageId: String?,
+        linkCard: LinkCardRecord?,
     ): String? = withContext(io) {
         lock.withLock {
-            chat().send(sessionId, text, attachments, quotedMessageId)
+            chat().send(sessionId, text, attachments, quotedMessageId, linkCard)
         }
     }
 
@@ -578,7 +581,6 @@ class PersistentChatRepository(
         val store = SafSnapshotStore(appContext, uri)
         val repository = RecordRepository(store, database)
         repository.restore()
-        val hasExistingRecords = repository.hasExistingRecordFiles
         repository.ensureWritable()
         LegacyLlmCleanup.run(appContext)
         if (repository.current().llmConfigs.isNotEmpty()) {
@@ -588,7 +590,8 @@ class PersistentChatRepository(
         chat = service
         records = repository
         attachmentStore = SafAttachmentStore(appContext, uri).also { it.protectExistingMedia() }
-        if (!hasExistingRecords) service.seedDefaultConversations()
+        // 目录被手动清空等极端情况下恢复后没有任何可见对话，补回默认对话，避免打开后没有可用的对话。
+        service.seedDefaultConversations()
         publishUnread(repository.current())
         _directoryReady.value = true
         lanSync.directory(repository, attachmentStore)

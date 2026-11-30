@@ -21,7 +21,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -61,6 +60,28 @@ class RecordRepositoryTest {
         assertEquals(listOf("a", "z"), db.records().allMessages("a").map { it.id })
         assertEquals(listOf("b"), db.records().allMessages("b").map { it.id })
         assertEquals(2, repository.observeSessions().first().size)
+    }
+
+    @Test fun linkCardSurvivesDatabaseAndSnapshotRoundTrip(): Unit = runBlocking {
+        repository.initializeEmpty()
+        val card = LinkCardRecord("https://example.com/a", "示例文章", "example.com")
+        repository.update {
+            it.copy(
+                sessions = listOf(session("a")),
+                messages = listOf(
+                    message("m", "a").copy(
+                        rawContent = card.url,
+                        currentContent = card.url,
+                        linkCard = card,
+                    ),
+                ),
+            )
+        }
+        assertEquals(card, db.records().allMessages("a").single().toRecord().linkCard)
+
+        val restarted = RecordRepository(store, db)
+        restarted.restore()
+        assertEquals(card, db.records().allMessages("a").single().toRecord().linkCard)
     }
 
     @Test fun restartRebuildsCacheAndFallsBackFromDamagedLatestFile(): Unit = runBlocking {
@@ -480,43 +501,6 @@ class RecordRepositoryTest {
         assertNull(r1.messageId)
         assertNull(r1.content)
         assertEquals("a", r1.sessionTitle)
-    }
-
-    @Test fun emptyDirectoryReportsNoExistingRecordFiles() = runBlocking {
-        repository.restore()
-
-        assertFalse(repository.hasExistingRecordFiles)
-    }
-
-    @Test fun settingsFileAloneCountsAsExistingRecords() = runBlocking {
-        repository.initializeEmpty()
-        assertTrue(store.files.keys.any { it.startsWith("settings-") })
-
-        val reopened = RecordRepository(store, db)
-        reopened.restore()
-
-        assertTrue(reopened.hasExistingRecordFiles)
-    }
-
-    @Test fun sessionFilesCountAsExistingRecordsAfterRestart() = runBlocking {
-        repository.initializeEmpty()
-        repository.update { it.copy(sessions = listOf(session("a"))) }
-
-        val reopened = RecordRepository(store, db)
-        reopened.restore()
-
-        assertTrue(reopened.hasExistingRecordFiles)
-    }
-
-    @Test fun deletingAllSessionsKeepsExistingRecordFlag() = runBlocking {
-        repository.initializeEmpty()
-        repository.update { it.copy(sessions = listOf(session("a"))) }
-        repository.update { it.copy(sessions = emptyList()) }
-
-        val reopened = RecordRepository(store, db)
-        reopened.restore()
-
-        assertTrue(reopened.hasExistingRecordFiles)
     }
 
     private fun session(id: String) = SessionRecord(id, id, 100, 100)

@@ -36,6 +36,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import com.chatnotebook.app.data.EditRecord
+import com.chatnotebook.app.data.LinkCardRecord
 import com.chatnotebook.app.data.MessageAttachment
 import com.chatnotebook.app.data.MessageRecord
 import com.chatnotebook.app.data.QuoteRecord
@@ -224,6 +225,53 @@ class ChatScreenTest {
 
         compose.onNodeWithText("版本 3：第三版").performClick()
         assertEquals("第三版", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+    }
+
+    @Test
+    fun linkCardRendersAndCopiesUrlWithoutEdit() {
+        val card = LinkCardRecord("https://example.com/post", "示例文章", "example.com")
+        val message = state.messages.single().copy(rawContent = card.url, linkCard = card)
+        val notices = mutableListOf<String>()
+        compose.setContent {
+            MaterialTheme {
+                ChatScreen(
+                    state.copy(messages = listOf(message)),
+                    ChatActions(onShowNotice = { notices += it }),
+                )
+            }
+        }
+
+        compose.onNodeWithTag("link_card_m1").assertIsDisplayed()
+        compose.onNodeWithText("示例文章").assertIsDisplayed()
+        compose.onNodeWithText("example.com").assertIsDisplayed()
+        compose.onNodeWithText(card.url).assertIsDisplayed()
+
+        compose.onNodeWithTag("link_card_m1").performTouchInput { longClick() }
+        compose.onNodeWithTag("menu_edit").assertDoesNotExist()
+        compose.onNodeWithTag("menu_copy").performClick()
+
+        val clipboard = RuntimeEnvironment.getApplication()
+            .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        assertEquals(card.url, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        assertEquals(listOf("已复制"), notices)
+    }
+
+    @Test
+    fun linkCardClickInMultiSelectSelectsMessage() {
+        val card = LinkCardRecord("https://example.com/post", "示例文章", "example.com")
+        val message = state.messages.single().copy(rawContent = card.url, linkCard = card)
+        var clickedId: String? = null
+        compose.setContent {
+            MaterialTheme {
+                ChatScreen(
+                    state.copy(messages = listOf(message), multiSelect = true),
+                    ChatActions(onMessageClick = { clickedId = it }),
+                )
+            }
+        }
+
+        compose.onNodeWithTag("link_card_m1").performClick()
+        assertEquals("m1", clickedId)
     }
 
     @Test
@@ -539,6 +587,37 @@ class ChatScreenTest {
     }
 
     @Test
+    fun drawerHidesDeleteForLastSession() {
+        compose.setContent {
+            MaterialTheme { ChatScreen(state, ChatActions()) }
+        }
+
+        compose.onNodeWithTag("open_drawer").performClick()
+        compose.onNodeWithTag("session_s1").performTouchInput { longClick() }
+
+        compose.onNodeWithTag("delete_session_s1").assertDoesNotExist()
+    }
+
+    @Test
+    fun drawerDeleteAvailableWhenMultipleSessions() {
+        var requested: String? = null
+        val twoSessions = state.copy(
+            sessions = state.sessions + SessionRecord("s2", "生活", createdAt = 2, updatedAt = 2),
+        )
+        compose.setContent {
+            MaterialTheme {
+                ChatScreen(twoSessions, ChatActions(onRequestDelete = { requested = it.id }))
+            }
+        }
+
+        compose.onNodeWithTag("open_drawer").performClick()
+        compose.onNodeWithTag("session_s1").performTouchInput { longClick() }
+        compose.onNodeWithTag("delete_session_s1").performClick()
+
+        assertEquals("s1", requested)
+    }
+
+    @Test
     fun organizationResultsRenderDocumentAndExports() {
         var exported: DocumentExportFormat? = null
         val document = SessionDocumentRecord(
@@ -680,6 +759,27 @@ class ChatScreenTest {
                 TextRange(state.messages.single().currentContent.length),
             ),
         )
+    }
+
+    @Test
+    fun quotingMessageFromMenuFocusesComposer() {
+        val chat = mutableStateOf(state)
+        compose.setContent {
+            MaterialTheme {
+                ChatScreen(
+                    chat.value,
+                    ChatActions(onRequestQuote = { message ->
+                        chat.value = chat.value.copy(quoteTarget = message)
+                    }),
+                )
+            }
+        }
+
+        compose.onNodeWithTag("message_m1").performTouchInput { longClick() }
+        compose.onNodeWithTag("menu_quote").performClick()
+
+        compose.onNodeWithTag("chat_input").assertIsFocused()
+        assertEquals(state.messages.single().id, chat.value.quoteTarget?.id)
     }
 
     @Test

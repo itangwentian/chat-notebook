@@ -19,6 +19,8 @@ import com.chatnotebook.app.data.SessionAttachmentCleanupException
 import com.chatnotebook.app.data.SessionDocumentRecord
 import com.chatnotebook.app.data.SessionRecord
 import com.chatnotebook.app.reminder.LocalReminderSuggestion
+import com.chatnotebook.app.share.LinkPreview
+import com.chatnotebook.app.share.SharedContent
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -139,6 +142,7 @@ private fun ChatUiState.switchToSession(id: String?, title: String = DEFAULT_CHA
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModel(
     private val repository: ChatRepository,
+    private val linkPreview: LinkPreview = LinkPreview(),
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(
         ChatUiState(
@@ -164,6 +168,9 @@ class ChatViewModel(
 
     /** 通知点击带来的消息 id，随会话一起等待加载后再定位。 */
     private var pendingNotificationMessage: String? = null
+
+    /** 目录恢复期间收到的分享，待恢复结束后再发送。 */
+    private var pendingShare: Pair<String, List<Uri>>? = null
 
     init {
         viewModelScope.launch {
@@ -341,6 +348,7 @@ class ChatViewModel(
                 }
             } finally {
                 _uiState.update { it.copy(restoringDirectory = false) }
+                flushPendingShare()
             }
         }
     }
@@ -632,6 +640,10 @@ class ChatViewModel(
     }
 
     fun requestDelete(session: SessionRecord) {
+        if (_uiState.value.sessions.size <= 1) {
+            _uiState.update { it.copy(notice = "至少要保留一个对话") }
+            return
+        }
         _uiState.update { it.copy(pendingDelete = session) }
     }
 
@@ -641,6 +653,10 @@ class ChatViewModel(
 
     fun confirmDelete() {
         val target = _uiState.value.pendingDelete ?: return
+        if (_uiState.value.sessions.size <= 1) {
+            _uiState.update { it.copy(pendingDelete = null, notice = "至少要保留一个对话") }
+            return
+        }
         runAction {
             try {
                 repository.deleteSession(target.id)
@@ -654,6 +670,89 @@ class ChatViewModel(
 
     fun updateInput(text: String) {
         _uiState.update { it.copy(input = text) }
+    }
+
+    /** 接收系统分享：直接发送到当前对话；目录或写入失败时退回输入栏草稿。 */
+    fun receiveShare(text: String, uris: List<Uri>) {
+        val content = text.trim()
+        if (content.isEmpty() && uris.isEmpty()) return
+        val current = _uiState.value
+        if (current.busy) {
+            _uiState.update { it.copy(notice = "正在处理上一条消息，请稍后重试分享") }
+            return
+        }
+        if (current.restoringDirectory) {
+            pendingShare = content to uris
+            return
+        }
+        if (!current.directoryReady) {
+            _uiState.update {
+                it.copy(input = content, notice = "请先选择记录目录，分享内容已放入输入框")
+            }
+            return
+        }
+        val picked = uris.take(MAX_IMAGE_ATTACHMENTS)
+        val overflow = uris.size - picked.size
+        runAction {
+            val attachments = picked.mapNotNull { repository.importImage(it).getOrNull() }
+            val importFailed = picked.size - attachments.size
+            if (content.isEmpty() && attachments.isEmpty()) {
+                _uiState.update { it.copy(input = content, notice = "分享的图片未能导入，请重试") }
+                return@runAction
+            }
+            // 冷启动时界面里的会话列表可能尚未刷新，改用仓库的最新快照。
+            val sessions = runCatching { repository.sessions.first() }.getOrDefault(emptyList())
+            val activeId = current.activeSessionId
+                ?.takeIf { id -> sessions.any { it.id == id } }
+                ?: sessions.maxByOrNull { it.lastOpenedAt }?.id
+            val sessionId = activeId ?: repository.createSession()
+            if (sessionId != current.activeSessionId) {
+                _uiState.update { state ->
+                    if (state.activeSessionId == sessionId) {
+                        state
+                    } else {
+                        state.switchToSession(
+                            sessionId,
+                            sessions.firstOrNull { it.id == sessionId }?.title
+                                ?: state.sessions.firstOrNull { it.id == sessionId }?.title
+                                ?: "新对话",
+                        )
+                    }
+                }
+            }
+            val linkCard = content
+                .takeIf { attachments.isEmpty() }
+                ?.let(SharedContent::linkUrl)
+                ?.let { url -> linkPreview.fetch(url) }
+            val sentId = try {
+                repository.sendMessage(sessionId, content, attachments, null, linkCard)
+            } catch (error: Exception) {
+                _uiState.update { state ->
+                    state.copy(
+                        input = content,
+                        draftAttachments = state.draftAttachments + attachments,
+                        notice = error.message ?: "分享内容保存失败，请重试",
+                    )
+                }
+                return@runAction
+            }
+            if (_uiState.value.activeSessionId == sessionId) {
+                pendingScroll = PendingScroll(sessionId, _uiState.value.messages.size + 1)
+            }
+            val notes = buildList {
+                if (overflow > 0) add("每条消息最多保留 $MAX_IMAGE_ATTACHMENTS 张图片，已忽略超出部分")
+                if (importFailed > 0) add("有 $importFailed 张图片未能导入")
+            }
+            if (notes.isNotEmpty()) showNotice(notes.joinToString("；"))
+            if (sentId != null) requestReminderSuggestion(sentId)
+        }
+    }
+
+    private fun flushPendingShare() {
+        val pending = pendingShare ?: return
+        if (_uiState.value.restoringDirectory) return
+        pendingShare = null
+        receiveShare(pending.first, pending.second)
     }
 
     fun send() {
