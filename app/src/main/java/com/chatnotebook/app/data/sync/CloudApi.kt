@@ -24,6 +24,16 @@ internal interface CloudApi {
 
     suspend fun refresh(refreshToken: String, signature: String): TokenResponse
 
+    suspend fun account(accessToken: String): CloudAccountInfo
+
+    suspend fun sessions(accessToken: String): List<CloudSessionSummary>
+
+    suspend fun revokeSession(accessToken: String, sessionId: String)
+
+    suspend fun logout(accessToken: String)
+
+    suspend fun deleteAccount(accessToken: String, challengeId: String, signature: String)
+
     fun peer(accessToken: String): SyncPeer
 }
 
@@ -42,6 +52,35 @@ internal data class TokenResponse(
     val expiresIn: Long,
     val accountId: String,
     val sessionId: String,
+)
+
+/** 账户用量与配额；账户标识已由服务端掩码。 */
+@Serializable
+internal data class CloudAccountInfo(
+    val accountId: String,
+    val createdAt: Long,
+    val usageBytes: Long,
+    val quotas: CloudQuotas,
+    val activeSessions: Int,
+)
+
+@Serializable
+internal data class CloudQuotas(
+    val accountBytes: Long,
+    val conversationBytes: Long,
+    val conversations: Int,
+    val manifestBytes: Long,
+)
+
+/** 云端登录设备；[current] 表示当前设备正在使用的会话。 */
+@Serializable
+internal data class CloudSessionSummary(
+    val id: String,
+    val deviceName: String? = null,
+    val platform: String? = null,
+    val createdAt: Long,
+    val lastActiveAt: Long,
+    val current: Boolean = false,
 )
 
 /** OkHttp 实现：只发送公钥、挑战与签名，响应错误码映射为稳定异常类型。 */
@@ -75,18 +114,68 @@ internal class HttpCloudApi(
             body = syncJson.encodeToString(RefreshRequest.serializer(), RefreshRequest(refreshToken, signature)),
         )
 
+    override suspend fun account(accessToken: String): CloudAccountInfo =
+        get("v1", "account", accessToken = accessToken)
+
+    override suspend fun sessions(accessToken: String): List<CloudSessionSummary> =
+        get("v1", "sessions", accessToken = accessToken)
+
+    override suspend fun revokeSession(accessToken: String, sessionId: String) {
+        delete(accessToken, "v1", "sessions", sessionId)
+    }
+
+    override suspend fun logout(accessToken: String) {
+        execute(
+            builder("v1", "auth", "logout")
+                .post("{}".toRequestBody(JSON))
+                .header("authorization", "Bearer $accessToken")
+                .build(),
+        )
+    }
+
+    override suspend fun deleteAccount(accessToken: String, challengeId: String, signature: String) {
+        delete(
+            accessToken,
+            "v1", "account",
+            headers = mapOf("x-challenge-id" to challengeId, "x-challenge-signature" to signature),
+        )
+    }
+
     override fun peer(accessToken: String): SyncPeer = HttpSyncPeer(client, base.toString()) { accessToken }
 
-    private suspend inline fun <reified T> post(vararg segments: String, body: String): T = withContext(Dispatchers.IO) {
-        val url = segments.fold(base) { current, segment -> current.newBuilder().addPathSegment(segment).build() }
-        val request = Request.Builder()
-            .url(url)
-            .post(body.toRequestBody(JSON))
-            .header("accept", "application/json")
+    private suspend inline fun <reified T> get(vararg segments: String, accessToken: String): T =
+        responseJson.decodeFromString(
+            execute(builder(*segments).get().header("authorization", "Bearer $accessToken").build()),
+        )
+
+    private suspend fun delete(
+        accessToken: String,
+        vararg segments: String,
+        headers: Map<String, String> = emptyMap(),
+    ) {
+        val request = builder(*segments)
+            .delete()
+            .header("authorization", "Bearer $accessToken")
+            .apply { headers.forEach { (name, value) -> header(name, value) } }
             .build()
+        execute(request)
+    }
+
+    private suspend inline fun <reified T> post(vararg segments: String, body: String): T =
+        responseJson.decodeFromString(execute(postRequest(*segments, body = body)))
+
+    private fun postRequest(vararg segments: String, body: String): Request =
+        builder(*segments).post(body.toRequestBody(JSON)).build()
+
+    private fun builder(vararg segments: String): Request.Builder {
+        val url = segments.fold(base) { current, segment -> current.newBuilder().addPathSegment(segment).build() }
+        return Request.Builder().url(url).header("accept", "application/json")
+    }
+
+    private suspend fun execute(request: Request): String = withContext(Dispatchers.IO) {
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw response.error()
-            syncJson.decodeFromString<T>(response.body?.string().orEmpty())
+            response.body?.string().orEmpty()
         }
     }
 
@@ -123,5 +212,6 @@ internal class HttpCloudApi(
 
     private companion object {
         val JSON = "application/json; charset=utf-8".toMediaType()
+        val responseJson = Json(syncJson) { ignoreUnknownKeys = true }
     }
 }

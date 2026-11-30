@@ -28,6 +28,20 @@ class AttachmentStoreTest {
         assertFalse(store.exists("a.jpg"))
     }
 
+    @Test fun writeReusingSkipsDuplicateContent() {
+        val store = MemoryAttachmentStore()
+
+        val first = store.writeReusing(byteArrayOf(1, 2, 3), "jpg")
+        val second = store.writeReusing(byteArrayOf(1, 2, 3), "jpg")
+        val other = store.writeReusing(byteArrayOf(4, 5), "jpg")
+
+        assertEquals(first, second)
+        assertEquals(64 + 4, first.length)
+        assertTrue(other != first)
+        assertEquals(2, store.writeCount)
+        assertArrayEquals(byteArrayOf(1, 2, 3), store.read(first))
+    }
+
     @Test fun relativePathsLiveUnderAttachmentsDirectory() {
         assertEquals("attachments/a.jpg", attachmentRelativePath("a.jpg"))
         assertEquals("a.jpg", attachmentFileName("attachments/a.jpg"))
@@ -47,8 +61,11 @@ class AttachmentStoreTest {
 
 private class MemoryAttachmentStore : AttachmentStore {
     private val files = linkedMapOf<String, ByteArray>()
+    var writeCount = 0
+        private set
 
     override fun write(name: String, bytes: ByteArray): String {
+        writeCount++
         files[name] = bytes
         return name
     }

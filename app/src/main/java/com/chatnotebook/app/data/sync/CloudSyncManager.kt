@@ -44,7 +44,7 @@ internal data class CloudSyncResult(val rounds: Int, val pushed: Int, val pulled
  * 合并仍由客户端的 [differences] / [resolveConflict] 完成，服务端只做带前置条件的内容存储。
  */
 internal class CloudSyncManager(
-    private val workspace: CloudWorkspace,
+    private val workspace: CloudWorkspace?,
     private val identity: CloudIdentityStore,
     private val api: CloudApi,
     private val device: String,
@@ -72,17 +72,42 @@ internal class CloudSyncManager(
         identity.clearTokens()
     }
 
+    /** 退出登录并尽力吊销服务端会话；网络失败不阻塞本地退出。 */
+    suspend fun logOutRemotely() = withContext(Dispatchers.IO) {
+        val tokens = identity.tokens()
+        if (tokens != null) runCatching { api.logout(tokens.accessToken) }
+        identity.clearTokens()
+    }
+
+    suspend fun account(): CloudAccountInfo = authorized { token -> api.account(token) }
+
+    suspend fun sessions(): List<CloudSessionSummary> = authorized { token -> api.sessions(token) }
+
+    suspend fun revokeSession(sessionId: String) {
+        authorized { token -> api.revokeSession(token, sessionId) }
+    }
+
+    /** 用新的删除账户挑战签名后删除云端数据，成功后清除本机身份。 */
+    suspend fun deleteAccount(): Unit = withContext(Dispatchers.IO) {
+        val accountId = checkNotNull(identity.accountId) { "尚未创建云端身份" }
+        val challenge = api.challenge(accountId, purpose = "delete_account")
+        val signature = identity.sign("chat-notebook-delete-account-v1:${challenge.challengeId}:${challenge.nonce}")
+        authorized { token -> api.deleteAccount(token, challenge.challengeId, signature) }
+        identity.clearIdentity()
+    }
+
     suspend fun sync(): CloudSyncResult = withContext(Dispatchers.IO) {
-        workspace.startTracking(device)
+        val local = checkNotNull(workspace) { "记录目录未就绪" }
+        local.startTracking(device)
         var pushed = 0
         var pulled = 0
         repeat(MAX_ROUNDS) { round ->
             val outcome = authorized { token ->
                 val peer = api.peer(token)
                 val remote = peer.manifest()
-                val snapshot = workspace.snapshot()
+                val snapshot = local.snapshot()
                 val received = pull(peer, snapshot, remote)
-                val result = push(peer, workspace.snapshot(), remote)
+                val result = push(peer, local.snapshot(), remote)
                 RoundTransfer(received, result)
             }
             pushed += outcome.pushed
@@ -118,7 +143,7 @@ internal class CloudSyncManager(
                     .let { listOfNotNull(it.primary, it.copy) }
                 Difference.Keep -> continue
             }
-            workspace.receive(snapshot, changes)
+            checkNotNull(workspace).receive(snapshot, changes)
             received += changes.size
         }
         return received

@@ -25,8 +25,10 @@ internal object PairingQr {
         DecodeHintType.CHARACTER_SET to "UTF-8",
     )
 
-    fun display(offer: PairingOffer): Bitmap {
-        val qr = QRCodeWriter().encode(offer.encode(), BarcodeFormat.QR_CODE, 480, 480)
+    fun display(offer: PairingOffer): Bitmap = displayText(offer.encode())
+
+    fun displayText(text: String): Bitmap {
+        val qr = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 480, 480)
         val pixels = IntArray(qr.width * qr.height) { i -> if (qr[i % qr.width, i / qr.width]) 0xff000000.toInt() else -1 }
         return Bitmap.createBitmap(pixels, qr.width, qr.height, Bitmap.Config.ARGB_8888)
     }

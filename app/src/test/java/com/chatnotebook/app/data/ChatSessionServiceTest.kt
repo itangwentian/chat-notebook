@@ -86,6 +86,27 @@ class ChatSessionServiceTest {
         database.close()
     }
 
+    @Test fun forwardingKeepsBubbleFormat() = runBlocking {
+        val store = MemorySnapshotStore()
+        val database = newDatabase()
+        val repository = RecordRepository(store, database)
+        repository.ensureWritable()
+        var counter = 0
+        val service = ChatSessionService(repository, now = { 100L }, newId = { "id${++counter}" })
+        val source = service.create("源对话")
+        val target = service.create("目标对话")
+        val messageId = service.send(source, "带格式")!!
+        service.setBubbleFormat(messageId, "bold+red")
+
+        service.forwardMessages(source, setOf(messageId), target)
+
+        val current = repository.current()
+        val forwarded = current.messages.single { it.sessionId == target }
+        assertEquals("bold+red", current.reactions.single { it.messageId == forwarded.id }.emoji)
+        assertEquals("bold+red", current.reactions.single { it.messageId == messageId }.emoji)
+        database.close()
+    }
+
     @Test fun deletionCleansOnlyUnusedAttachmentsAfterRemovingSessionFile() = runBlocking {
         val store = MemorySnapshotStore()
         withDatabase { database ->

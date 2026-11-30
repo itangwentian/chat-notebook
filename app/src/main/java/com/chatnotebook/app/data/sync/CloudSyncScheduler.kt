@@ -143,10 +143,67 @@ internal class CloudSyncScheduler(
         if (syncJob?.isActive == true) wake.trySend(Unit) else syncJob = scope.launch { syncUntilSettled() }
     }
 
-    suspend fun logIn(): CloudIdentity {
-        val active = workspace ?: throw IllegalStateException("记录目录未就绪")
-        return CloudSyncManager(active, identity, api, device, deviceName).logIn().also { requestNow() }
+    val hasIdentity: Boolean get() = identity.hasIdentity
+
+    val accountId: String? get() = identity.accountId
+
+    fun hasSession(): Boolean = identity.tokens() != null
+
+    /** 用户是否已阅读云同步告知并同意启用。 */
+    val noticeAccepted: Boolean get() = prefs.getBoolean(KEY_NOTICE, false)
+
+    fun acceptNotice() {
+        prefs.edit().putBoolean(KEY_NOTICE, true).apply()
+        requestNow()
     }
+
+    fun createIdentity(): CloudIdentity =
+        identity.create().also { publish("已创建云端身份，请导出恢复文件并登录", CloudSyncPhase.NeedsLogin) }
+
+    fun importIdentity(file: RecoveryFile, password: CharArray): CloudIdentity =
+        identity.importRecovery(file, password).also {
+            publish("已导入云端身份", CloudSyncPhase.NeedsLogin)
+            requestNow()
+        }
+
+    fun exportRecovery(password: CharArray): RecoveryFile = identity.exportRecovery(password)
+
+    /** 忘记本机身份：私钥与令牌一起删除，云端数据不受影响。 */
+    fun forgetIdentity() {
+        identity.clearIdentity()
+        syncJob?.cancel()
+        publish("已清除本机云端身份", CloudSyncPhase.NeedsLogin)
+    }
+
+    suspend fun accountInfo(): CloudAccountInfo = manager().account()
+
+    suspend fun sessions(): List<CloudSessionSummary> = manager().sessions()
+
+    suspend fun revokeSession(sessionId: String) = manager().revokeSession(sessionId)
+
+    suspend fun deleteAccount() {
+        manager().deleteAccount()
+        syncJob?.cancel()
+        publish("云端账户已删除，本机笔记保留", CloudSyncPhase.NeedsLogin)
+    }
+
+    /** 退出登录并吊销当前服务端会话；网络不可用时仍完成本地退出。 */
+    suspend fun logOutAndRevoke() {
+        try {
+            manager().logOutRemotely()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // 本地退出优先，忽略远端吊销失败。
+        }
+        syncJob?.cancel()
+        publish("已退出云端登录", CloudSyncPhase.NeedsLogin)
+    }
+
+    suspend fun logIn(): CloudIdentity =
+        manager().logIn().also { requestNow() }
+
+    private fun manager() = CloudSyncManager(workspace, identity, api, device, deviceName)
 
     /** 退出登录：清除令牌并停止重试，本机身份与数据保留。 */
     fun logOut() {
@@ -257,6 +314,7 @@ internal class CloudSyncScheduler(
     private companion object {
         const val KEY_PAUSED = "paused"
         const val KEY_LAST_SUCCESS = "last_success"
+        const val KEY_NOTICE = "notice_accepted"
         const val DEBOUNCE_MS = 1_500L
     }
 }

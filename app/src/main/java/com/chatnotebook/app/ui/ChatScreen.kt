@@ -500,6 +500,16 @@ private fun MessageList(
     }
 
     val atBottom by remember { derivedStateOf { !listState.canScrollForward } }
+    // 点击可见区域最下方的气泡展开时间时，时间行会撑高列表，需要贴底才能完整显示。
+    LaunchedEffect(state.revealedMessageId) {
+        val id = state.revealedMessageId ?: return@LaunchedEffect
+        if (listCount == 0) return@LaunchedEffect
+        val index = itemIndexOf(groups, id, state.reminderSuggestions) ?: return@LaunchedEffect
+        val visible = listState.layoutInfo.visibleItemsInfo
+        if (visible.isNotEmpty() && visible.last().index == index) {
+            listState.animateScrollToItem(listCount - 1)
+        }
+    }
     var atBottomBeforeIme by remember { mutableStateOf(true) }
     LaunchedEffect(imeBottom, atBottom, itemCount) {
         if (imeBottom == 0 && itemCount > 0) atBottomBeforeIme = atBottom
@@ -1069,7 +1079,9 @@ private fun AttachmentThumbnail(
                 modifier = Modifier.fillMaxSize(),
             )
             image.loaded -> Text(
-                text = stringResource(R.string.attachment_unavailable),
+                text = stringResource(
+                    if (attachment.isCloudMissing()) R.string.attachment_not_synced else R.string.attachment_unavailable,
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(4.dp),
@@ -1169,9 +1181,17 @@ private fun AttachmentPreviewDialog(
                                 .testTag("attachment_preview"),
                         )
                         image.loaded -> Text(
-                            text = stringResource(R.string.attachment_unavailable),
+                            text = stringResource(
+                                if (attachment.isCloudMissing()) {
+                                    R.string.attachment_not_synced
+                                } else {
+                                    R.string.attachment_unavailable
+                                },
+                            ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.testTag("attachment_unavailable"),
+                            modifier = Modifier.testTag(
+                                if (attachment.isCloudMissing()) "attachment_not_synced" else "attachment_unavailable",
+                            ),
                         )
                         else -> CircularProgressIndicator()
                     }
@@ -1232,6 +1252,14 @@ private fun AudioAttachmentRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 10.dp),
             )
+            if (attachment.isCloudMissing()) {
+                Text(
+                    text = stringResource(R.string.attachment_not_synced),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 10.dp),
+                )
+            }
         }
     }
 }
@@ -1284,7 +1312,11 @@ private fun FileAttachmentRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "$typeLabel 文件",
+                    text = if (attachment.isCloudMissing()) {
+                        stringResource(R.string.attachment_not_synced)
+                    } else {
+                        "$typeLabel 文件"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1299,6 +1331,10 @@ private fun fileTypeLabel(attachment: MessageAttachment): String {
     if (extension.isNotBlank() && extension.length <= 12) return extension.uppercase()
     return attachment.mimeType.substringAfter('/', "").ifBlank { "FILE" }.uppercase()
 }
+
+/** 云端同步只传附件元数据，缺失媒体以占位路径标记。 */
+private fun MessageAttachment.isCloudMissing(): Boolean =
+    relativePath.substringAfterLast('/').startsWith("cloud-missing-")
 
 @Composable
 private fun DraftAttachmentStrip(attachments: List<MessageAttachment>, actions: ChatActions) {

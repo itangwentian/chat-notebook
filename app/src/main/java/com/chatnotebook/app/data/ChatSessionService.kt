@@ -283,6 +283,10 @@ class ChatSessionService(
                 .sortedWith(compareBy<MessageRecord> { it.createdAt }.thenBy { it.id })
             require(selected.size == messageIds.size) { "所选消息已变化，请重新选择" }
             val time = now()
+            val formats = before.reactions
+                .filter { it.messageId in messageIds }
+                .mapNotNull { reaction -> BubbleFormat.fromId(reaction.emoji)?.let { reaction.messageId to reaction.emoji } }
+                .toMap()
             val copies = selected.mapIndexed { index, message ->
                 MessageRecord(
                     id = newId(),
@@ -295,11 +299,15 @@ class ChatSessionService(
                     linkCard = message.linkCard,
                 )
             }
+            val copiedFormats = selected.mapIndexedNotNull { index, message ->
+                formats[message.id]?.let { ReactionRecord(copies[index].id, it) }
+            }
             before.copy(
                 sessions = before.sessions.map {
                     if (it.id == targetSessionId) it.copy(updatedAt = time + copies.size) else it
                 },
                 messages = before.messages + copies,
+                reactions = before.reactions + copiedFormats,
             )
         }
         return messageIds.size

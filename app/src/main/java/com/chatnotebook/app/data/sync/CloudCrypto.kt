@@ -105,7 +105,22 @@ internal object CloudCrypto {
         return KeyPair(publicKey, privateKey)
     }
 
-    fun encodeQr(file: RecoveryFile): String = base64.encodeToString(syncJson.encodeToString(RecoveryFile.serializer(), file).toByteArray())
+    fun encodeJson(file: RecoveryFile): String = syncJson.encodeToString(RecoveryFile.serializer(), file)
+
+    fun encodeQr(file: RecoveryFile): String = base64.encodeToString(encodeJson(file).toByteArray())
+
+    /** 接受恢复文件原文或二维码内容。 */
+    fun decodeRecovery(text: String): RecoveryFile {
+        val trimmed = text.trim()
+        if (trimmed.startsWith("{")) {
+            return try {
+                syncJson.decodeFromString(RecoveryFile.serializer(), trimmed)
+            } catch (error: SerializationException) {
+                throw IllegalArgumentException("恢复文件内容无效", error)
+            }
+        }
+        return decodeQr(trimmed)
+    }
 
     fun decodeQr(text: String): RecoveryFile {
         return try {

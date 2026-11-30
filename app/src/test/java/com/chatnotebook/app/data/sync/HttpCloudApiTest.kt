@@ -7,12 +7,15 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 class HttpCloudApiTest {
     private lateinit var server: MockWebServer
@@ -96,5 +99,32 @@ class HttpCloudApiTest {
         }
 
         assertEquals(7_000, error.retryAfterMillis)
+    }
+
+    @Test fun refreshReplayKeepsServerErrorCode() {
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"code":"token_reused","message":"令牌已失效"}"""))
+
+        val error = assertThrows(CloudApiException::class.java) {
+            runBlocking { api.refresh("refresh-1", "signature") }
+        }
+
+        assertEquals(401, error.status)
+        assertEquals("token_reused", error.code)
+    }
+
+    @Test fun disconnectSurfacesAsIoException() {
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+
+        assertThrows(IOException::class.java) { runBlocking { api.register("public-key", "手机A") } }
+    }
+
+    @Test fun readTimeoutSurfacesAsIoException() {
+        val slowApi = HttpCloudApi(
+            OkHttpClient.Builder().readTimeout(200, TimeUnit.MILLISECONDS).build(),
+            server.url("/").toString(),
+        )
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+
+        assertThrows(IOException::class.java) { runBlocking { slowApi.challenge("account", "login") } }
     }
 }

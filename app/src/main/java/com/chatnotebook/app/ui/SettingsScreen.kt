@@ -43,6 +43,9 @@ import com.chatnotebook.app.data.PersistentChatRepository
 @Composable
 fun SettingsRoute(repository: ChatRepository, onBack: () -> Unit, onPickDirectory: () -> Unit) {
     SettingsScreen(
+        cloudContent = {
+            (repository as? PersistentChatRepository)?.let { CloudSyncPanel(it.cloudSync) }
+        },
         syncContent = {
             (repository as? PersistentChatRepository)?.let { LanSyncPanel(it.lanSync, onPickDirectory) }
         },
@@ -54,6 +57,7 @@ fun SettingsRoute(repository: ChatRepository, onBack: () -> Unit, onPickDirector
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
+    cloudContent: @Composable () -> Unit = {},
     syncContent: @Composable () -> Unit = {},
     updateContent: @Composable () -> Unit = {},
     onBack: () -> Unit = {},
@@ -81,6 +85,7 @@ fun SettingsScreen(
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()),
         ) {
+            cloudContent()
             syncContent()
             updateContent()
             AboutSection(

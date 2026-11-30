@@ -83,6 +83,7 @@
     <string name="selected_count">已选择 %1$d 条</string>
     <string name="history_title">原文与历史</string>
     <string name="attachment_unavailable">附件不可用</string>
+    <string name="attachment_not_synced">媒体未同步</string>
     <string name="image_preview">查看图片</string>
     <string name="preview_save">保存到相册</string>
     <string name="preview_share">转发</string>

@@ -9,6 +9,7 @@ import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.security.MessageDigest
 
 /** Stores attachment files under `attachments/` inside the selected record directory. */
 interface AttachmentStore {
@@ -26,6 +27,15 @@ fun attachmentFileName(relativePath: String): String =
     relativePath.removePrefix(ATTACHMENT_DIRECTORY)
 
 fun attachmentRelativePath(name: String): String = ATTACHMENT_DIRECTORY + name
+
+/** 内容寻址写入：相同内容已存在时直接复用原文件，避免重复占用空间。 */
+internal fun AttachmentStore.writeReusing(bytes: ByteArray, extension: String): String {
+    val name = "${sha256Hex(bytes)}.$extension"
+    return if (exists(name)) name else write(name, bytes)
+}
+
+internal fun sha256Hex(bytes: ByteArray): String =
+    MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
 class SafAttachmentStore(
     private val context: Context,

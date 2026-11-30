@@ -258,6 +258,40 @@ class CloudSyncManagerTest {
             return TokenResponse(access, refresh, 900, accountId, "session-$sequence")
         }
 
+        override suspend fun account(accessToken: String): CloudAccountInfo {
+            val accountId = accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
+            return CloudAccountInfo(
+                accountId = accountId.take(8) + "…",
+                createdAt = 0,
+                usageBytes = notes.size.toLong(),
+                quotas = CloudQuotas(
+                    accountBytes = 1_000_000,
+                    conversationBytes = 100_000,
+                    conversations = 100,
+                    manifestBytes = 10_000,
+                ),
+                activeSessions = 1,
+            )
+        }
+
+        override suspend fun sessions(accessToken: String): List<CloudSessionSummary> {
+            accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
+            return emptyList()
+        }
+
+        override suspend fun revokeSession(accessToken: String, sessionId: String) {
+            accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
+        }
+
+        override suspend fun logout(accessToken: String) {
+            accessTokens.remove(accessToken)
+        }
+
+        override suspend fun deleteAccount(accessToken: String, challengeId: String, signature: String) {
+            accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
+            notes.clear()
+        }
+
         override fun peer(accessToken: String): SyncPeer {
             if (accessToken in expired || accessToken !in accessTokens) throw SyncAuthException()
             return MemoryPeer(this)

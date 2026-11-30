@@ -36,6 +36,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.UUID
 
 /** Domain-facing access used by the chat screen; all writes must reach the long-term file first. */
@@ -415,6 +416,27 @@ class PersistentChatRepository(
         }
     }
 
+    /**
+     * 附件按内容哈希命名，相同内容直接复用已存在的文件，避免同一份数据被重复写入。
+     */
+    private fun reuseOrWrite(store: AttachmentStore, source: File, extension: String): String {
+        val name = "${sha256Hex(source)}.$extension"
+        return if (store.exists(name)) name else store.writeFromFile(name, source)
+    }
+
+    private fun sha256Hex(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     override suspend fun importImage(uri: Uri): Result<MessageAttachment> = withContext(io) {
         val store = attachmentStore ?: return@withContext Result.failure(
             IllegalStateException("请先选择记录目录"),
@@ -428,7 +450,7 @@ class PersistentChatRepository(
                 ?: throw IOException("无法读取所选图片")
             require(bytes.isNotEmpty()) { "所选图片为空" }
             val id = UUID.randomUUID().toString()
-            val name = store.write("$id.$extension", bytes)
+            val name = store.writeReusing(bytes, extension)
             Result.success(
                 MessageAttachment(
                     id = id,
@@ -481,7 +503,7 @@ class PersistentChatRepository(
             } ?: throw IOException("无法读取所选文件")
             require(source.length() > 0L) { "所选文件为空" }
             val id = UUID.randomUUID().toString()
-            val name = store.writeFromFile("$id.$extension", source)
+            val name = reuseOrWrite(store, source, extension)
             Result.success(
                 MessageAttachment(
                     id = id,
@@ -519,7 +541,7 @@ class PersistentChatRepository(
                 val bytes = file.readBytes()
                 require(bytes.isNotEmpty()) { "录音为空" }
                 val id = UUID.randomUUID().toString()
-                val name = store.write("$id.m4a", bytes)
+                val name = store.writeReusing(bytes, "m4a")
                 Result.success(
                     MessageAttachment(
                         id = id,
