@@ -1,6 +1,6 @@
 # 聊天笔记（Chat Notebook）
 
-本地优先的 Android 对话记录与整理应用。日常对话保存在用户自己选择的本地文档目录中，不依赖云端账号，也不需要联网：记录、整理、提醒与导出全部在本机完成。
+本地优先的 Android 对话记录与整理应用。日常对话保存在用户自己选择的本地文档目录中，不依赖云端账号，也不需要联网：记录、整理、提醒与导出全部在本机完成。云端同步为可选项，默认关闭。
 
 [开源仓库](https://github.com/itangwentian/chat-notebook) · MIT License · Android 8.0（API 26）及以上
 
@@ -29,16 +29,17 @@
 - 多会话聊天，支持新建、重命名、排序与删除对话（至少保留一个对话）。
 - 消息支持编辑并保留历史版本、引用回复、表情回应、批量多选、复制、删除与合并。
 - 合并消息按分段保留各自的字体与颜色格式，原消息仍可追溯。
-- 多选后可转发到其他对话，或通过系统选择器发送到微信、QQ 等已安装应用。
+- 多选后可转发到其他对话，或通过系统选择器发送到微信、QQ 等已安装应用；转发到 App 内其他对话会保留原消息的文字格式。
 - 支持从其他应用系统分享存入任一对话：先选择目标对话（当前对话置顶并标记），文字原样发送，单张或多张图片导入为附件（最多 9 张），其他类型文件保留原文件名与类型，纯链接生成可点击的链接卡片，自动抓取标题、简介与站点名；取消则丢弃本次分享。
 - 分享进来的文件显示文件名与类型，点击用外部应用打开（系统选择打开方式），长按走应用统一的消息菜单；应用内添加附件仍只提供图片与录音。
 - 返回层级：只有对话界面按返回退出应用并回到桌面，设置、整理结果及其内部表单与法律文档逐级返回。
-- 列表位于底部时打开输入框，会自动把最后一条消息推到输入框上方完整显示；手动上滑调整位置后不会被强制拉回。
+- 列表位于底部时打开输入框，会自动把最后一条消息推到输入框上方完整显示；点击最下方消息展开时间时也会自动贴底滚动，保证时间完整可见；手动上滑调整位置后不会被强制拉回。
 
 ### 图片与语音附件
 
 - 图片、语音保存在记录目录的 `attachments/` 下，通过 `.nomedia` 标记避免进入系统相册。
 - 删除对话时只清理无人引用的附件；单条消息软删除后附件引用仍然有效。
+- 附件按内容 SHA-256 命名，相同内容只保留一份文件；重复导入或分享同一附件不会重复占用空间。
 - 图片预览支持保存到系统相册（`Pictures/ChatNotebook`）和转发到已安装应用。
 
 ### 对话整理
@@ -64,7 +65,8 @@
 - 登录使用挑战签名，可随时退出登录、吊销其他设备或删除云端账户。
 - 只同步笔记文字与附件元数据，图片与语音不会上传；另一台设备打开会话时，缺失媒体显示“媒体未同步”。
 - 恢复文件（PBKDF2-SHA256 600k + AES-256-GCM）与二维码用于在新设备找回身份；口令或恢复文件丢失后无法找回账户，但不影响本机笔记与附件。本地数据安全由用户自行负责，建议定期自行备份记录目录。
-- 服务器地址：https://sync.cazdjbbx.cn:10443
+- 同步只处理有变化的会话与附件；会话摘要与附件指纹复用缓存，未变化时不重复读取文件。
+- 服务器地址：https://sync.cazdjbbx.cn:10443；服务端实现位于本仓库 `server/`，可自行部署，接口与部署说明见 [API.md](server/docs/API.md) 与 [deploy.md](server/docs/deploy.md)。
 
 ### 隐私与安全
 
@@ -82,7 +84,9 @@
 
 ## 技术栈
 
-Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26。需求与变更由 OpenSpec 管理。
+Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp、ZXing，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.1.21（versionCode 23）。
+
+云同步服务端位于 `server/`，使用 Node.js 22、TypeScript、Fastify、better-sqlite3 与 zod，可独立构建和测试，不参与 Android 构建。需求与变更由 OpenSpec 管理。
 
 ## 构建与运行
 
@@ -107,9 +111,21 @@ adb shell am start -n com.chatnotebook.app/.MainActivity
 
 模拟器包含真实 SAF 文档选择器，可用于验证目录授权、旋转/小屏布局与卸载重装恢复。
 
+### 服务端（可选）
+
+云同步服务端位于 `server/`，需要 Node.js 22 或更高版本，构建与测试和 Android 工程相互独立：
+
+```powershell
+cd server
+npm ci
+npm run build
+npm test
+```
+
 ## 目录结构
 
 - `app/`：Android 应用代码、资源与单元测试。
+- `server/`：云同步服务端，`src/` 为源码、`test/` 为测试与契约样例、`docs/` 为 API 与部署文档、`deploy/` 为 systemd 与反向代理示例、`scripts/` 为备份脚本；可独立构建。
 - `openspec/specs/`：当前需求规范；`openspec/changes/`：进行中的变更与归档。
 - `.agents/skills/`：OpenSpec 工作流技能。
 - `ABOUT.md`：产品介绍与主要更新记录。
@@ -135,11 +151,12 @@ git push
 ## 参与贡献
 
 - 问题反馈与建议请提交 [Issue](https://github.com/itangwentian/chat-notebook/issues)。
-- 提交前请运行 `assembleDebug`、`testDebugUnitTest` 与 `lintDebug`；涉及需求的改动先在 `openspec/changes/` 建立提案。
+- 提交前请运行 `assembleDebug`、`testDebugUnitTest` 与 `lintDebug`；改动 `server/` 时另需运行 `npm run build` 与 `npm test`；涉及需求的改动先在 `openspec/changes/` 建立提案。
 - 提交签名文件与口令、`local.properties`、构建产物和日志均已被 `.gitignore` 排除，请勿强行加入版本库。
 
 ## 更新记录
 
+- r24 · 2026-11-30：转发到其他对话时保留原消息的文字格式；展开最下方消息的时间后自动贴底滚动；相同内容的附件按 SHA-256 复用，不再重复写入；云同步缓存会话摘要与附件指纹，减少重复读取与计算。
 - r23 · 2026-11-30：新增可选的云端同步：密钥身份、挑战签名登录、恢复文件与二维码、多设备自动同步、用量与设备管理；只同步文字与附件元数据。
 - r22 · 2026-11-30：文件附件点击直接用外部应用打开（系统选择打开方式），长按复用消息长按菜单；分享文字夹带链接时也能生成链接卡片并保留说明文字。
 - r21 · 2026-11-30：文件附件长按改为先弹出「保存到本地」菜单，点击后才进入系统保存界面，避免长按误触直接保存。
