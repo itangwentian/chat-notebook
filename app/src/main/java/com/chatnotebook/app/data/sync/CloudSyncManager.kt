@@ -107,7 +107,8 @@ internal class CloudSyncManager(
                 val remote = peer.manifest()
                 val snapshot = local.snapshot()
                 val received = pull(peer, snapshot, remote)
-                val result = push(peer, local.snapshot(), remote)
+                // 拉取没有写入本地时复用刚才的快照，省掉一次全库解析与摘要计算。
+                val result = push(peer, if (received == 0) snapshot else local.snapshot(), remote)
                 RoundTransfer(received, result)
             }
             pushed += outcome.pushed
@@ -118,7 +119,7 @@ internal class CloudSyncManager(
     }
 
     private suspend fun pull(peer: SyncPeer, snapshot: LibrarySnapshot, remote: SyncManifest): Int {
-        var received = 0
+        val planned = mutableListOf<ConversationRevision>()
         for (difference in differences(snapshot.manifest, remote)) {
             if (difference.decision == Difference.Keep) continue
             val entry = difference.remote ?: continue
@@ -129,24 +130,26 @@ internal class CloudSyncManager(
             } else {
                 ConversationRevision(entry, snapshot.notes[entry.id].takeIf { entry.digest != null })
             }
-            val changes = when (difference.decision) {
-                Difference.Accept -> listOf(incoming)
-                Difference.MergeVersions -> listOf(
-                    incoming.copy(
-                        entry = entry.copy(
-                            versions = mergeVersions(checkNotNull(local).versions, entry.versions),
-                            author = minOf(local.author, entry.author),
-                        ),
+            when (difference.decision) {
+                Difference.Accept -> planned += incoming
+                Difference.MergeVersions -> planned += incoming.copy(
+                    entry = entry.copy(
+                        versions = mergeVersions(checkNotNull(local).versions, entry.versions),
+                        author = minOf(local.author, entry.author),
                     ),
                 )
-                Difference.ResolveConflict -> resolveConflict(snapshot.revision(checkNotNull(local)), incoming)
-                    .let { listOfNotNull(it.primary, it.copy) }
-                Difference.Keep -> continue
+                Difference.ResolveConflict -> {
+                    val resolution = resolveConflict(snapshot.revision(checkNotNull(local)), incoming)
+                    planned += resolution.primary
+                    resolution.copy?.let { planned += it }
+                }
+                Difference.Keep -> Unit
             }
-            checkNotNull(workspace).receive(snapshot, changes)
-            received += changes.size
         }
-        return received
+        if (planned.isEmpty()) return 0
+        // 一次性提交全部会话：避免每个会话都触发一次全库 split 与缓存重建。
+        checkNotNull(workspace).receive(snapshot, planned)
+        return planned.size
     }
 
     private suspend fun push(peer: SyncPeer, snapshot: LibrarySnapshot, remote: SyncManifest): PushTransfer {

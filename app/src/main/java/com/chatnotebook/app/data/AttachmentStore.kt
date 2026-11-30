@@ -11,6 +11,9 @@ import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
 
+/** 附件的廉价指纹：只读元数据，不读取文件内容。 */
+data class AttachmentMetadata(val sizeBytes: Long, val lastModifiedAt: Long)
+
 /** Stores attachment files under `attachments/` inside the selected record directory. */
 interface AttachmentStore {
     /** Writes [bytes] as [name], verifies the stored content and returns the actual file name. */
@@ -21,6 +24,9 @@ interface AttachmentStore {
     fun exists(name: String): Boolean
     fun delete(name: String)
     fun uri(name: String): Uri?
+
+    /** 返回附件指纹；实现无法廉价提供时返回 null，调用方会退回读取内容。 */
+    fun metadata(name: String): AttachmentMetadata? = null
 }
 
 fun attachmentFileName(relativePath: String): String =
@@ -143,6 +149,13 @@ class SafAttachmentStore(
 
     override fun uri(name: String): Uri? =
         runCatching { directory().findFile(name)?.uri }.getOrNull()
+
+    override fun metadata(name: String): AttachmentMetadata? = runCatching {
+        val file = directory().findFile(name) ?: return@runCatching null
+        val modified = file.lastModified()
+        if (modified <= 0) return@runCatching null
+        AttachmentMetadata(file.length(), modified)
+    }.getOrNull()
 
     private fun mimeType(name: String): String {
         val extension = name.substringAfterLast('.', "")

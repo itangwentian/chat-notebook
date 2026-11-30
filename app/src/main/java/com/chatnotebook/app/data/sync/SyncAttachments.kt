@@ -1,6 +1,7 @@
 package com.chatnotebook.app.data.sync
 
 import com.chatnotebook.app.data.ATTACHMENT_DIRECTORY
+import com.chatnotebook.app.data.AttachmentMetadata
 import com.chatnotebook.app.data.AttachmentStore
 import com.chatnotebook.app.data.attachmentRelativePath
 import java.io.File
@@ -8,14 +9,42 @@ import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 internal class SyncAttachments(private val store: AttachmentStore, private val cache: File) {
+    /** 已确认过的附件指纹，命中时不再读取整个文件重算 SHA-256。 */
+    private val identified = ConcurrentHashMap<String, Pair<AttachmentMetadata, AttachmentContent>>()
+
     fun open(path: String): InputStream = store.open(fileName(path))
 
-    fun identify(path: String): AttachmentContent = open(path).use(::attachmentContent)
-    fun delete(path: String) = store.delete(fileName(path))
+    fun identify(path: String): AttachmentContent = identify(path, known = null)
+
+    /**
+     * 优先信任记录目录里的附件索引：文件大小一致时直接复用已知摘要；
+     * 文件大小或修改时间与缓存一致时也不再重算，只有三者都无法确认时才读取内容。
+     */
+    fun identify(path: String, known: AttachmentContent?): AttachmentContent {
+        val metadata = store.metadata(fileName(path))
+        val cached = identified[path]
+        if (metadata != null) {
+            if (cached != null && cached.first == metadata) return cached.second
+            // 没有缓存指纹时才信任索引；指纹变过说明文件被改写过，必须重新读取确认。
+            if (cached == null && known != null && metadata.sizeBytes == known.sizeBytes) {
+                identified[path] = metadata to known
+                return known
+            }
+        }
+        return open(path).use(::attachmentContent).also { content ->
+            if (metadata != null) identified[path] = metadata to content
+        }
+    }
+
+    fun delete(path: String) {
+        identified.remove(path)
+        store.delete(fileName(path))
+    }
 
     /**
      * 云端通道使用：已有附件复用路径，缺失附件写入占位路径而不下载二进制，
@@ -98,8 +127,12 @@ internal class SyncAttachments(private val store: AttachmentStore, private val c
         }
     }
 
-    fun verify(path: String, content: AttachmentContent): Boolean =
-        try { identify(path) == content } catch (_: IOException) { false }
+    fun verify(path: String, content: AttachmentContent): Boolean {
+        store.metadata(fileName(path))?.let { metadata ->
+            identified[path]?.let { (cached, known) -> if (cached == metadata) return known == content }
+        }
+        return try { identify(path) == content } catch (_: IOException) { false }
+    }
 
     private fun fileName(path: String): String {
         require(path.startsWith(ATTACHMENT_DIRECTORY))

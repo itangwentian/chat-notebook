@@ -4,6 +4,7 @@ import com.chatnotebook.app.data.RecordRepository
 import com.chatnotebook.app.data.SessionFileCodec
 import java.io.InputStream
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -14,19 +15,27 @@ internal class SyncLibrary(
     private val attachments: SyncAttachments,
     private val mutations: Mutex? = null,
 ) {
+    /** 会话文件与附件都没变时复用摘要，避免每次同步都对全库重新序列化并计算 SHA-256。 */
+    private val digests = ConcurrentHashMap<String, Pair<DigestSignature, String>>()
+
+    private data class DigestSignature(val file: String?, val attachments: List<AttachmentContent>)
+
     suspend fun generation(): Long = records.syncSnapshot().first.generation
     suspend fun snapshot(): LibrarySnapshot = withContext(Dispatchers.IO) {
         val (state, payload) = records.syncSnapshot()
         val contentByPath = mutableMapOf<String, AttachmentContent>()
         val paths = mutableMapOf<AttachmentContent, String>()
-        val notes = SessionFileCodec().split(payload).mapValues { (_, part) ->
-            part.toSyncConversation { attachment ->
+        val parts = SessionFileCodec().split(payload)
+        val notes = HashMap<String, SyncConversation>(parts.size)
+        val noteDigests = HashMap<String, String>(parts.size)
+        for ((id, part) in parts) {
+            val conversation = part.toSyncConversation { attachment ->
                 val path = attachment.relativePath
                 contentByPath.getOrPut(path) {
                     val known = state.attachmentIndex[path]
                     val placeholder = cloudMissingContent(path, attachment.sizeBytes)
                     val verified = if (placeholder != null) null else try {
-                        attachments.identify(path)
+                        attachments.identify(path, known)
                     } catch (error: IOException) {
                         if (known == null) throw IOException("附件无法读取，且还没有可用于恢复的同步记录", error)
                         null
@@ -36,15 +45,31 @@ internal class SyncLibrary(
                     identity
                 }
             }
+            notes[id] = conversation
+            noteDigests[id] = digestOf(id, state.sessionFiles[id], conversation)
         }
+        digests.keys.retainAll(parts.keys)
         val indexed = records.rememberSyncAttachments(state, contentByPath)
-        val entries = state.revisions.map { (id, revision) -> revision.entry(id, notes[id]?.digest()) }
+        val entries = state.revisions.map { (id, revision) -> revision.entry(id, noteDigests[id]) }
         LibrarySnapshot(
             indexed,
             SyncManifest(conversations = entries, availableAttachments = paths.keys),
             notes,
             paths,
         )
+    }
+
+    private fun digestOf(id: String, file: String?, conversation: SyncConversation): String {
+        val signature = DigestSignature(
+            file,
+            conversation.messages.flatMap { it.attachments }.map { it.content }
+                .distinct()
+                .sortedWith(compareBy({ it.sha256 }, { it.sizeBytes })),
+        )
+        digests[id]?.let { (cached, digest) -> if (cached == signature) return digest }
+        val digest = conversation.digest()
+        digests[id] = signature to digest
+        return digest
     }
 
     fun openAttachment(snapshot: LibrarySnapshot, content: AttachmentContent): InputStream =
