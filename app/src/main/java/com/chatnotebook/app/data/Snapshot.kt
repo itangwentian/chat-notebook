@@ -7,7 +7,7 @@ import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 
 const val ATTACHMENT_DIRECTORY = "attachments/"
-val ATTACHMENT_KINDS: Set<String> = setOf("image", "audio")
+val ATTACHMENT_KINDS: Set<String> = setOf("image", "audio", "file")
 
 @Serializable
 data class SessionRecord(
@@ -43,13 +43,18 @@ data class MessageRecord(
 )
 
 /** 链接卡片的展示信息；正文仍保存原始链接，便于复制与转发。 */
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 @Serializable
 data class LinkCardRecord(
     val url: String,
     val title: String,
     val siteName: String,
+    /** 页面简介，取 og/meta description 或首段正文；旧记录没有该字段时为空。 */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val description: String = "",
 )
 
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 @Serializable
 data class MessageAttachment(
     val id: String,
@@ -59,7 +64,14 @@ data class MessageAttachment(
     val sizeBytes: Long,
     val durationMs: Long = 0,
     val createdAt: Long,
+    /** 第三方分享时的原始文件名，仅用于展示；旧记录与图片、录音为空。 */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val fileName: String = "",
 )
+
+/** 展示用文件名：优先使用分享时的原始文件名，缺失时回退为存储文件名。 */
+fun MessageAttachment.displayFileName(): String =
+    fileName.ifBlank { relativePath.substringAfterLast('/') }
 
 @Serializable
 data class MessageFormatSegment(val text: String, val formatId: String? = null)

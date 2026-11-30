@@ -14,17 +14,11 @@ data class SharedPayload(
 
 /** 解析系统分享 Intent，并判断分享文字是否只是一个网页链接。 */
 object SharedContent {
-    private val supportedMimePrefixes = listOf("text/plain", "image/")
-
     fun isShareIntent(intent: Intent): Boolean =
         intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE
 
-    /** 是否属于本应用声明接收的类型；用于给出「暂不支持」的提示。 */
-    fun isSupportedType(intent: Intent): Boolean {
-        val type = intent.type?.lowercase().orEmpty()
-        if (type.isEmpty()) return true
-        return supportedMimePrefixes.any { type.startsWith(it) }
-    }
+    /** 清单注册为任意 MIME 类型，所有分享都接收，由导入阶段按类型分流。 */
+    fun isSupportedType(intent: Intent): Boolean = isShareIntent(intent)
 
     fun parse(intent: Intent): SharedPayload? {
         if (!isShareIntent(intent)) return null

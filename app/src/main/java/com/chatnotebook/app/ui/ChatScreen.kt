@@ -151,6 +151,7 @@ import com.chatnotebook.app.data.MessageFormatSegment
 import com.chatnotebook.app.data.MessageRecord
 import com.chatnotebook.app.data.QuoteRecord
 import com.chatnotebook.app.data.ReactionRecord
+import com.chatnotebook.app.data.displayFileName
 import com.chatnotebook.app.data.REMINDER_SCHEDULED
 import com.chatnotebook.app.data.ReminderPreview
 import com.chatnotebook.app.data.ReminderRecord
@@ -196,6 +197,8 @@ data class ChatActions(
     val onRemoveDraftAttachment: (MessageAttachment) -> Unit = {},
     val onVoiceRecorded: (File, Long) -> Unit = { _, _ -> },
     val attachmentUri: (String) -> Uri? = { null },
+    val openAttachment: (MessageAttachment) -> Unit = {},
+    val saveAttachment: (MessageAttachment) -> Unit = {},
     val saveImage: (MessageAttachment, Uri) -> Unit = { _, _ -> },
     val shareImage: (MessageAttachment, Uri) -> Unit = { _, _ -> },
     val onShowNotice: (String) -> Unit = {},
@@ -222,6 +225,8 @@ data class ChatActions(
     val onCancelForwardMessages: () -> Unit = {},
     val onConfirmForwardMessages: (String) -> Unit = {},
     val onShareForwardMessages: (ComponentName) -> Unit = {},
+    val onCancelShare: () -> Unit = {},
+    val onConfirmShareTarget: (String) -> Unit = {},
     val onRequestMessageReminder: (MessageRecord) -> Unit = {},
     val onCancelReminder: (String) -> Unit = {},
     val onConfirmReminder: (Long) -> Unit = {},
@@ -359,6 +364,9 @@ fun ChatScreen(state: ChatUiState, actions: ChatActions) {
     }
     if (state.forwardPickerVisible) {
         ForwardMessagesSheet(state, actions)
+    }
+    if (state.shareDraft != null) {
+        ShareTargetSheet(state, actions)
     }
     state.reminderTarget?.let { ReminderDialog(it, state.reminders, actions) }
     if (state.reminderListVisible) {
@@ -695,6 +703,7 @@ private fun MessageBubble(
     var preview by remember(message.id) { mutableStateOf<MessageAttachment?>(null) }
     val images = message.attachments.filter { it.kind == "image" }
     val recording = message.attachments.firstOrNull { it.kind == "audio" }
+    val files = message.attachments.filter { it.kind == "file" }
     val linkCard = message.linkCard
     val hasText = linkCard == null &&
         (message.currentContent.isNotBlank() || message.formatSegments.isNotEmpty())
@@ -827,6 +836,37 @@ private fun MessageBubble(
                                 },
                             )
                         }
+                        if (files.isNotEmpty()) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(
+                                    start = 8.dp,
+                                    end = 8.dp,
+                                    top = if (hasText || images.isNotEmpty() || recording != null) 0.dp else 8.dp,
+                                    bottom = 8.dp,
+                                ),
+                            ) {
+                                files.forEach { attachment ->
+                                    FileAttachmentRow(
+                                        attachment = attachment,
+                                        onClick = {
+                                            if (multiSelect) {
+                                                actions.onMessageClick(message.id)
+                                            } else {
+                                                actions.openAttachment(attachment)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            if (multiSelect) {
+                                                actions.onMessageClick(message.id)
+                                            } else {
+                                                actions.saveAttachment(attachment)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 if (menuOpen) {
@@ -892,6 +932,16 @@ private fun LinkCardBubble(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (card.description.isNotBlank()) {
+                Text(
+                    text = card.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
             if (card.siteName.isNotBlank()) {
                 Text(
                     text = card.siteName,
@@ -899,7 +949,7 @@ private fun LinkCardBubble(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
+                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
             Text(
@@ -1185,6 +1235,65 @@ private fun AudioAttachmentRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FileAttachmentRow(
+    attachment: MessageAttachment,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val typeLabel = fileTypeLabel(attachment)
+    Surface(
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .widthIn(max = 280.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .testTag("message_file_${attachment.id}"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = typeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
+            }
+            Column(modifier = Modifier.padding(start = 10.dp)) {
+                Text(
+                    text = attachment.displayFileName(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "$typeLabel 文件",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** 文件类型标签：优先使用文件名扩展名，缺失时回退 MIME 子类型。 */
+private fun fileTypeLabel(attachment: MessageAttachment): String {
+    val extension = attachment.displayFileName().substringAfterLast('.', "")
+    if (extension.isNotBlank() && extension.length <= 12) return extension.uppercase()
+    return attachment.mimeType.substringAfter('/', "").ifBlank { "FILE" }.uppercase()
+}
+
 @Composable
 private fun DraftAttachmentStrip(attachments: List<MessageAttachment>, actions: ChatActions) {
     LazyRow(
@@ -1232,7 +1341,7 @@ private fun DraftAttachmentItem(attachment: MessageAttachment, actions: ChatActi
                     )
                 }
             }
-        } else {
+        } else if (attachment.kind == "audio") {
             Surface(
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.4f),
                 shape = RoundedCornerShape(10.dp),
@@ -1246,6 +1355,30 @@ private fun DraftAttachmentItem(attachment: MessageAttachment, actions: ChatActi
                         text = formatDuration(attachment.durationMs),
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
+            }
+        } else {
+            Surface(
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.4f),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.height(72.dp).widthIn(max = 200.dp).padding(horizontal = 10.dp),
+                ) {
+                    Text(
+                        text = fileTypeLabel(attachment),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = attachment.displayFileName(),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 8.dp),
                     )
                 }
             }

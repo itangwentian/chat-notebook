@@ -3,6 +3,7 @@ package com.chatnotebook.app.share
 import com.chatnotebook.app.data.LinkCardRecord
 import java.io.IOException
 import java.io.InputStream
+import java.nio.charset.Charset
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -11,7 +12,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
- * 同步抓取网页标题与站点名，用于生成链接卡片。
+ * 同步抓取网页标题、站点名与简介，用于生成链接卡片。
  * 只读取响应前 64KB，任何失败或超时都回退为「域名 + 完整链接」，不阻断消息发送。
  */
 open class LinkPreview(
@@ -27,8 +28,8 @@ open class LinkPreview(
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@withContext fallback(url, siteName)
                 val body = response.body ?: return@withContext fallback(url, siteName)
-                val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
-                val html = body.byteStream().use { readPrefix(it) }.toString(charset)
+                val bytes = body.byteStream().use { readPrefix(it) }
+                val html = bytes.toString(charsetOf(body.contentType()?.charset(), bytes))
                 val meta = metaValues(html)
                 val title = meta["og:title"]?.takeIf { it.isNotBlank() }
                     ?: titleTag(html)?.takeIf { it.isNotBlank() }
@@ -37,6 +38,7 @@ open class LinkPreview(
                     url = url,
                     title = title?.let(::truncateTitle) ?: fallbackTitle(url, siteName),
                     siteName = site.take(SITE_LIMIT),
+                    description = descriptionOf(html, meta),
                 )
             }
         } catch (_: IOException) {
@@ -66,6 +68,24 @@ open class LinkPreview(
         return buffer.copyOf(total)
     }
 
+    /**
+     * 优先使用响应头声明的字符集，否则从 `<meta charset>` 推断。
+     * 不少中文站点只在 HTML 里声明 GBK/GB2312，按 UTF-8 解码会让标题变成乱码。
+     */
+    private fun charsetOf(headerCharset: Charset?, bytes: ByteArray): Charset {
+        // ISO-8859-1 / US-ASCII 常是服务器未配置时的默认值，优先相信页面内的声明。
+        val reliableHeader = headerCharset?.takeIf {
+            it != Charsets.ISO_8859_1 && it != Charsets.US_ASCII
+        } ?: return sniffCharset(bytes) ?: headerCharset ?: Charsets.UTF_8
+        return reliableHeader
+    }
+
+    private fun sniffCharset(bytes: ByteArray): Charset? {
+        val head = String(bytes, 0, minOf(bytes.size, CHARSET_SNIFF_BYTES), Charsets.ISO_8859_1)
+        val name = CHARSET_META.find(head)?.groupValues?.get(1)?.trim() ?: return null
+        return runCatching { Charset.forName(name) }.getOrNull()
+    }
+
     private fun metaValues(html: String): Map<String, String> {
         val values = mutableMapOf<String, String>()
         for (tag in META_TAG.findAll(html)) {
@@ -83,6 +103,21 @@ open class LinkPreview(
     private fun titleTag(html: String): String? =
         TITLE_TAG.find(html)?.groupValues?.get(1)?.let(::cleanText)
 
+    /** 依次尝试 Open Graph、Twitter 与普通 meta 简介，最后退回首段正文。 */
+    private fun descriptionOf(html: String, meta: Map<String, String>): String {
+        val description = meta["og:description"]?.takeIf { it.isNotBlank() }
+            ?: meta["twitter:description"]?.takeIf { it.isNotBlank() }
+            ?: meta["description"]?.takeIf { it.isNotBlank() }
+            ?: firstParagraph(html)
+            ?: return ""
+        return description.take(DESCRIPTION_LIMIT).trimEnd()
+    }
+
+    private fun firstParagraph(html: String): String? =
+        PARAGRAPH_TAG.findAll(html)
+            .map { cleanText(it.groupValues[1].replace(TAG, " ")) }
+            .firstOrNull { it.length >= MIN_PARAGRAPH_LENGTH }
+
     private fun cleanText(value: String): String =
         decodeEntities(value).replace(WHITESPACE, " ").trim()
 
@@ -91,9 +126,19 @@ open class LinkPreview(
             .replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace("&quot;", "\"")
+            .replace("&apos;", "'")
             .replace("&#39;", "'")
             .replace("&#x27;", "'")
             .replace("&nbsp;", " ")
+            .replace("&mdash;", "—")
+            .replace("&ndash;", "–")
+            .replace("&hellip;", "…")
+            .replace("&ldquo;", "“")
+            .replace("&rdquo;", "”")
+            .replace("&lsquo;", "‘")
+            .replace("&rsquo;", "’")
+            .replace("&middot;", "·")
+            .replace("&bull;", "•")
         text = NUMERIC_ENTITY.replace(text) { match ->
             val decimal = match.groupValues[1]
             val hex = match.groupValues[2]
@@ -111,8 +156,11 @@ open class LinkPreview(
 
     companion object {
         private const val MAX_BYTES = 64 * 1024
+        private const val CHARSET_SNIFF_BYTES = 4 * 1024
         private const val TITLE_LIMIT = 120
         private const val SITE_LIMIT = 60
+        private const val DESCRIPTION_LIMIT = 160
+        private const val MIN_PARAGRAPH_LENGTH = 20
         private const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 (KHTML, like Gecko) ChatNotebook"
 
@@ -122,6 +170,15 @@ open class LinkPreview(
         private val TITLE_TAG = Regex(
             "<title[^>]*>(.*?)</title>",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+        )
+        private val PARAGRAPH_TAG = Regex(
+            "<p\\b[^>]*>(.*?)</p>",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+        )
+        private val TAG = Regex("<[^>]+>")
+        private val CHARSET_META = Regex(
+            "<meta\\b[^>]*charset\\s*=\\s*[\"']?\\s*([\\w-]+)",
+            RegexOption.IGNORE_CASE,
         )
         private val NUMERIC_ENTITY = Regex("&#(\\d+);|&#x([0-9a-fA-F]+);")
 

@@ -3,6 +3,7 @@ package com.chatnotebook.app.data
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.room.Room
@@ -74,6 +75,10 @@ interface ChatRepository {
         linkCard: LinkCardRecord? = null,
     ): String?
     suspend fun importImage(uri: Uri): Result<MessageAttachment>
+    /** 第三方分享的文件（非图片）导入为 `file` 附件，保留原始文件名与 MIME 类型。 */
+    suspend fun importFile(uri: Uri): Result<MessageAttachment>
+    /** 分享流的 MIME 类型；读取失败或未知时返回 null。 */
+    fun mimeType(uri: Uri): String?
     suspend fun importVoiceRecording(file: File, durationMs: Long): Result<MessageAttachment>
     suspend fun deleteAttachment(relativePath: String)
     fun attachmentUri(relativePath: String): Uri?
@@ -416,6 +421,72 @@ class PersistentChatRepository(
             Result.failure(error)
         }
     }
+
+    override fun mimeType(uri: Uri): String? =
+        runCatching { appContext.contentResolver.getType(uri) }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+                uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase().orEmpty(),
+            )
+
+    override suspend fun importFile(uri: Uri): Result<MessageAttachment> = withContext(io) {
+        val store = attachmentStore ?: return@withContext Result.failure(
+            IllegalStateException("请先选择记录目录"),
+        )
+        var temp: File? = null
+        try {
+            val resolver = appContext.contentResolver
+            val displayName = queryDisplayName(uri)
+                ?.substringAfterLast('/')
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                // 少数应用仍以 file:// 分享，查询不到展示名时退回路径末段。
+                ?: uri.lastPathSegment?.substringAfterLast('/')?.trim()?.takeIf { it.isNotBlank() }
+                ?: "文件"
+            val mime = resolver.getType(uri)?.takeIf { it.isNotBlank() }
+                ?: MimeTypeMap.getSingleton()
+                    .getMimeTypeFromExtension(displayName.substringAfterLast('.', "").lowercase())
+                ?: "application/octet-stream"
+            val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+                ?.takeIf { it.isNotBlank() }
+                ?: displayName.substringAfterLast('.', "")
+                    .takeIf { it.isNotBlank() && it.length <= 12 && it.all(Char::isLetterOrDigit) }
+                ?: "bin"
+            val source = File.createTempFile("shared-file-", null, appContext.cacheDir)
+            temp = source
+            resolver.openInputStream(uri)?.use { input ->
+                source.outputStream().use { output -> input.copyTo(output) }
+            } ?: throw IOException("无法读取所选文件")
+            require(source.length() > 0L) { "所选文件为空" }
+            val id = UUID.randomUUID().toString()
+            val name = store.writeFromFile("$id.$extension", source)
+            Result.success(
+                MessageAttachment(
+                    id = id,
+                    kind = "file",
+                    relativePath = attachmentRelativePath(name),
+                    mimeType = mime,
+                    sizeBytes = source.length(),
+                    createdAt = System.currentTimeMillis(),
+                    fileName = displayName,
+                ),
+            )
+        } catch (error: Exception) {
+            Result.failure(error)
+        } finally {
+            temp?.delete()
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? = runCatching {
+        appContext.contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+    }.getOrNull()
 
     override suspend fun importVoiceRecording(file: File, durationMs: Long): Result<MessageAttachment> =
         withContext(io) {

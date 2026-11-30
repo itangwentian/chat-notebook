@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 记事本横线 -->
+    <path
+        android:pathData="M22,30 H86"
+        android:strokeColor="#111111"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M22,45 H86"
+        android:strokeColor="#111111"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M22,60 H86"
+        android:strokeColor="#111111"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M22,75 H86"
+        android:strokeColor="#111111"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round" />
+    <!-- 叠加的聊天气泡 -->
+    <path
+        android:pathData="M40,38 H68 A12,12 0 0 1 80,50 V56 A12,12 0 0 1 68,68 H54 L40,80 V68 A12,12 0 0 1 28,56 V50 A12,12 0 0 1 40,38 Z"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#111111"
+        android:strokeWidth="3.5"
+        android:strokeLineJoin="round" />
+</vector>

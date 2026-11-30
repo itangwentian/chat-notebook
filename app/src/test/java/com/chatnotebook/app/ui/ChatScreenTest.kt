@@ -229,7 +229,7 @@ class ChatScreenTest {
 
     @Test
     fun linkCardRendersAndCopiesUrlWithoutEdit() {
-        val card = LinkCardRecord("https://example.com/post", "示例文章", "example.com")
+        val card = LinkCardRecord("https://example.com/post", "示例文章", "example.com", "这是文章简介")
         val message = state.messages.single().copy(rawContent = card.url, linkCard = card)
         val notices = mutableListOf<String>()
         compose.setContent {
@@ -243,6 +243,7 @@ class ChatScreenTest {
 
         compose.onNodeWithTag("link_card_m1").assertIsDisplayed()
         compose.onNodeWithText("示例文章").assertIsDisplayed()
+        compose.onNodeWithText("这是文章简介").assertIsDisplayed()
         compose.onNodeWithText("example.com").assertIsDisplayed()
         compose.onNodeWithText(card.url).assertIsDisplayed()
 
@@ -350,6 +351,41 @@ class ChatScreenTest {
         compose.onNodeWithTag("attachment_unavailable").assertIsDisplayed()
         compose.onNodeWithTag("preview_save").assertIsNotEnabled()
         compose.onNodeWithTag("preview_share").assertIsNotEnabled()
+    }
+
+    @Test
+    fun fileAttachmentShowsNameTypeAndHandlesTapAndLongPress() {
+        val file = MessageAttachment(
+            "file1",
+            "file",
+            "attachments/file1.pdf",
+            "application/pdf",
+            5,
+            0,
+            1,
+            "年度报告.pdf",
+        )
+        val withFile = state.messages.single().copy(attachments = listOf(file))
+        var opened: MessageAttachment? = null
+        var saved: MessageAttachment? = null
+        compose.setContent {
+            MaterialTheme {
+                ChatScreen(
+                    state.copy(messages = listOf(withFile)),
+                    ChatActions(
+                        openAttachment = { opened = it },
+                        saveAttachment = { saved = it },
+                    ),
+                )
+            }
+        }
+
+        compose.onNodeWithText("年度报告.pdf").assertIsDisplayed()
+        compose.onNodeWithText("PDF 文件").assertIsDisplayed()
+        compose.onNodeWithTag("message_file_file1").performClick()
+        assertEquals(file, opened)
+        compose.onNodeWithTag("message_file_file1").performTouchInput { longClick() }
+        assertEquals(file, saved)
     }
 
     @Test

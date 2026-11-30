@@ -52,6 +52,15 @@ class SharedContentTest {
         assertEquals(uris, SharedContent.parse(intent)!!.uris)
     }
 
+    @Test fun parsesSingleFileStream() {
+        val uri = Uri.parse("content://files/report")
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_STREAM, uri)
+        }
+        assertEquals(listOf(uri), SharedContent.parse(intent)!!.uris)
+    }
+
     @Test fun emptyShareIsRejected() {
         val intent = Intent(Intent.ACTION_SEND).apply { type = "text/plain" }
         assertNull(SharedContent.parse(intent))
@@ -61,6 +70,11 @@ class SharedContentTest {
     @Test fun supportedTypesMatchManifestFilters() {
         assertTrue(SharedContent.isSupportedType(Intent(Intent.ACTION_SEND).apply { type = "text/plain" }))
         assertTrue(SharedContent.isSupportedType(Intent(Intent.ACTION_SEND).apply { type = "image/png" }))
-        assertFalse(SharedContent.isSupportedType(Intent(Intent.ACTION_SEND).apply { type = "audio/mpeg" }))
+        assertTrue(
+            SharedContent.isSupportedType(
+                Intent(Intent.ACTION_SEND).apply { type = "application/pdf" },
+            ),
+        )
+        assertFalse(SharedContent.isSupportedType(Intent(Intent.ACTION_VIEW).apply { type = "audio/mpeg" }))
     }
 }

@@ -14,34 +14,48 @@
 **Goals:**
 
 - 分享接收与现有发送链路复用同一套仓库写入、附件导入与错误提示。
+- 接收其他应用分享的任意类型文件，消息中显示文件名与类型，支持用外部应用打开、长按保存到本地。
 - 链接卡片作为一种消息内容与附件并列展示，不改动既有快照版本号。
 - 旧数据、旧版本设备在读取新数据时都不出错。
 
 **Non-Goals:**
 
-- 不接收音频、视频、文件等其他分享类型。
-- 不做链接的富预览（缩略图、正文摘要），只取标题与站点名。
+- 不新增应用内选择文件的入口，添加附件仍只有图片与录音。
+- 不做文件内容的应用内打开或预览。
+- 不做链接的富预览（缩略图、网页截图），只取标题、简介与站点名。
 - 不把普通文字消息里的链接自动升级成卡片。
 
 ## Decisions
 
 ### 分享入口放在 MainActivity，解析后一次性交给 ViewModel
 
-清单为 `MainActivity` 增加 `ACTION_SEND`（`text/plain`、`image/*`）与 `ACTION_SEND_MULTIPLE`（`image/*`）的 intent-filter。`handleIntent` 解析出 `SharedPayload(text, uris)` 后写入 `MutableStateFlow`，Compose 侧用 `LaunchedEffect` 消费并调用 ViewModel，和现有提醒路由的写法一致。
+清单为 `MainActivity` 增加 `ACTION_SEND` 与 `ACTION_SEND_MULTIPLE` 的 `*/*` intent-filter。`handleIntent` 解析出 `SharedPayload(text, uris)` 后写入 `MutableStateFlow`，Compose 侧用 `LaunchedEffect` 消费并调用 ViewModel，和现有提醒路由的写法一致。
 
 为避免冷启动时系统重复投递同一个 Intent（创建与重建都会带原 Intent），解析完成后调用 `setIntent(Intent(this, MainActivity::class.java))` 把当前 Intent 清空，后续重建不再重复处理。备选方案是在 ViewModel 侧做内容去重，但会给正常连续分享相同内容带来误判。
 
-### 分享直接发送，草稿只作为失败兜底
+### 任意文件按附件保存，图片与其他文件分流
 
-用户选择「直接发送」。`ChatViewModel.receiveShare()` 在记录目录可用时导入图片并立即写入消息；目录未就绪或写入失败时，把文字与图片放进 `input` 与 `draftAttachments` 并提示，保留用户内容以便重试。这样正常路径无二次确认，异常路径不丢内容。
+`MessageAttachment` 增加可空字符串字段 `fileName`（`EncodeDefault.NEVER`，旧记录为空），`kind` 允许 `file`。仓库新增 `importFile(uri)`：读取 `ContentResolver.getType` 与 `OpenableColumns.DISPLAY_NAME`，MIME 缺失时按扩展名推断、再回退 `application/octet-stream`；通过临时文件流式复制到记录目录 `attachments/`，避免把大文件整体读入内存；存储名仍使用随机 id + 扩展名，原始文件名只用于展示。
 
-没有当前对话时先走既有 `createSession()` 逻辑再发送。
+`confirmShareTarget` 按 URI 的 MIME 分流：`image/*` 走 `importImage` 并受 9 张上限约束，其余类型走 `importFile`，文件不计入图片数量。外部分享的音频同样按文件处理，不自动当作录音播放。图片与文件混合分享作为同一条消息发送。
+
+局域网同步的 `SyncAttachment` 同步增加 `fileName`，协议版本升到 4；旧版本设备会在协议检查阶段明确提示不兼容，而不是解析出错误消息。同步载荷仍为快照 JSON，其余结构不变。
+
+### 分享先选择目标对话，确认后再导入与发送
+
+`ChatViewModel.receiveShare()` 收到内容后只把文字与图片 URI 暂存到内存中的 `shareDraft`，并置起 `shareDraft` 状态；界面用与转发选择一致的 `ModalBottomSheet`（`ShareTargetSheet`）展示全部未删除对话，当前对话置顶并标注「当前」。用户确认时 `confirmShareTarget(sessionId)` 才导入图片、抓取链接标题并写入消息，随后切换到目标对话；取消时 `cancelShareDraft()` 直接清空草稿，不留下任何内容。图片导入与标题抓取延后到确认后执行，避免取消时产生多余文件与网络请求。
+
+记录目录未就绪时不展示选择界面，改用既有兜底：把文字放进 `input` 并提示先选择记录目录；确认后写入失败时同样把文字与已导入图片退回输入栏。没有当前对话时先创建对话，再展示选择界面。
+
+`switchToSession()` 不再清空 `shareDraft`：新建对话后仓库会话流的回调可能晚于 `receiveShare()` 的状态写入，若在该回调里清空会丢失待选择内容；选择器本身是模态的，用户无法在其他入口切换对话。确认与取消路径都会显式清空草稿。
 
 ### 链接卡片是消息的可选字段，不是附件
 
-新增 `LinkCardRecord(url, title, siteName)`，在 `MessageRecord` 中作为可空字段 `linkCard`，同样使用 `EncodeDefault.NEVER`：
+新增 `LinkCardRecord(url, title, siteName, description)`，在 `MessageRecord` 中作为可空字段 `linkCard`，同样使用 `EncodeDefault.NEVER`：
 
-- 快照 `schemaVersion` 保持 1，旧版本读取新快照时依赖既有的 `ignoreUnknownKeys` 忽略该字段。
+- `description` 依次取 `og:description`、`twitter:description`、普通 `description`，缺失时退回首段正文；标题与简介分别截断到 120 / 160 字，空白折叠为单空格并解码常见 HTML 实体。
+- 响应头没有 charset 时按 HTML 内 `<meta charset>` 解码（不少中文站点只声明 GBK/GB2312，按 UTF-8 读会让标题与简介乱码）。
+- 快照 `schemaVersion` 保持 1，旧版本读取新快照时依赖既有的 `ignoreUnknownKeys` 忽略该字段；`description` 为空时不写入 JSON，旧卡片重写后字节保持不变。
 - Room `messages` 表新增 `linkCardJson TEXT NOT NULL DEFAULT ''`，数据库升到 v10 并新增 `MIGRATION_9_10`，映射函数按空串 ↔ null 处理。
 - 局域网同步载荷就是快照 JSON，因此无需改同步协议。
 
@@ -61,14 +75,24 @@
 
 卡片内部使用 `combinedClickable(onClick = 打开链接, onLongClick = 打开菜单)`，与气泡外层保持同样的多选分支：多选状态下点击切换选中、长按不弹菜单。这样卡片整块区域都能触发长按菜单，而纯文字气泡的外层逻辑不需要改动。
 
+### 文件条目直接承载打开与保存
+
+消息气泡按附件类型分别渲染：图片缩略图、录音行、文件条目。文件条目显示类型徽标、原始文件名与类型文字，不加载文件内容。条目自身使用 `combinedClickable`：点击调用 `ACTION_VIEW` 并带 `FLAG_GRANT_READ_URI_PERMISSION`，由系统默认外部应用打开；长按直接启动 `ACTION_CREATE_DOCUMENT` 保存到用户选择的位置，保存时从记录目录流式复制。多选状态下点击仍交给选中逻辑，不触发打开或保存。打开或保存失败只提示，不改动消息。
+
+文件保存复用导出流程的 `StartActivityForResult` + `EXTRA_TITLE` 模式，保存失败时删除可能产生的零字节目标文件。
+
 ## Risks / Trade-offs
 
 - [冷启动重复投递分享 Intent 导致重复消息] → 解析后清空当前 Intent，并补充「一次分享只生成一条消息」的测试。
+- [分享草稿只存在内存，进程被杀即丢失] → 与「取消即丢弃」的产品选择一致；不写入临时文件，避免留下半成品附件。
 - [分享的图片 URI 授权在稍后失效] → 接收后立即复制到 `attachments/`，不依赖长期读取权限。
 - [标题抓取拖慢发送] → 严格 3s/5s 超时并只读前 64KB，失败直接回退，不阻断消息写入。
 - [旧版本设备收到带卡片字段的同步数据] → 依赖 `ignoreUnknownKeys`，在设计落地时确认 Snapshot 与同步解析均开启该选项，并补充兼容测试。
 - [Room v9→v10 迁移遗漏] → 显式 `ALTER TABLE`，迁移测试覆盖旧库升级后读取消息。
 - [卡片消息编辑造成状态不一致] → 卡片消息不提供编辑入口，复制只取链接。
+- [大文件导入占用内存] → 文件导入使用临时文件流式复制，不整体读入内存。
+- [记录目录 URI 无法授权给外部应用] → 打开时带 `FLAG_GRANT_READ_URI_PERMISSION`，失败时提示而不是崩溃；保存则通过 SAF 重新写入目标位置。
+- [同步协议新增文件名字段] → 协议版本升到 4，旧版本在版本检查阶段明确拒绝，避免解析半结构化数据。
 
 ## Migration Plan
 

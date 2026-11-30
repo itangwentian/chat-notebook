@@ -1,10 +1,12 @@
 package com.chatnotebook.app.share
 
+import java.nio.charset.Charset
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -46,6 +48,90 @@ class LinkPreviewTest {
         val card = LinkPreview().fetch(server.url("/a").toString())
         assertEquals("页面标题", card.title)
         assertEquals(server.url("/").host, card.siteName)
+    }
+
+    @Test fun readsOpenGraphDescription() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                <html><head>
+                  <meta property="og:title" content="示例标题">
+                  <meta property="og:description" content="这是  页面简介
+                  第二行">
+                </head><body></body></html>
+                """.trimIndent(),
+            ),
+        )
+        val card = LinkPreview().fetch(server.url("/post").toString())
+        assertEquals("示例标题", card.title)
+        assertEquals("这是 页面简介 第二行", card.description)
+    }
+
+    @Test fun fallsBackToMetaDescription() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                "<html><head><meta name=\"description\" content=\"普通简介\"></head></html>",
+            ),
+        )
+        val card = LinkPreview().fetch(server.url("/meta").toString())
+        assertEquals("普通简介", card.description)
+    }
+
+    @Test fun fallsBackToFirstParagraphWhenNoMetaDescription() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                <html><body>
+                  <p>短</p>
+                  <p>这是一段足够长的正文简介，用来在没有 meta 描述时作为卡片简介。</p>
+                </body></html>
+                """.trimIndent(),
+            ),
+        )
+        val card = LinkPreview().fetch(server.url("/paragraph").toString())
+        assertEquals("这是一段足够长的正文简介，用来在没有 meta 描述时作为卡片简介。", card.description)
+    }
+
+    @Test fun decodesGbkPageWithoutCharsetHeader() = runBlocking {
+        val html = """
+            <html><head>
+              <meta charset="gbk">
+              <title>中文标题</title>
+              <meta name="description" content="中文简介内容超过二十个字符用于测试字符集解析">
+            </head></html>
+        """.trimIndent()
+        server.enqueue(
+            MockResponse()
+                .addHeader("Content-Type", "text/html")
+                .setBody(Buffer().write(html.toByteArray(Charset.forName("GBK")))),
+        )
+        val card = LinkPreview().fetch(server.url("/gbk").toString())
+        assertEquals("中文标题", card.title)
+        assertEquals("中文简介内容超过二十个字符用于测试字符集解析", card.description)
+    }
+
+    @Test fun ignoresDefaultLatin1HeaderWhenPageDeclaresUtf8() = runBlocking {
+        val html = """
+            <html><head><meta charset="utf-8"><title>中文标题</title></head></html>
+        """.trimIndent()
+        server.enqueue(
+            MockResponse()
+                .addHeader("Content-Type", "text/html; charset=ISO-8859-1")
+                .setBody(Buffer().write(html.toByteArray(Charsets.UTF_8))),
+        )
+        val card = LinkPreview().fetch(server.url("/mislabeled").toString())
+        assertEquals("中文标题", card.title)
+    }
+
+    @Test fun longDescriptionIsTruncated() = runBlocking {
+        val longDescription = "简".repeat(300)
+        server.enqueue(
+            MockResponse().setBody(
+                "<html><head><meta property=\"og:description\" content=\"$longDescription\"></head></html>",
+            ),
+        )
+        val card = LinkPreview().fetch(server.url("/long-description").toString())
+        assertEquals(160, card.description.length)
     }
 
     @Test fun unsuccessfulResponseFallsBackToHostAndUrl() = runBlocking {

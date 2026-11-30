@@ -19,7 +19,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-internal const val LAN_SYNC_VERSION = 3
+internal const val LAN_SYNC_VERSION = 4
 internal val syncJson = Json { encodeDefaults = true }
 private val sha256Pattern = Regex("[a-f0-9]{64}")
 
@@ -30,6 +30,7 @@ internal data class AttachmentContent(val sha256: String, val sizeBytes: Long) {
     }
 }
 
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 @Serializable
 internal data class SyncAttachment(
     val id: String,
@@ -38,9 +39,21 @@ internal data class SyncAttachment(
     val durationMs: Long,
     val createdAt: Long,
     val content: AttachmentContent,
+    /** 第三方分享文件的原始文件名；图片与录音为空，不写入 JSON。 */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val fileName: String = "",
 ) {
     fun toRecord(path: String) =
-        MessageAttachment(id, kind, path, mimeType, content.sizeBytes, durationMs, createdAt)
+        MessageAttachment(
+            id,
+            kind,
+            path,
+            mimeType,
+            content.sizeBytes,
+            durationMs,
+            createdAt,
+            fileName,
+        )
 }
 
 @Serializable
@@ -131,7 +144,15 @@ internal fun SessionFilePayload.toSyncConversation(
             message.id, message.role, message.rawContent, message.currentContent, message.contentVersion,
             message.createdAt, message.updatedAt, message.isDeleted, message.formatSegments,
             message.attachments.map {
-                SyncAttachment(it.id, it.kind, it.mimeType, it.durationMs, it.createdAt, attachmentContent(it.relativePath))
+                SyncAttachment(
+                    it.id,
+                    it.kind,
+                    it.mimeType,
+                    it.durationMs,
+                    it.createdAt,
+                    attachmentContent(it.relativePath),
+                    it.fileName,
+                )
             },
         )
     },

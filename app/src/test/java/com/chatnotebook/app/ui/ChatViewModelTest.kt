@@ -915,33 +915,86 @@ class ChatViewModelTest {
         assertEquals("原消息已删除", model.uiState.value.notice)
         assertNull(model.uiState.value.scrollTargetId)
     }
-@Test fun sharedTextIsSentToCurrentSessionAndKeepsDraft() = runTest {
+@Test fun sharedTextIsSentToChosenCurrentSessionAndKeepsDraft() = runTest {
         model.createSession()
-        val sessionId = model.uiState.value.activeSessionId
+        val sessionId = model.uiState.value.activeSessionId!!
         model.updateInput("草稿")
 
         model.receiveShare("分享的文字", emptyList())
         advanceUntilIdle()
+        assertEquals("分享的文字", model.uiState.value.shareDraft?.text)
+        assertTrue(model.uiState.value.messages.isEmpty())
+
+        model.confirmShareTarget(sessionId)
+        advanceUntilIdle()
 
         assertEquals(sessionId, model.uiState.value.activeSessionId)
+        assertNull(model.uiState.value.shareDraft)
         assertEquals("分享的文字", model.uiState.value.messages.single().rawContent)
         assertEquals("草稿", model.uiState.value.input)
     }
 
-    @Test fun shareWithoutConversationCreatesOne() = runTest {
+    @Test fun shareWithoutConversationCreatesOneThenAsksForTarget() = runTest {
         model.receiveShare("第一条消息", emptyList())
         advanceUntilIdle()
 
         val sessionId = model.uiState.value.activeSessionId
         assertNotNull(sessionId)
-        assertEquals("第一条消息", model.uiState.value.messages.single().rawContent)
         assertEquals(1, model.uiState.value.sessions.size)
+        assertNotNull(model.uiState.value.shareDraft)
+        assertTrue(model.uiState.value.messages.isEmpty())
+
+        model.confirmShareTarget(sessionId!!)
+        advanceUntilIdle()
+
+        assertEquals("第一条消息", model.uiState.value.messages.single().rawContent)
+    }
+
+    @Test fun shareToChosenSessionSwitchesAndSendsThere() = runTest {
+        model.createSession()
+        val firstId = model.uiState.value.activeSessionId!!
+        model.createSession()
+        val secondId = model.uiState.value.activeSessionId!!
+
+        model.receiveShare("发到别处", emptyList())
+        advanceUntilIdle()
+        model.confirmShareTarget(firstId)
+        advanceUntilIdle()
+
+        assertEquals(firstId, model.uiState.value.activeSessionId)
+        assertEquals(listOf("发到别处"), model.uiState.value.messages.map { it.currentContent })
+
+        model.selectSession(secondId)
+        advanceUntilIdle()
+        assertTrue(model.uiState.value.messages.isEmpty())
+    }
+
+    @Test fun cancelingShareDraftDiscardsContent() = runTest {
+        model.createSession()
+        val sessionId = model.uiState.value.activeSessionId!!
+        model.updateInput("草稿")
+
+        model.receiveShare("丢弃我", listOf(Uri.parse("content://media/1")))
+        advanceUntilIdle()
+        assertNotNull(model.uiState.value.shareDraft)
+
+        model.cancelShareDraft()
+        advanceUntilIdle()
+
+        assertNull(model.uiState.value.shareDraft)
+        assertEquals(sessionId, model.uiState.value.activeSessionId)
+        assertTrue(model.uiState.value.messages.isEmpty())
+        assertEquals("草稿", model.uiState.value.input)
+        assertTrue(model.uiState.value.draftAttachments.isEmpty())
     }
 
     @Test fun sharedImagesAreImportedIntoOneMessage() = runTest {
         model.createSession()
+        val sessionId = model.uiState.value.activeSessionId!!
 
         model.receiveShare("", listOf(Uri.parse("content://media/1"), Uri.parse("content://media/2")))
+        advanceUntilIdle()
+        model.confirmShareTarget(sessionId)
         advanceUntilIdle()
 
         val message = model.uiState.value.messages.single()
@@ -951,19 +1004,85 @@ class ChatViewModelTest {
 
     @Test fun shareBeyondImageLimitKeepsNineAndShowsNotice() = runTest {
         model.createSession()
+        val sessionId = model.uiState.value.activeSessionId!!
 
         model.receiveShare("", (1..12).map { Uri.parse("content://media/$it") })
+        advanceUntilIdle()
+        model.confirmShareTarget(sessionId)
         advanceUntilIdle()
 
         assertEquals(9, model.uiState.value.messages.single().attachments.size)
         assertTrue(model.uiState.value.notice!!.contains("最多保留 9 张图片"))
     }
 
+    @Test fun sharedFilesAreImportedAsFileAttachments() = runTest {
+        model.createSession()
+        val sessionId = model.uiState.value.activeSessionId!!
+        repository.sharedMimeTypes["content://files/report"] = "application/pdf"
+        repository.sharedMimeTypes["content://files/note"] = "text/plain"
+
+        model.receiveShare(
+            "",
+            listOf(Uri.parse("content://files/report"), Uri.parse("content://files/note")),
+        )
+        advanceUntilIdle()
+        model.confirmShareTarget(sessionId)
+        advanceUntilIdle()
+
+        val message = model.uiState.value.messages.single()
+        assertEquals(2, message.attachments.size)
+        assertTrue(message.attachments.all { it.kind == "file" })
+        assertEquals("报告.pdf", message.attachments.first().fileName)
+        assertNull(message.linkCard)
+    }
+
+    @Test fun sharedFilesAreNotLimitedByImageCap() = runTest {
+        model.createSession()
+        val sessionId = model.uiState.value.activeSessionId!!
+        repository.sharedMimeTypes["content://files/report"] = "application/pdf"
+        val uris = (1..12).map { Uri.parse("content://media/$it") } +
+            Uri.parse("content://files/report")
+
+        model.receiveShare("", uris)
+        advanceUntilIdle()
+        model.confirmShareTarget(sessionId)
+        advanceUntilIdle()
+
+        val attachments = model.uiState.value.messages.single().attachments
+        assertEquals(10, attachments.size)
+        assertEquals(9, attachments.count { it.kind == "image" })
+        assertEquals(1, attachments.count { it.kind == "file" })
+        assertTrue(model.uiState.value.notice!!.contains("最多保留 9 张图片"))
+    }
+
+    @Test fun failedFileImportStillSendsOtherAttachments() = runTest {
+        model.createSession()
+        val sessionId = model.uiState.value.activeSessionId!!
+        repository.sharedMimeTypes["content://files/report"] = "application/pdf"
+        repository.importFileFailure = true
+
+        model.receiveShare(
+            "补充说明",
+            listOf(Uri.parse("content://media/1"), Uri.parse("content://files/report")),
+        )
+        advanceUntilIdle()
+        model.confirmShareTarget(sessionId)
+        advanceUntilIdle()
+
+        val message = model.uiState.value.messages.single()
+        assertEquals("补充说明", message.rawContent)
+        assertEquals(1, message.attachments.size)
+        assertTrue(model.uiState.value.notice!!.contains("1 个文件未能导入"))
+    }
+
     @Test fun failedImageImportStillSendsText() = runTest {
         model.createSession()
+        val sessionId = model.uiState.value.activeSessionId!!
         repository.importImageFailure = true
 
         model.receiveShare("带图文字", listOf(Uri.parse("content://media/1")))
+        advanceUntilIdle()
+        model.confirmShareTarget(sessionId)
         advanceUntilIdle()
 
         assertEquals("带图文字", model.uiState.value.messages.single().rawContent)
@@ -976,15 +1095,19 @@ class ChatViewModelTest {
         model.receiveShare("分享的文字", emptyList())
 
         assertEquals("分享的文字", model.uiState.value.input)
+        assertNull(model.uiState.value.shareDraft)
         assertTrue(model.uiState.value.notice!!.contains("请先选择记录目录"))
         assertTrue(model.uiState.value.messages.isEmpty())
     }
 
     @Test fun sendFailureKeepsShareAsDraft() = runTest {
         model.createSession()
+        val sessionId = model.uiState.value.activeSessionId!!
         repository.sendError = IOException("写入失败")
 
         model.receiveShare("分享的文字", listOf(Uri.parse("content://media/1")))
+        advanceUntilIdle()
+        model.confirmShareTarget(sessionId)
         advanceUntilIdle()
 
         assertEquals("分享的文字", model.uiState.value.input)
@@ -1000,6 +1123,8 @@ class ChatViewModelTest {
 
         linked.receiveShare(card.url, emptyList())
         advanceUntilIdle()
+        linked.confirmShareTarget(linked.uiState.value.activeSessionId!!)
+        advanceUntilIdle()
 
         val message = linked.uiState.value.messages.single()
         assertEquals(card, message.linkCard)
@@ -1013,6 +1138,8 @@ class ChatViewModelTest {
         linked.createSession()
 
         linked.receiveShare("看这个 https://example.com/a", emptyList())
+        advanceUntilIdle()
+        linked.confirmShareTarget(linked.uiState.value.activeSessionId!!)
         advanceUntilIdle()
 
         assertNull(linked.uiState.value.messages.single().linkCard)
@@ -1033,13 +1160,19 @@ class ChatViewModelTest {
         advanceUntilIdle()
 
         assertTrue(restoring.uiState.value.messages.isEmpty())
+        assertNull(restoring.uiState.value.shareDraft)
 
         repository.restoreGate?.complete(Unit)
         advanceUntilIdle()
 
         assertEquals("s1", restoring.uiState.value.activeSessionId)
-        assertEquals("恢复后分享", restoring.uiState.value.messages.single().rawContent)
+        assertEquals("恢复后分享", restoring.uiState.value.shareDraft?.text)
         assertEquals(1, restoring.uiState.value.sessions.size)
+
+        restoring.confirmShareTarget("s1")
+        advanceUntilIdle()
+
+        assertEquals("恢复后分享", restoring.uiState.value.messages.single().rawContent)
     }
 }
 
@@ -1065,6 +1198,8 @@ private class FakeChatRepository : ChatRepository {
     val deletedAttachments = mutableListOf<String>()
     val sentLinkCards = mutableListOf<LinkCardRecord?>()
     var importImageFailure = false
+    var importFileFailure = false
+    val sharedMimeTypes = mutableMapOf<String, String>()
 
     override fun messages(sessionId: String): Flow<List<MessageRecord>> =
         messageState.map { messages -> messages.filter { it.sessionId == sessionId } }
@@ -1256,6 +1391,25 @@ private class FakeChatRepository : ChatRepository {
         val id = "attachment${++counter}"
         return Result.success(
             MessageAttachment(id, "image", "attachments/$id.jpg", "image/jpeg", 3, 0, 1),
+        )
+    }
+
+    override fun mimeType(uri: Uri): String? = sharedMimeTypes[uri.toString()] ?: "image/jpeg"
+
+    override suspend fun importFile(uri: Uri): Result<MessageAttachment> {
+        if (importFileFailure) return Result.failure(IOException("导入失败"))
+        val id = "attachment${++counter}"
+        return Result.success(
+            MessageAttachment(
+                id,
+                "file",
+                "attachments/$id.pdf",
+                "application/pdf",
+                5,
+                0,
+                1,
+                "报告.pdf",
+            ),
         )
     }
 

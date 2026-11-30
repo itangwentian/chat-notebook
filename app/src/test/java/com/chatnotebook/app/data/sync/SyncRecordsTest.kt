@@ -96,7 +96,7 @@ class SyncRecordsTest {
     }
 
     @Test fun syncProtocolRejectsLegacyVersion() {
-        assertEquals(3, LAN_SYNC_VERSION)
+        assertEquals(4, LAN_SYNC_VERSION)
         SyncEpoch(1).requireCompatible()
         assertThrows(IllegalStateException::class.java) {
             SyncEpoch(1, LAN_SYNC_VERSION - 1).requireCompatible()
