@@ -57,7 +57,7 @@
 - [x] 7.2 `MessageAttachment` 新增 `fileName`（`EncodeDefault.NEVER`），`ATTACHMENT_KINDS` 加入 `file`；同步载荷 `SyncAttachment` 携带文件名并把协议升到 4，更新兼容测试
 - [x] 7.3 `ChatRepository` 新增 `mimeType(uri)` 与 `importFile(uri)`：读取原始文件名、MIME 与大小，流式复制到 `attachments/`，MIME 缺失时按扩展名推断（`file://` 分享回退路径末段作为文件名）
 - [x] 7.4 `ChatViewModel.confirmShareTarget` 按 MIME 分流导入，图片受 9 张上限约束、文件全部保留；失败提示区分图片与文件，附件回退输入栏
-- [x] 7.5 `ChatScreen` 渲染文件条目（类型徽标、文件名、类型文字）：点击用外部默认应用打开，长按保存到本地；多选状态不触发；草稿区非图片附件显示文件条目
+- [x] 7.5 `ChatScreen` 渲染文件条目（类型徽标、文件名、类型文字）：点击用外部默认应用打开，长按弹出「保存到本地」操作、点击后再保存；多选状态不触发；草稿区非图片附件显示文件条目
 - [x] 7.6 `MainActivity` 接入 `ACTION_VIEW` 打开与 `ACTION_CREATE_DOCUMENT` 保存，失败提示并清理空文件；补充中文文案
 - [x] 7.7 新增/更新单元测试与 Compose 测试：文件分享导入、文件名与类型展示、点击打开回调、长按保存回调、图片与文件混合分享
 - [x] 7.8 运行 `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`，并在模拟器分享 PDF 验证展示、打开与保存
@@ -67,7 +67,7 @@
 - 分享 `report.pdf` 后弹出「分享到对话」，显示「1 个附件」，选择「草稿」后消息落到该对话。
 - 消息气泡显示文件名 `report.pdf` 与类型 `PDF 文件`；同一批分享的 `sample.png` 仍按图片导入，说明图片与文件分流正常。
 - 点击文件条目：设备未安装 PDF 查看器时提示「没有可以打开该文件的应用」，应用不崩溃。
-- 长按文件条目：打开系统保存界面并预填 `report.pdf`，确认后文件内容完整写入所选目录。
+- 长按文件条目：弹出「保存到本地」操作，不直接进入保存；点击该操作后打开系统保存界面并预填 `report.pdf`，确认后文件内容完整写入所选目录。
 - 说明：模拟分享使用的 `content://` URI 由 shell 发起时无法携带读取授权，会因 `SecurityException` 导入失败；改用同一文件的应用内可读 URI 复测通过，真实分享路径由系统授予读权限。
 
 ## Workflow follow-up

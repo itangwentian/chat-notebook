@@ -48,6 +48,7 @@ import com.chatnotebook.app.reminder.LocalReminderSuggestion
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -354,7 +355,7 @@ class ChatScreenTest {
     }
 
     @Test
-    fun fileAttachmentShowsNameTypeAndHandlesTapAndLongPress() {
+    fun fileAttachmentShowsNameTypeAndSavesFromLongPressMenu() {
         val file = MessageAttachment(
             "file1",
             "file",
@@ -385,6 +386,8 @@ class ChatScreenTest {
         compose.onNodeWithTag("message_file_file1").performClick()
         assertEquals(file, opened)
         compose.onNodeWithTag("message_file_file1").performTouchInput { longClick() }
+        compose.onNodeWithTag("file_save_menu_file1").assertIsDisplayed()
+        compose.onNodeWithTag("file_save_menu_file1").performClick()
         assertEquals(file, saved)
     }
 

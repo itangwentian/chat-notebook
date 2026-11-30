@@ -856,7 +856,7 @@ private fun MessageBubble(
                                                 actions.openAttachment(attachment)
                                             }
                                         },
-                                        onLongClick = {
+                                        onSave = {
                                             if (multiSelect) {
                                                 actions.onMessageClick(message.id)
                                             } else {
@@ -1240,49 +1240,62 @@ private fun AudioAttachmentRow(
 private fun FileAttachmentRow(
     attachment: MessageAttachment,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onSave: () -> Unit,
 ) {
     val typeLabel = fileTypeLabel(attachment)
-    Surface(
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
-        shape = RoundedCornerShape(10.dp),
-        modifier = Modifier
-            .widthIn(max = 280.dp)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .testTag("message_file_${attachment.id}"),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        Surface(
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .widthIn(max = 280.dp)
+                .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
+                .testTag("message_file_${attachment.id}"),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
-                Text(
-                    text = typeLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                )
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = typeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                    )
+                }
+                Column(modifier = Modifier.padding(start = 10.dp)) {
+                    Text(
+                        text = attachment.displayFileName(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "$typeLabel 文件",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            Column(modifier = Modifier.padding(start = 10.dp)) {
-                Text(
-                    text = attachment.displayFileName(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "$typeLabel 文件",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.file_save_local)) },
+                onClick = {
+                    menuOpen = false
+                    onSave()
+                },
+                modifier = Modifier.testTag("file_save_menu_${attachment.id}"),
+            )
         }
     }
 }

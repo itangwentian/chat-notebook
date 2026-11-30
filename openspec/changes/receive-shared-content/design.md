@@ -77,7 +77,9 @@
 
 ### 文件条目直接承载打开与保存
 
-消息气泡按附件类型分别渲染：图片缩略图、录音行、文件条目。文件条目显示类型徽标、原始文件名与类型文字，不加载文件内容。条目自身使用 `combinedClickable`：点击调用 `ACTION_VIEW` 并带 `FLAG_GRANT_READ_URI_PERMISSION`，由系统默认外部应用打开；长按直接启动 `ACTION_CREATE_DOCUMENT` 保存到用户选择的位置，保存时从记录目录流式复制。多选状态下点击仍交给选中逻辑，不触发打开或保存。打开或保存失败只提示，不改动消息。
+### 文件条目长按先出菜单
+
+文件条目自身使用 `combinedClickable`：点击调用 `ACTION_VIEW` 并带 `FLAG_GRANT_READ_URI_PERMISSION`，由系统默认外部应用打开；长按不直接启动保存，而是在条目下方弹出只含「保存到本地」的 `DropdownMenu`，用户点击该项后才进入 `ACTION_CREATE_DOCUMENT`，保存时从记录目录流式复制。多选状态下点击与长按仍交给选中逻辑，不弹菜单。打开或保存失败只提示，不改动消息。
 
 文件保存复用导出流程的 `StartActivityForResult` + `EXTRA_TITLE` 模式，保存失败时删除可能产生的零字节目标文件。
 
