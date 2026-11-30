@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         if (PrivacyConsent.isAccepted(this)) {
             repository.lanSync.foreground(true)
+            repository.cloudSync.foreground(true)
             lifecycleScope.launch { runCatching { repository.rescheduleReminders() } }
         }
     }
@@ -135,6 +136,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         repository.lanSync.foreground(false)
+        repository.cloudSync.foreground(false)
         super.onStop()
     }
 
@@ -174,6 +176,7 @@ class MainActivity : ComponentActivity() {
                             PrivacyConsent.accept(this@MainActivity)
                             consented = true
                             repository.lanSync.foreground(true)
+                            repository.cloudSync.foreground(true)
                         },
                         onExit = { finish() },
                     )

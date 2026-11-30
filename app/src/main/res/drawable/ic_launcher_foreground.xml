@@ -8,26 +8,26 @@
     <path
         android:pathData="M22,30 H86"
         android:strokeColor="#111111"
-        android:strokeWidth="2.5"
+        android:strokeWidth="2"
         android:strokeLineCap="round" />
     <path
         android:pathData="M22,45 H86"
         android:strokeColor="#111111"
-        android:strokeWidth="2.5"
+        android:strokeWidth="2"
         android:strokeLineCap="round" />
     <path
         android:pathData="M22,60 H86"
         android:strokeColor="#111111"
-        android:strokeWidth="2.5"
+        android:strokeWidth="2"
         android:strokeLineCap="round" />
     <path
         android:pathData="M22,75 H86"
         android:strokeColor="#111111"
-        android:strokeWidth="2.5"
+        android:strokeWidth="2"
         android:strokeLineCap="round" />
-    <!-- 叠加的聊天气泡 -->
+    <!-- 叠加的聊天气泡：近圆形椭圆，小尾巴朝右 -->
     <path
-        android:pathData="M40,38 H68 A12,12 0 0 1 80,50 V56 A12,12 0 0 1 68,68 H54 L40,80 V68 A12,12 0 0 1 28,56 V50 A12,12 0 0 1 40,38 Z"
+        android:pathData="M68.9,68.4 C66.8,69.5 65,75 66,78 C62,77 59,72 54,72 A26,20 0 1 1 68.9,68.4 Z"
         android:fillColor="#FFFFFF"
         android:strokeColor="#111111"
         android:strokeWidth="3.5"

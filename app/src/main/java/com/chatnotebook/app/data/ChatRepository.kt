@@ -7,7 +7,14 @@ import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.room.Room
+import com.chatnotebook.app.data.sync.CLOUD_SYNC_SERVER
+import com.chatnotebook.app.data.sync.CloudIdentityStore
+import com.chatnotebook.app.data.sync.CloudSyncScheduler
+import com.chatnotebook.app.data.sync.HttpCloudApi
+import com.chatnotebook.app.data.sync.LanIdentity
 import com.chatnotebook.app.data.sync.LanSyncManager
+import com.chatnotebook.app.data.sync.deviceCodeOf
+import com.chatnotebook.app.data.sync.deviceNameOf
 import com.chatnotebook.app.reminder.LocalReminderParser
 import com.chatnotebook.app.reminder.LocalReminderSuggestion
 import com.chatnotebook.app.reminder.ReminderNotifications
@@ -26,6 +33,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -100,6 +108,17 @@ class PersistentChatRepository(
 ) : ChatRepository {
     private val appContext = context.applicationContext
     internal val lanSync by lazy { LanSyncManager(appContext, lock) }
+    internal val cloudSync by lazy {
+        val device = runCatching { LanIdentity.load().fingerprint }.getOrElse { deviceCodeOf(appContext) }
+        CloudSyncScheduler(
+            context = appContext,
+            mutations = lock,
+            identity = CloudIdentityStore(appContext),
+            api = HttpCloudApi(OkHttpClient(), CLOUD_SYNC_SERVER),
+            device = device,
+            deviceName = deviceNameOf(appContext),
+        )
+    }
     private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val database = Room.databaseBuilder(appContext, RecordDatabase::class.java, DATABASE_NAME)
         .addMigrations(
@@ -188,6 +207,7 @@ class PersistentChatRepository(
                 _directoryReady.value = false
                 attachmentStore = null
                 lanSync.directory(null, null)
+                cloudSync.directory(null, null)
                 Result.failure(error)
             }
         }
@@ -201,6 +221,7 @@ class PersistentChatRepository(
                 _directoryReady.value = false
                 attachmentStore = null
                 lanSync.directory(null, null)
+                cloudSync.directory(null, null)
                 return@withLock false
             }
             try {
@@ -211,6 +232,7 @@ class PersistentChatRepository(
                 _directoryReady.value = false
                 attachmentStore = null
                 lanSync.directory(null, null)
+                cloudSync.directory(null, null)
                 false
             }
         }
@@ -650,7 +672,7 @@ class PersistentChatRepository(
         val previous = prefs.getString(KEY_TREE_URI, null)
         if (previous != null && previous != uri.toString()) lanSync.switchDirectory() else lanSync.detachDirectory()
         val store = SafSnapshotStore(appContext, uri)
-        val repository = RecordRepository(store, database)
+        val repository = RecordRepository(store, database, onMutated = { cloudSync.notifyLocalChange() })
         repository.restore()
         repository.ensureWritable()
         LegacyLlmCleanup.run(appContext)
@@ -666,6 +688,7 @@ class PersistentChatRepository(
         publishUnread(repository.current())
         _directoryReady.value = true
         lanSync.directory(repository, attachmentStore)
+        cloudSync.directory(repository, attachmentStore)
     }
 
     private fun chat(): ChatSessionService =

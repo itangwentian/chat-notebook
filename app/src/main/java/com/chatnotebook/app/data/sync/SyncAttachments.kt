@@ -17,6 +17,23 @@ internal class SyncAttachments(private val store: AttachmentStore, private val c
     fun identify(path: String): AttachmentContent = open(path).use(::attachmentContent)
     fun delete(path: String) = store.delete(fileName(path))
 
+    /**
+     * 云端通道使用：已有附件复用路径，缺失附件写入占位路径而不下载二进制，
+     * 由界面显示“媒体未同步”。
+     */
+    fun placeholders(
+        required: Collection<SyncAttachment>,
+        available: Map<AttachmentContent, String>,
+    ): PreparedSyncAttachments {
+        val missing = mutableSetOf<AttachmentContent>()
+        val paths = required.distinctBy { it.content }.associate { item ->
+            val known = available[item.content]?.takeIf { verify(it, item.content) }
+            if (known == null) missing += item.content
+            item.content to (known ?: attachmentRelativePath("cloud-missing-${item.content.sha256}"))
+        }
+        return PreparedSyncAttachments(paths, emptyList(), store, missing)
+    }
+
     suspend fun prepare(
         required: Collection<SyncAttachment>,
         available: Map<AttachmentContent, String>,
@@ -106,6 +123,7 @@ internal class PreparedSyncAttachments(
     val paths: Map<AttachmentContent, String>,
     private val created: List<String>,
     private val store: AttachmentStore,
+    val missing: Set<AttachmentContent> = emptySet(),
 ) {
     fun discard() {
         created.forEach { name -> runCatching { store.delete(name) } }

@@ -1,0 +1,262 @@
+package com.chatnotebook.app.data.sync
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import com.chatnotebook.app.data.AttachmentStore
+import com.chatnotebook.app.data.RecordRepository
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal const val CLOUD_SYNC_SERVER = "https://sync.cazdjbbx.cn:10443"
+
+internal enum class CloudSyncPhase { Off, Idle, Syncing, Waiting, Paused, NeedsLogin }
+
+internal data class CloudSyncStatus(
+    val phase: CloudSyncPhase = CloudSyncPhase.Off,
+    val message: String = "",
+    val lastSuccessAt: Long? = null,
+    val retryAt: Long? = null,
+)
+
+internal data class CloudSyncFailure(val message: String, val fatal: Boolean)
+
+/** 把底层异常归类为“可重试”或“需要用户处理”，供界面展示稳定原因。 */
+internal fun cloudFailure(error: Throwable): CloudSyncFailure = when (error) {
+    is SyncAuthException -> CloudSyncFailure("登录已失效，请重新登录", fatal = true)
+    is SyncRateLimitException -> CloudSyncFailure(
+        "请求过于频繁，${(error.retryAfterMillis / 1000).coerceAtLeast(1)} 秒后重试",
+        fatal = false,
+    )
+    is CloudApiException -> when {
+        error.status == 401 || error.status == 403 -> CloudSyncFailure("云端拒绝访问：${error.message}", fatal = true)
+        error.status >= 500 -> CloudSyncFailure("云端暂时不可用，稍后重试", fatal = false)
+        else -> CloudSyncFailure("同步失败：${error.message}", fatal = false)
+    }
+    is SyncConflictException -> CloudSyncFailure("同步冲突，正在重试", fatal = false)
+    is IOException -> CloudSyncFailure("网络不可用，等待恢复后重试", fatal = false)
+    else -> CloudSyncFailure("同步失败：${error.message ?: "未知错误"}", fatal = false)
+}
+
+internal fun cloudBackoffMillis(attempt: Int): Long =
+    (30_000L shl (attempt - 1).coerceIn(0, 5)).coerceAtMost(15 * 60_000L)
+
+/**
+ * 云端自动同步调度：仅在前台且已登录时运行，本地保存后防抖触发，失败按指数退避重试，
+ * 网络恢复或新的本地保存会立即唤醒等待。
+ */
+internal class CloudSyncScheduler(
+    context: Context,
+    private val mutations: Mutex,
+    private val identity: CloudIdentityStore,
+    private val api: CloudApi,
+    private val device: String,
+    private val deviceName: String,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("cloud_sync_scheduler", Context.MODE_PRIVATE)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val statusFlow = MutableStateFlow(
+        CloudSyncStatus(
+            phase = if (prefs.getBoolean(KEY_PAUSED, false)) CloudSyncPhase.Paused else CloudSyncPhase.Off,
+            message = if (prefs.getBoolean(KEY_PAUSED, false)) "已暂停云端同步" else "",
+            lastSuccessAt = prefs.getLong(KEY_LAST_SUCCESS, 0L).takeIf { it > 0 },
+        ),
+    )
+    val status: StateFlow<CloudSyncStatus> = statusFlow.asStateFlow()
+
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private var workspace: CloudWorkspace? = null
+    private var foreground = false
+    private var paused = prefs.getBoolean(KEY_PAUSED, false)
+    private var attempt = 0
+    private var syncJob: Job? = null
+    private var pending = false
+    private var debounceJob: Job? = null
+
+    init {
+        watchNetwork()
+    }
+
+    /** 记录目录打开或切换时更新工作区；传 null 表示目录不可用。 */
+    fun directory(records: RecordRepository?, attachments: AttachmentStore?) {
+        workspace = if (records != null && attachments != null) {
+            SyncLibraryWorkspace(
+                records,
+                SyncLibrary(records, SyncAttachments(attachments, File(appContext.cacheDir, "cloud-sync")), mutations),
+            )
+        } else {
+            null
+        }
+        if (workspace == null) syncJob?.cancel()
+        requestNow()
+    }
+
+    fun foreground(value: Boolean) {
+        if (foreground == value) return
+        foreground = value
+        if (value) {
+            requestNow()
+        } else {
+            syncJob?.cancel()
+            publish("已转到后台")
+        }
+    }
+
+    fun pause(value: Boolean) {
+        paused = value
+        prefs.edit().putBoolean(KEY_PAUSED, value).apply()
+        if (value) {
+            syncJob?.cancel()
+            publish("已暂停云端同步", CloudSyncPhase.Paused)
+        } else {
+            requestNow()
+        }
+    }
+
+    /** 本地保存后调用；防抖合并短时间内的连续编辑。 */
+    fun notifyLocalChange() {
+        debounceJob?.cancel()
+        debounceJob = scope.launch {
+            delay(DEBOUNCE_MS)
+            requestNow()
+        }
+    }
+
+    fun requestNow() {
+        pending = true
+        if (syncJob?.isActive == true) wake.trySend(Unit) else syncJob = scope.launch { syncUntilSettled() }
+    }
+
+    suspend fun logIn(): CloudIdentity {
+        val active = workspace ?: throw IllegalStateException("记录目录未就绪")
+        return CloudSyncManager(active, identity, api, device, deviceName).logIn().also { requestNow() }
+    }
+
+    /** 退出登录：清除令牌并停止重试，本机身份与数据保留。 */
+    fun logOut() {
+        identity.clearTokens()
+        syncJob?.cancel()
+        publish("已退出云端登录", CloudSyncPhase.NeedsLogin)
+    }
+
+    fun close() {
+        debounceJob?.cancel()
+        scope.cancel()
+    }
+
+    private suspend fun syncUntilSettled() {
+        try {
+            while (true) {
+                pending = false
+                if (!attemptOnce()) return
+                if (!pending) return
+            }
+        } finally {
+            syncJob = null
+        }
+    }
+
+    /** 在退避等待中可被网络恢复或新的本地保存唤醒；成功返回 true。 */
+    private suspend fun attemptOnce(): Boolean {
+        var waitMillis = 0L
+        while (true) {
+            if (!canRun()) {
+                publishInactive()
+                return false
+            }
+            if (waitMillis > 0) {
+                val woken = withTimeoutOrNull(waitMillis) { wake.receive() }
+                if (woken != null) {
+                    attempt = 0
+                    waitMillis = 0
+                }
+            }
+            if (!canRun()) {
+                publishInactive()
+                return false
+            }
+            statusFlow.value = statusFlow.value.copy(phase = CloudSyncPhase.Syncing, message = "正在同步…", retryAt = null)
+            try {
+                val active = workspace ?: throw IllegalStateException("记录目录未就绪")
+                CloudSyncManager(active, identity, api, device, deviceName).sync()
+                attempt = 0
+                val successAt = now()
+                prefs.edit().putLong(KEY_LAST_SUCCESS, successAt).apply()
+                statusFlow.value = CloudSyncStatus(CloudSyncPhase.Idle, "同步完成", successAt, null)
+                return true
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                val failure = cloudFailure(error)
+                if (failure.fatal) {
+                    if (error is SyncAuthException) identity.clearTokens()
+                    statusFlow.value = statusFlow.value.copy(
+                        phase = CloudSyncPhase.NeedsLogin,
+                        message = failure.message,
+                        retryAt = null,
+                    )
+                    return false
+                }
+                attempt++
+                waitMillis = cloudBackoffMillis(attempt)
+                statusFlow.value = statusFlow.value.copy(
+                    phase = CloudSyncPhase.Waiting,
+                    message = failure.message,
+                    retryAt = now() + waitMillis,
+                )
+            }
+        }
+    }
+
+    private fun canRun(): Boolean =
+        foreground && !paused && workspace != null && identity.hasIdentity && identity.tokens() != null
+
+    private fun publishInactive() {
+        when {
+            !identity.hasIdentity -> publish("未创建云端身份")
+            workspace == null -> publish("记录目录未就绪")
+            paused -> publish("已暂停云端同步", CloudSyncPhase.Paused)
+            !foreground -> publish("回到前台后继续同步")
+            else -> publish("请先登录云端账户", CloudSyncPhase.NeedsLogin)
+        }
+    }
+
+    private fun publish(message: String, phase: CloudSyncPhase = CloudSyncPhase.Idle) {
+        statusFlow.value = statusFlow.value.copy(phase = phase, message = message)
+    }
+
+    private fun watchNetwork() {
+        val connectivity = appContext.getSystemService(ConnectivityManager::class.java) ?: return
+        runCatching {
+            connectivity.registerDefaultNetworkCallback(
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        if (foreground) requestNow()
+                    }
+                },
+            )
+        }
+    }
+
+    private companion object {
+        const val KEY_PAUSED = "paused"
+        const val KEY_LAST_SUCCESS = "last_success"
+        const val DEBOUNCE_MS = 1_500L
+    }
+}

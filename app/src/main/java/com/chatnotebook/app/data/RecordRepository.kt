@@ -25,6 +25,7 @@ class RecordRepository(
     private val codec: SnapshotCodec = SnapshotCodec(),
     private val fileCodec: SessionFileCodec = SessionFileCodec(),
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val onMutated: () -> Unit = {},
 ) {
     private val mutex = Mutex()
     private var loaded: RecordPayload? = null
@@ -303,6 +304,7 @@ class RecordRepository(
         onCommitted()
         withContext(NonCancellable) { rebuildCache(after) }
         _recordGeneration.value = generation
+        if (imported.isEmpty()) onMutated()
         return after
     }
 

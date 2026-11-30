@@ -50,12 +50,17 @@ internal class SyncLibrary(
         snapshot: LibrarySnapshot,
         changes: Collection<ConversationRevision>,
         repairAttachments: Boolean = false,
+        allowMissingAttachments: Boolean = false,
         fetch: suspend (AttachmentContent) -> InputStream,
     ): Map<AttachmentContent, String> = withContext(Dispatchers.IO) {
         if (changes.isEmpty()) return@withContext emptyMap()
         require(changes.map { it.entry.id }.distinct().size == changes.size)
         val needed = changes.flatMap { change -> change.conversation?.messages.orEmpty().flatMap { it.attachments } }
-        val prepared = attachments.prepare(needed, snapshot.paths, fetch)
+        val prepared = if (allowMissingAttachments) {
+            attachments.placeholders(needed, snapshot.paths)
+        } else {
+            attachments.prepare(needed, snapshot.paths, fetch)
+        }
         var committed = false
         try {
             val expected = changes.associate { it.entry.id to snapshot.state.revisions[it.entry.id] }
@@ -68,12 +73,16 @@ internal class SyncLibrary(
             }
             var cleanupFailure: Exception? = null
             suspend fun commit() {
-                if (prepared.paths.any { (content, path) -> !attachments.verify(path, content) }) {
+                if (prepared.paths.any { (content, path) ->
+                        content !in prepared.missing && !attachments.verify(path, content)
+                    }) {
                     throw IOException("本机附件已变化，请重新同步")
                 }
                 records.applySyncRevisions(
                     snapshot.state.directoryId, expected, imported, files,
-                    attachmentIndex = prepared.paths.entries.associate { it.value to it.key },
+                    attachmentIndex = prepared.paths
+                        .filterKeys { it !in prepared.missing }
+                        .entries.associate { it.value to it.key },
                     repairAttachments = repairAttachments,
                 ) { removed ->
                     committed = true
