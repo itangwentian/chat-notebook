@@ -86,7 +86,7 @@
 
 ## 技术栈
 
-Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.3.4（versionCode 29）。
+Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.3.5（versionCode 30）。
 
 云同步服务端位于 `server/`，使用 Node.js 22、TypeScript、Fastify、better-sqlite3 与 zod，可独立构建和测试，不参与 Android 构建。需求与变更由 OpenSpec 管理。
 
@@ -158,6 +158,7 @@ git push
 
 ## 更新记录
 
+- r31 · 2026-12-01：链接卡片改为发送或编辑后异步抓取并原地回写，展示与切换对话不再重复请求；轻量请求拿不到标题时用本机 WebView 执行页面脚本兜底（关闭图片、禁止文件访问），失败保持链接原文；修复 Gitee 更新源使用占位标签导致找不到安装包的问题。
 - r30 · 2026-12-01：链接抓取改用标准移动浏览器请求头（User-Agent、Accept、Accept-Language），提升按 UA 过滤站点的解析成功率；知乎等要求执行 JS 校验的站点仍可能无法解析。
 - r29 · 2026-12-01：手动发送的文字链接也会解析为标题与简介卡片，成功后可直接点击打开；应用内更新下载改用独立超时并支持在主地址失败时切换另一来源，修复慢网下下载必然失败的问题。
 - r28 · 2026-12-01：查看或导出助记词前必须通过系统身份验证，支持指纹、人脸与锁屏密码，验证成功后才解密展示；编辑与引用提示条改为显示目标消息的正文摘要，内容过长时单行截断。
