@@ -194,7 +194,7 @@ internal class LanSyncManager(
         val server = transport.bind(lan)
         val discovery = LanDiscovery(context, accountId, localDeviceId, localName)
         try {
-            discovery.start(server.localPort)
+            discovery.start(server.localPort, lan)
             _status.update { it.copy(identityReady = true, discoveryReady = true) }
             coroutineScope {
                 launch {

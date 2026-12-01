@@ -35,8 +35,8 @@ import java.io.File
 import kotlinx.coroutines.launch
 
 /**
- * 设置页的更新入口：进入设置时静默检查 GitHub 最新版本，
- * 只有地址可访问且存在新版本时才显示“点击更新”。
+ * 设置页的更新入口：进入设置时静默检查 GitHub 与 Gitee 的最新版本，
+ * 只有至少一端可访问且存在新版本时才显示“点击更新”。
  */
 @Composable
 internal fun UpdatePanel(

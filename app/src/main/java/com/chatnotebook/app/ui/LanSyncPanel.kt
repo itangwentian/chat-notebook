@@ -57,7 +57,13 @@ internal fun LanSyncSection(
                 Text("在云同步面板创建或导入身份后，同一账户的设备会自动发现并同步。")
             } else {
                 if (status.peers.isEmpty()) {
-                    Text("正在寻找自己的设备…")
+                    Text(
+                        when {
+                            status.paused -> "同步已暂停"
+                            status.discoveryReady -> "正在寻找自己的设备…"
+                            else -> "正在准备局域网发现…"
+                        },
+                    )
                 } else {
                     status.peers.forEach { device ->
                         Text("自己的设备 · ${device.displayName(status.peers)}")

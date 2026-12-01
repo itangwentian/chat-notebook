@@ -5,6 +5,8 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -19,35 +21,95 @@ internal data class AppUpdate(
     val sizeBytes: Long,
 )
 
-/** 通过 GitHub Releases 检查并下载最新安装包。 */
+/** 同时检查 GitHub 与 Gitee 的 Release，并下载最新安装包。 */
 internal class AppUpdater(
     private val client: OkHttpClient = defaultClient(),
     private val endpoint: String = LATEST_RELEASE_URL,
+    private val giteeBranchesEndpoint: String = GITEE_BRANCHES_URL,
+    private val giteeContentsEndpoint: String = GITEE_CONTENTS_URL,
+    private val latencyProbe: suspend (String) -> Long? = { url -> probeLatency(client, url) },
 ) {
-    /** 返回可用的新版本；网络不可达、没有新版本或缺少安装包时返回 null。 */
+    /**
+     * 返回可用的新版本；两个来源都不可达、没有新版本或缺少安装包时返回 null。
+     * 两端都有同一新版本时，选下载速度更快的来源。
+     */
     suspend fun latest(currentVersion: String): AppUpdate? = withContext(Dispatchers.IO) {
-        try {
-            val request = Request.Builder()
-                .url(endpoint)
-                .header("Accept", "application/vnd.github+json")
-                .build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext null
-                val release = json.decodeFromString<ReleaseDto>(response.body?.string().orEmpty())
-                val version = release.tagName.removePrefix("v").trim()
-                if (compareVersions(version, currentVersion) <= 0) return@withContext null
-                val asset = release.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
-                    ?: return@withContext null
-                AppUpdate(version, asset.downloadUrl, asset.size)
+        val candidates = coroutineScope {
+            val github = async { attempt { githubRelease() } }
+            val gitee = async { attempt { giteeRelease() } }
+            listOfNotNull(gitee.await(), github.await())
+        }.filter { compareVersions(it.version, currentVersion) > 0 }
+        if (candidates.isEmpty()) return@withContext null
+        val newest = candidates.maxWithOrNull { left, right -> compareVersions(left.version, right.version) }
+            ?: return@withContext null
+        val sameVersion = candidates.filter { compareVersions(it.version, newest.version) == 0 }
+        if (sameVersion.size == 1) return@withContext sameVersion.first()
+        var best = sameVersion.first()
+        var bestLatency = latencyProbe(best.apkUrl) ?: Long.MAX_VALUE
+        for (candidate in sameVersion.drop(1)) {
+            val latency = latencyProbe(candidate.apkUrl) ?: Long.MAX_VALUE
+            if (latency < bestLatency) {
+                best = candidate
+                bestLatency = latency
             }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            null
+        }
+        best
+    }
+
+    private fun githubRelease(): AppUpdate? {
+        val request = Request.Builder()
+            .url(endpoint)
+            .header("Accept", "application/vnd.github+json")
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val release = json.decodeFromString<ReleaseDto>(response.body?.string().orEmpty())
+            val version = release.tagName.removePrefix("v").trim()
+            val asset = release.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
+                ?: return null
+            return AppUpdate(version, asset.downloadUrl, asset.size)
         }
     }
 
-    /** 下载安装包到 [targetDir]，返回已下载的文件。 */
+    /** Gitee 仓库不存放源码，安装包位于 releases/<tag> 分支，通过分支与目录接口解析实际下载地址。 */
+    private fun giteeRelease(): AppUpdate? {
+        val branches = fetchJson(giteeBranchesEndpoint) { json.decodeFromString<List<BranchDto>>(it) }
+            ?: return null
+        val tag = branches.asSequence()
+            .map { it.name }
+            .filter { it.startsWith(RELEASE_BRANCH_PREFIX) }
+            .map { it.removePrefix(RELEASE_BRANCH_PREFIX) }
+            .filter { it.isNotEmpty() }
+            .maxWithOrNull { left, right -> compareVersions(left, right) }
+            ?: return null
+        val contents = fetchJson("$giteeContentsEndpoint?ref=$tag") {
+            json.decodeFromString<List<GiteeContentDto>>(it)
+        } ?: return null
+        val apk = contents.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) } ?: return null
+        val downloadUrl = apk.downloadUrl ?: return null
+        return AppUpdate(tag.removePrefix("v"), downloadUrl, apk.size)
+    }
+
+    private fun <T> fetchJson(url: String, decode: (String) -> T): T? = try {
+        client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+            if (!response.isSuccessful) null
+            else response.body?.string()?.let(decode)
+        }
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        null
+    }
+
+    private fun attempt(block: () -> AppUpdate?): AppUpdate? = try {
+        block()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        null
+    }
+
+    /** 下载安装包到 [targetDir]，返回已下载的文件；本地已有完整文件时直接复用。 */
     suspend fun download(
         update: AppUpdate,
         targetDir: File,
@@ -55,6 +117,10 @@ internal class AppUpdater(
     ): File = withContext(Dispatchers.IO) {
         targetDir.mkdirs()
         val target = File(targetDir, "chat_notebook-${update.version}.apk")
+        // 已完整下载过就直接复用，避免安装失败后再次点击时重复下载。
+        if (target.isFile && update.sizeBytes > 0L && target.length() == update.sizeBytes) {
+            return@withContext target
+        }
         client.newCall(Request.Builder().url(update.apkUrl).build()).execute().use { response ->
             if (!response.isSuccessful) throw IOException("下载失败：HTTP ${response.code}")
             val body = response.body ?: throw IOException("下载失败：响应为空")
@@ -108,7 +174,25 @@ private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
     .callTimeout(10, TimeUnit.SECONDS)
     .build()
 
+/** 用一次小范围分段请求粗略测量下载耗时，失败时返回 null。 */
+private fun probeLatency(client: OkHttpClient, url: String): Long? {
+    return try {
+        val startNanos = System.nanoTime()
+        val request = Request.Builder().url(url).header("Range", "bytes=0-65535").build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            response.body?.byteStream()?.use { input -> input.read(ByteArray(64 * 1024)) }
+        }
+        (System.nanoTime() - startNanos) / 1_000_000
+    } catch (error: Exception) {
+        null
+    }
+}
+
 private const val LATEST_RELEASE_URL = "https://api.github.com/repos/itangwentian/chat-notebook/releases/latest"
+private const val GITEE_BRANCHES_URL = "https://gitee.com/api/v5/repos/vetang/chat_notebook_release_apk/branches"
+private const val GITEE_CONTENTS_URL = "https://gitee.com/api/v5/repos/vetang/chat_notebook_release_apk/contents"
+private const val RELEASE_BRANCH_PREFIX = "releases/"
 
 private val json = Json { ignoreUnknownKeys = true }
 
@@ -122,5 +206,15 @@ private data class ReleaseDto(
 private data class AssetDto(
     val name: String,
     @SerialName("browser_download_url") val downloadUrl: String,
+    val size: Long = 0,
+)
+
+@Serializable
+private data class BranchDto(val name: String)
+
+@Serializable
+private data class GiteeContentDto(
+    val name: String,
+    @SerialName("download_url") val downloadUrl: String? = null,
     val size: Long = 0,
 )
