@@ -76,6 +76,8 @@
     <string name="close">关闭</string>
     <string name="editing_hint">正在编辑这条消息</string>
     <string name="quoting_hint">引用这条消息</string>
+    <string name="editing_prefix">编辑：</string>
+    <string name="quoting_prefix">引用：</string>
     <string name="result_expired">旧整理结果已过期</string>
     <string name="reprocess">重新整理</string>
     <string name="copy_selected">复制选中</string>

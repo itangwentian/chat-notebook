@@ -2054,16 +2054,26 @@ private fun Composer(state: ChatUiState, actions: ChatActions, compact: Boolean)
         modifier = Modifier.fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = if (compact) 0.dp else 6.dp),
     ) {
-        if (state.editing != null) {
+        val editingMessage = state.editing
+        if (editingMessage != null) {
             StatusStrip(
-                text = stringResource(R.string.editing_hint),
+                text = composerStatusText(
+                    prefix = stringResource(R.string.editing_prefix),
+                    hint = stringResource(R.string.editing_hint),
+                    message = editingMessage,
+                ),
                 onCancel = actions.onCancelEdit,
                 testTag = "cancel_edit",
             )
         }
-        if (state.quoteTarget != null) {
+        val quoteMessage = state.quoteTarget
+        if (quoteMessage != null) {
             StatusStrip(
-                text = stringResource(R.string.quoting_hint),
+                text = composerStatusText(
+                    prefix = stringResource(R.string.quoting_prefix),
+                    hint = stringResource(R.string.quoting_hint),
+                    message = quoteMessage,
+                ),
                 onCancel = actions.onCancelQuote,
                 testTag = "cancel_quote",
             )
@@ -2200,6 +2210,17 @@ private fun Composer(state: ChatUiState, actions: ChatActions, compact: Boolean)
     }
 }
 
+/**
+ * 编辑 / 引用提示条展示消息正文摘要，内容过长时由 [StatusStrip] 单行截断；
+ * 没有文字时显示首个附件的文件名与后缀，再没有附件才回退到原提示语。
+ */
+private fun composerStatusText(prefix: String, hint: String, message: MessageRecord): String {
+    val content = message.currentContent.ifBlank { message.rawContent }.trim()
+    if (content.isNotEmpty()) return prefix + content
+    val attachment = message.attachments.firstOrNull() ?: return hint
+    return prefix + attachment.displayFileName()
+}
+
 @Composable
 private fun StatusStrip(text: String, onCancel: () -> Unit, testTag: String) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -2207,6 +2228,8 @@ private fun StatusStrip(text: String, onCancel: () -> Unit, testTag: String) {
             text = text,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         TextButton(onClick = onCancel, modifier = Modifier.testTag(testTag)) {
