@@ -124,7 +124,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -780,12 +782,18 @@ private fun MessageBubble(
                 ) {
                     Column {
                         if (hasText) {
+                            val messageText = if (message.formatSegments.isEmpty()) {
+                                AnnotatedString(message.currentContent)
+                            } else {
+                                buildSegmentsText(message.formatSegments)
+                            }
                             Text(
-                                text = if (message.formatSegments.isEmpty()) {
-                                    AnnotatedString(message.currentContent)
-                                } else {
-                                    buildSegmentsText(message.formatSegments)
-                                },
+                                text = linkified(
+                                    messageText,
+                                    MaterialTheme.colorScheme.primary,
+                                    enabled = !multiSelect,
+                                    onOpen = openLink,
+                                ),
                                 style = formatTextStyle(format),
                                 color = formatColor(format),
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1565,6 +1573,40 @@ private fun buildSegmentsText(segments: List<MessageFormatSegment>): AnnotatedSt
             }
         }
     }
+
+/** 气泡正文里的网页链接：遇到空白、引号或中文句读即结束，避免把后续正文并进地址。 */
+private val MESSAGE_URL = Regex("https?://[^\\s<>\"'。，、；：！？）》】」』‘’“”]+", RegexOption.IGNORE_CASE)
+private const val URL_TRAILING_CHARS = "。，；：！？、）》】」』,.;:!?'\""
+
+/**
+ * 给气泡正文中的网页链接加上可点击注解，点击后交给系统打开浏览器；
+ * 多选状态下不加注解，让整条气泡的点击继续用于切换选中。
+ */
+internal fun linkified(
+    text: AnnotatedString,
+    linkColor: Color,
+    enabled: Boolean,
+    onOpen: (String) -> Unit,
+): AnnotatedString {
+    if (!enabled) return text
+    val builder = AnnotatedString.Builder(text)
+    for (match in MESSAGE_URL.findAll(text.text)) {
+        val url = match.value.trimEnd(*URL_TRAILING_CHARS.toCharArray())
+        if (url.length <= "https://".length) continue
+        builder.addLink(
+            LinkAnnotation.Url(
+                url = url,
+                styles = TextLinkStyles(
+                    style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline),
+                ),
+                linkInteractionListener = { onOpen(url) },
+            ),
+            start = match.range.first,
+            end = match.range.first + url.length,
+        )
+    }
+    return builder.toAnnotatedString()
+}
 
 @Composable
 private fun formatTextStyle(

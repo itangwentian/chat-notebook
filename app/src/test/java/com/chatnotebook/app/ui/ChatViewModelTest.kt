@@ -351,6 +351,36 @@ class ChatViewModelTest {
         assertEquals(listOf("自动开始"), model.uiState.value.messages.map { it.currentContent })
     }
 
+    @Test fun typedLinkBecomesCard() = runTest {
+        val card = LinkCardRecord("https://example.com/a", "示例文章", "example.com")
+        val preview = FakeLinkPreview(card)
+        val linked = ChatViewModel(repository, preview)
+        linked.createSession()
+        linked.updateInput(card.url)
+
+        linked.send()
+        advanceUntilIdle()
+
+        val message = linked.uiState.value.messages.single()
+        assertEquals(card, message.linkCard)
+        assertEquals(card.url, message.currentContent)
+        assertEquals(listOf(card.url), preview.fetched)
+    }
+
+    @Test fun typedLinkKeepsRawTextWhenPreviewFails() = runTest {
+        val preview = FakeLinkPreview(null)
+        val linked = ChatViewModel(repository, preview)
+        linked.createSession()
+        linked.updateInput("https://example.com/a")
+
+        linked.send()
+        advanceUntilIdle()
+
+        val message = linked.uiState.value.messages.single()
+        assertNull(message.linkCard)
+        assertEquals("https://example.com/a", message.currentContent)
+    }
+
     @Test fun sendingMessageRequestsScrollToLatest() = runTest {
         model.createSession()
         val before = model.uiState.value.scrollSignal
@@ -1432,11 +1462,11 @@ private class FakeChatRepository : ChatRepository {
 }
 
 private class FakeLinkPreview(
-    private val card: LinkCardRecord,
+    private val card: LinkCardRecord?,
 ) : LinkPreview() {
     val fetched = mutableListOf<String>()
 
-    override suspend fun fetch(url: String): LinkCardRecord {
+    override suspend fun fetch(url: String): LinkCardRecord? {
         fetched += url
         return card
     }

@@ -13,12 +13,13 @@ import okhttp3.Request
 
 /**
  * 同步抓取网页标题、站点名与简介，用于生成链接卡片。
- * 只读取响应前 64KB，任何失败或超时都回退为「域名 + 完整链接」，不阻断消息发送。
+ * 只读取响应前 64KB；抓取失败或页面没有可用的标题/简介时返回 null，
+ * 由调用方回退显示链接原文，而不是生成只有域名的空卡片。
  */
 open class LinkPreview(
     private val client: OkHttpClient = defaultClient(),
 ) {
-    open suspend fun fetch(url: String): LinkCardRecord = withContext(Dispatchers.IO) {
+    open suspend fun fetch(url: String): LinkCardRecord? = withContext(Dispatchers.IO) {
         val siteName = url.toHttpUrlOrNull()?.host.orEmpty()
         try {
             val request = Request.Builder()
@@ -26,33 +27,29 @@ open class LinkPreview(
                 .header("User-Agent", USER_AGENT)
                 .build()
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext fallback(url, siteName)
-                val body = response.body ?: return@withContext fallback(url, siteName)
+                if (!response.isSuccessful) return@withContext null
+                val body = response.body ?: return@withContext null
                 val bytes = body.byteStream().use { readPrefix(it) }
                 val html = bytes.toString(charsetOf(body.contentType()?.charset(), bytes))
                 val meta = metaValues(html)
                 val title = meta["og:title"]?.takeIf { it.isNotBlank() }
                     ?: titleTag(html)?.takeIf { it.isNotBlank() }
+                val description = descriptionOf(html, meta)
+                if (title == null && description.isEmpty()) return@withContext null
                 val site = meta["og:site_name"]?.takeIf { it.isNotBlank() } ?: siteName
                 LinkCardRecord(
                     url = url,
                     title = title?.let(::truncateTitle) ?: fallbackTitle(url, siteName),
                     siteName = site.take(SITE_LIMIT),
-                    description = descriptionOf(html, meta),
+                    description = description,
                 )
             }
         } catch (_: IOException) {
-            fallback(url, siteName)
+            null
         } catch (_: IllegalArgumentException) {
-            fallback(url, siteName)
+            null
         }
     }
-
-    private fun fallback(url: String, siteName: String) = LinkCardRecord(
-        url = url,
-        title = fallbackTitle(url, siteName),
-        siteName = siteName.take(SITE_LIMIT),
-    )
 
     private fun fallbackTitle(url: String, siteName: String): String =
         truncateTitle(if (siteName.isBlank()) url else "$siteName $url")

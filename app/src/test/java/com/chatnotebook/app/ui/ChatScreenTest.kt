@@ -31,6 +31,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextRange
 import android.content.ClipboardManager
 import android.content.Context
@@ -1220,5 +1223,30 @@ class ChatScreenTest {
             assertEquals("r1", cancelled)
             assertEquals("r1", opened)
         }
+    }
+
+    @Test
+    fun rawLinksInBubbleTextAreClickableAndTrimTrailingPunctuation() {
+        val opened = mutableListOf<String>()
+        val rich = linkified(
+            AnnotatedString("参考 https://example.com/a。后续 https://example.com/b"),
+            Color.Blue,
+            enabled = true,
+        ) { opened += it }
+
+        val links = rich.getLinkAnnotations(0, rich.length)
+        assertEquals(
+            listOf("https://example.com/a", "https://example.com/b"),
+            links.map { (it.item as LinkAnnotation.Url).url },
+        )
+        val first = links.first().item as LinkAnnotation.Url
+        first.linkInteractionListener?.onClick(first)
+        assertEquals(listOf("https://example.com/a"), opened)
+    }
+
+    @Test
+    fun linksAreNotClickableWhileSelectingMessages() {
+        val rich = linkified(AnnotatedString("https://example.com/a"), Color.Blue, enabled = false) {}
+        assertTrue(rich.getLinkAnnotations(0, rich.length).isEmpty())
     }
 }

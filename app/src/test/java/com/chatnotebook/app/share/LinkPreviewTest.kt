@@ -9,7 +9,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
@@ -37,7 +37,7 @@ class LinkPreviewTest {
             ),
         )
         val url = server.url("/post").toString()
-        val card = LinkPreview().fetch(url)
+        val card = LinkPreview().fetch(url)!!
         assertEquals("示例 & 标题", card.title)
         assertEquals("示例站点", card.siteName)
         assertEquals(url, card.url)
@@ -45,7 +45,7 @@ class LinkPreviewTest {
 
     @Test fun fallsBackToTitleTag() = runBlocking {
         server.enqueue(MockResponse().setBody("<html><head><title>页面标题</title></head></html>"))
-        val card = LinkPreview().fetch(server.url("/a").toString())
+        val card = LinkPreview().fetch(server.url("/a").toString())!!
         assertEquals("页面标题", card.title)
         assertEquals(server.url("/").host, card.siteName)
     }
@@ -62,7 +62,7 @@ class LinkPreviewTest {
                 """.trimIndent(),
             ),
         )
-        val card = LinkPreview().fetch(server.url("/post").toString())
+        val card = LinkPreview().fetch(server.url("/post").toString())!!
         assertEquals("示例标题", card.title)
         assertEquals("这是 页面简介 第二行", card.description)
     }
@@ -73,7 +73,7 @@ class LinkPreviewTest {
                 "<html><head><meta name=\"description\" content=\"普通简介\"></head></html>",
             ),
         )
-        val card = LinkPreview().fetch(server.url("/meta").toString())
+        val card = LinkPreview().fetch(server.url("/meta").toString())!!
         assertEquals("普通简介", card.description)
     }
 
@@ -88,7 +88,7 @@ class LinkPreviewTest {
                 """.trimIndent(),
             ),
         )
-        val card = LinkPreview().fetch(server.url("/paragraph").toString())
+        val card = LinkPreview().fetch(server.url("/paragraph").toString())!!
         assertEquals("这是一段足够长的正文简介，用来在没有 meta 描述时作为卡片简介。", card.description)
     }
 
@@ -105,7 +105,7 @@ class LinkPreviewTest {
                 .addHeader("Content-Type", "text/html")
                 .setBody(Buffer().write(html.toByteArray(Charset.forName("GBK")))),
         )
-        val card = LinkPreview().fetch(server.url("/gbk").toString())
+        val card = LinkPreview().fetch(server.url("/gbk").toString())!!
         assertEquals("中文标题", card.title)
         assertEquals("中文简介内容超过二十个字符用于测试字符集解析", card.description)
     }
@@ -119,7 +119,7 @@ class LinkPreviewTest {
                 .addHeader("Content-Type", "text/html; charset=ISO-8859-1")
                 .setBody(Buffer().write(html.toByteArray(Charsets.UTF_8))),
         )
-        val card = LinkPreview().fetch(server.url("/mislabeled").toString())
+        val card = LinkPreview().fetch(server.url("/mislabeled").toString())!!
         assertEquals("中文标题", card.title)
     }
 
@@ -130,43 +130,39 @@ class LinkPreviewTest {
                 "<html><head><meta property=\"og:description\" content=\"$longDescription\"></head></html>",
             ),
         )
-        val card = LinkPreview().fetch(server.url("/long-description").toString())
+        val card = LinkPreview().fetch(server.url("/long-description").toString())!!
         assertEquals(160, card.description.length)
     }
 
-    @Test fun unsuccessfulResponseFallsBackToHostAndUrl() = runBlocking {
+    @Test fun unsuccessfulResponseReturnsNull() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(404))
-        val url = server.url("/missing").toString()
-        val host = server.url("/").host
-        val card = LinkPreview().fetch(url)
-        assertEquals("$host $url", card.title)
-        assertEquals(host, card.siteName)
+        assertNull(LinkPreview().fetch(server.url("/missing").toString()))
+    }
+
+    @Test fun pageWithoutTitleOrDescriptionReturnsNull() = runBlocking {
+        server.enqueue(MockResponse().setBody("<html><head></head><body><div>正文</div></body></html>"))
+        assertNull(LinkPreview().fetch(server.url("/empty").toString()))
     }
 
     @Test fun longTitleIsTruncated() = runBlocking {
         val longTitle = "标".repeat(200)
         server.enqueue(MockResponse().setBody("<html><head><title>$longTitle</title></head></html>"))
-        val card = LinkPreview().fetch(server.url("/long").toString())
+        val card = LinkPreview().fetch(server.url("/long").toString())!!
         assertEquals(120, card.title.length)
     }
 
     @Test fun titleBeyondPrefixIsIgnored() = runBlocking {
         val padding = "x".repeat(64 * 1024)
         server.enqueue(MockResponse().setBody("<html><head>$padding<title>太晚的标题</title></head></html>"))
-        val url = server.url("/big").toString()
-        val card = LinkPreview().fetch(url)
-        assertEquals("${server.url("/").host} $url", card.title)
+        assertNull(LinkPreview().fetch(server.url("/big").toString()))
     }
 
-    @Test fun timeoutFallsBackInsteadOfThrowing() = runBlocking {
+    @Test fun timeoutReturnsNullInsteadOfThrowing() = runBlocking {
         server.enqueue(MockResponse().setBody("<title>太慢</title>").setBodyDelay(1, TimeUnit.SECONDS))
         val client = OkHttpClient.Builder()
             .connectTimeout(200, TimeUnit.MILLISECONDS)
             .readTimeout(200, TimeUnit.MILLISECONDS)
             .build()
-        val url = server.url("/slow").toString()
-        val card = LinkPreview(client).fetch(url)
-        assertEquals("${server.url("/").host} $url", card.title)
-        assertTrue(card.siteName.isNotBlank())
+        assertNull(LinkPreview(client).fetch(server.url("/slow").toString()))
     }
 }

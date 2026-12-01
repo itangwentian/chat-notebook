@@ -830,6 +830,13 @@ class ChatViewModel(
                     }
                 }
             } else {
+                // 手动输入的超链接也尝试抓取标题与简介：解析成功就换成卡片，
+                // 失败时 linkCard 为 null，气泡继续显示用户输入的链接原文。
+                val linkCard = if (attachments.isEmpty()) {
+                    SharedContent.linkInText(text)?.let { url -> linkPreview.fetch(url) }
+                } else {
+                    null
+                }
                 val sessionId = current.activeSessionId ?: repository.createSession()
                 if (current.activeSessionId == null) {
                     _uiState.update { state ->
@@ -846,7 +853,7 @@ class ChatViewModel(
                     pendingScroll = PendingScroll(sessionId, _uiState.value.messages.size + 1)
                 }
                 val sentId = try {
-                    repository.sendMessage(sessionId, text, attachments, quoteTarget?.id)
+                    repository.sendMessage(sessionId, text, attachments, quoteTarget?.id, linkCard)
                 } catch (error: Exception) {
                     pendingScroll = null
                     throw error
