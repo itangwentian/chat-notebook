@@ -146,7 +146,7 @@ describe('云同步存储与接口', () => {
     expect(unknown.json()).toMatchObject({ code: 'invalid_payload' });
 
     const badMessage = conversation('conv-1');
-    (badMessage.messages as Array<Record<string, unknown>>)[0]!.evil = 'x';
+    (badMessage.messages as Array<Record<string, unknown>>)[0]!.currentContent = 123;
     const nestedUnknown = await put(ctx, token, 'conv-1', badMessage, { createOnly: true });
     expect(nestedUnknown.statusCode).toBe(400);
 
@@ -164,6 +164,97 @@ describe('云同步存储与接口', () => {
       headers: authHeaders(token),
     });
     expect(attachment.statusCode).toBe(404);
+  });
+
+  it('单条写入跳过未知字段消息，保留已同步的原消息和相关记录，并使用实际摘要', async () => {
+    const { ctx, token, identity } = await ready();
+    const observer = (await login(ctx, identity, { deviceName: '另一台设备' })).accessToken;
+    const id = 'compat-single';
+    const original = conversation(id);
+    delete original.reminders; // Android 客户端省略空提醒列表。
+    const first = (original.messages as Array<Record<string, unknown>>)[0]!;
+    const previousQuote = { messageId: first.id, quotedMessageId: 'other', preview: '旧引用' };
+    original.quotes = [previousQuote];
+    const base = serialized(original).digest;
+    expect((await put(ctx, token, id, original, { createOnly: true })).statusCode).toBe(200);
+
+    const supported = { ...first, id: 'z-good', currentContent: '正常更新' };
+    const incoming = {
+      ...original,
+      messages: [{ ...first, currentContent: '不得上传', future: {} }, supported],
+      quotes: [{ ...previousQuote, preview: '不得上传的引用' }],
+      document: { content: '不得上传的整理文本' },
+    };
+    const update = await put(ctx, token, id, incoming, { baseDigest: base, versions: { 'device-a': 2 } });
+    expect(update.statusCode).toBe(200);
+    const { entry } = update.json();
+    // 上传端保持本地完整版本较新；其他设备能收到兼容版本。
+    expect(entry.versions).toEqual({ 'device-a': 1 });
+    const manifest = async (accessToken: string) => (await ctx.app.inject({
+      method: 'GET', url: '/v1/sync/manifest', headers: authHeaders(accessToken),
+    })).json().conversations[0];
+    expect(await manifest(token)).toEqual(entry);
+    expect(await manifest(observer)).toMatchObject({
+      digest: entry.digest, versions: { 'device-a': 1, ':server-projection': 1 },
+    });
+    const fetched = await ctx.app.inject({ method: 'GET', url: `/v1/sync/notes/${id}`, headers: authHeaders(token) });
+    const expected = { ...original, messages: [first, supported] };
+    expect(fetched.json()).toEqual(expected);
+    expect(entry.digest).toBe(serialized(expected).digest);
+    expect(fetched.headers['x-sync-digest']).toBe(entry.digest);
+    expect(fetched.body).not.toContain('不得上传');
+
+    const retried = await put(ctx, token, id, incoming, {
+      baseDigest: entry.digest,
+      versions: { 'device-a': 2 },
+    });
+    expect(retried.json().entry).toEqual(entry);
+
+    const allSupported = { ...incoming, messages: [{ ...first, currentContent: '已兼容' }, supported], document: null };
+    const full = await put(ctx, token, id, allSupported, {
+      baseDigest: entry.digest,
+      versions: { 'device-a': 3 },
+    });
+    expect(full.statusCode).toBe(200);
+    expect(full.json().entry.digest).toBe(serialized(allSupported).digest);
+    expect(full.json().entry.versions).toEqual({ 'device-a': 3, ':server-projection': 1 });
+    expect(await manifest(token)).toEqual(await manifest(observer));
+  });
+
+  it('批量写入隔离含未知消息字段的条目，不把新消息、附件或关联记录残留到云端', async () => {
+    const { ctx, token } = await ready();
+    const mixed = conversation('compat-mixed');
+    const message = (mixed.messages as Array<Record<string, unknown>>)[0]!;
+    mixed.messages = [
+      { ...message, id: 'bad-a', future: ['私有数据'],
+        attachments: [{ id: '私有附件', binary: '私有内容' }] },
+      { ...message, id: 'bad-b', linkCard: { url: 'https://example.org/', future: true } },
+      { ...message, id: 'good' },
+    ];
+    mixed.reactions = [{ messageId: 'bad-a', emoji: 'x' }, { messageId: 'good', emoji: 'y' }];
+    mixed.quotes = [{ messageId: 'good', quotedMessageId: 'bad-b', preview: '私有预览' }];
+    const payloads = [mixed, conversation('compat-unrelated')];
+    const response = await ctx.app.inject({
+      method: 'POST',
+      url: '/v1/sync/notes/batch',
+      headers: authHeaders(token),
+      payload: {
+        items: payloads.map((note) => {
+          const { raw, digest } = serialized(note);
+          return { id: note.id, payload: raw, digest, versions: { 'device-a': 1 }, author: 'device-a',
+            createOnly: true, baseDigest: null };
+        }),
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().results.map((x: { status: string }) => x.status)).toEqual(['applied', 'applied']);
+    const saved = await ctx.app.inject({
+      method: 'GET', url: '/v1/sync/notes/compat-mixed', headers: authHeaders(token),
+    });
+    expect(saved.json()).toMatchObject({
+      messages: [{ id: 'good' }], reactions: [{ messageId: 'good', emoji: 'y' }], quotes: [],
+    });
+    expect(saved.body).not.toContain('私有');
   });
 
   it('删除产生墓碑，清单摘要为 null，可按墓碑重建', async () => {

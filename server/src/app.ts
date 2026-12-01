@@ -419,7 +419,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
 
   app.get('/v1/sync/manifest', async (request, reply) => {
     const context = await requireAuth(request);
-    const manifest = sync.manifest(context.accountId);
+    const manifest = sync.manifest(context.accountId, context.sessionId);
     // 以序列化结果计算 ETag：内容未变时客户端带 If-None-Match 即可拿到 304，省掉整份清单。
     const body = JSON.stringify(manifest);
     const etag = `"${sha256Hex(Buffer.from(body, 'utf8'))}"`;
@@ -436,7 +436,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   app.post('/v1/sync/notes/fetch', async (request, reply) => {
     const context = await requireAuth(request);
     const body = parseBody(fetchNotesSchema, request.body);
-    const notes = sync.getNotes(context.accountId, body.ids);
+    const notes = sync.getNotes(context.accountId, body.ids, context.sessionId);
     reply.header('content-type', 'application/json; charset=utf-8');
     return reply.send(JSON.stringify({ notes }));
   });
@@ -465,6 +465,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
         author: item.author,
         createOnly: item.createOnly ?? item.baseDigest === null,
         baseDigest: item.baseDigest,
+        writerSessionId: context.sessionId,
       })),
     );
     return { results };
@@ -474,7 +475,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     const context = await requireAuth(request);
     const params = request.params as { id?: string };
     if (!params.id) throw new ApiError(404, 'not_found', '云端不存在该会话');
-    const { entry, payload } = sync.getNote(context.accountId, params.id);
+    const { entry, payload } = sync.getNote(context.accountId, params.id, context.sessionId);
     reply.header('content-type', 'application/json; charset=utf-8');
     reply.header('etag', `"${entry.digest}"`);
     reply.header('x-sync-digest', entry.digest ?? '');
@@ -509,6 +510,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       author,
       createOnly,
       baseDigest,
+      writerSessionId: context.sessionId,
     });
     return { entry };
   });

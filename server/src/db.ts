@@ -106,6 +106,13 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_sessions_device ON sessions(account_id, device_id);
     `,
   },
+  {
+    version: 3,
+    sql: `
+      ALTER TABLE conversations ADD COLUMN projection_session_id TEXT;
+      ALTER TABLE conversations ADD COLUMN projection_origin_versions_json TEXT;
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string, fileName = 'chat-notebook.sqlite'): Db {

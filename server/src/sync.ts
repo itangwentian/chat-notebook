@@ -51,6 +51,16 @@ const LINK_CARD_KEYS = new Set(['url', 'title', 'siteName', 'description']);
 
 const ATTACHMENT_KEYS = new Set(['id', 'kind', 'mimeType', 'durationMs', 'createdAt', 'content', 'fileName']);
 const ATTACHMENT_CONTENT_KEYS = new Set(['sha256', 'sizeBytes']);
+// 投影片段不是客户端提交的完整版本，不能复用其版本向量。
+const PROJECTION_AUTHOR = ':server-projection';
+
+class UnknownSyncField extends ApiError {
+  constructor(label: string) {
+    super(400, 'invalid_payload', `${label}包含未知字段`);
+  }
+}
+
+type SyncObject = Record<string, unknown>;
 
 export interface ManifestEntry {
   id: string;
@@ -73,7 +83,12 @@ interface ConversationRow {
   payload: string | null;
   bytes: number;
   updated_at: number;
+  projection_session_id: string | null;
+  projection_origin_versions_json: string | null;
 }
+
+type EntryRow = Pick<ConversationRow, 'session_id' | 'digest' | 'versions_json' | 'author' | 'deleted' |
+  'projection_session_id' | 'projection_origin_versions_json'>;
 
 export interface PutNoteInput {
   accountId: string;
@@ -87,6 +102,7 @@ export interface PutNoteInput {
   createOnly: boolean;
   /** 客户端声明的基线摘要；null 表示服务端无记录或墓碑。 */
   baseDigest: string | null;
+  writerSessionId?: string;
 }
 
 export interface DeleteNoteInput {
@@ -114,6 +130,7 @@ export interface BatchNoteInput {
   author: string;
   createOnly: boolean;
   baseDigest: string | null;
+  writerSessionId?: string;
 }
 
 export type BatchNoteOutcome =
@@ -141,13 +158,14 @@ export class SyncService {
     this.diskFree = options.diskFreeBytes ?? (() => Number.MAX_SAFE_INTEGER);
   }
 
-  manifest(accountId: string): SyncManifest {
+  manifest(accountId: string, viewerSessionId?: string): SyncManifest {
     const rows = this.db
-      .prepare('SELECT session_id, digest, versions_json, author, deleted FROM conversations WHERE account_id = ? ORDER BY session_id')
-      .all(accountId) as Array<Pick<ConversationRow, 'session_id' | 'digest' | 'versions_json' | 'author' | 'deleted'>>;
+      .prepare(`SELECT session_id, digest, versions_json, author, deleted, projection_session_id,
+                       projection_origin_versions_json FROM conversations WHERE account_id = ? ORDER BY session_id`)
+      .all(accountId) as EntryRow[];
     const manifest: SyncManifest = {
       protocol: SYNC_PROTOCOL,
-      conversations: rows.map((row) => this.toEntry(row)),
+      conversations: rows.map((row) => this.toEntry(row, viewerSessionId)),
     };
     const size = Buffer.byteLength(JSON.stringify(manifest), 'utf8');
     if (size > this.config.quotas.manifestBytes) {
@@ -156,7 +174,7 @@ export class SyncService {
     return manifest;
   }
 
-  getNote(accountId: string, conversationId: string): { entry: ManifestEntry; payload: string } {
+  getNote(accountId: string, conversationId: string, viewerSessionId?: string): { entry: ManifestEntry; payload: string } {
     this.assertConversationId(conversationId);
     const row = this.db
       .prepare('SELECT * FROM conversations WHERE account_id = ? AND session_id = ?')
@@ -164,14 +182,14 @@ export class SyncService {
     if (!row || row.deleted === 1 || row.payload === null) {
       throw new ApiError(404, 'not_found', '云端不存在该会话');
     }
-    return { entry: this.toEntry(row), payload: row.payload };
+    return { entry: this.toEntry(row, viewerSessionId), payload: row.payload };
   }
 
   /**
    * 批量读取会话内容：一次查询取回多个会话，减少移动网络的往返次数。
    * 缺失或墓碑的条目返回 null；总字节超过配额时整体拒绝，由客户端拆分重试。
    */
-  getNotes(accountId: string, ids: string[]): NotePayload[] {
+  getNotes(accountId: string, ids: string[], viewerSessionId?: string): NotePayload[] {
     if (ids.length === 0) return [];
     if (ids.length > MAX_BATCH_ITEMS) {
       throw new ApiError(400, 'invalid_payload', `单次最多读取 ${MAX_BATCH_ITEMS} 个会话`);
@@ -181,11 +199,12 @@ export class SyncService {
     const placeholders = unique.map(() => '?').join(',');
     const rows = this.db
       .prepare(
-        `SELECT session_id, digest, versions_json, author, deleted, payload, bytes
+        `SELECT session_id, digest, versions_json, author, deleted, payload, bytes,
+                projection_session_id, projection_origin_versions_json
            FROM conversations
           WHERE account_id = ? AND session_id IN (${placeholders})`,
       )
-      .all(accountId, ...unique) as Array<Pick<ConversationRow, 'session_id' | 'digest' | 'versions_json' | 'author' | 'deleted' | 'payload' | 'bytes'>>;
+      .all(accountId, ...unique) as Array<EntryRow & Pick<ConversationRow, 'payload' | 'bytes'>>;
     const byId = new Map(rows.map((row) => [row.session_id, row]));
     const result: NotePayload[] = [];
     let totalBytes = 0;
@@ -201,7 +220,7 @@ export class SyncService {
           limitBytes: this.config.quotas.fetchBytes,
         });
       }
-      result.push({ id, entry: this.toEntry(row), payload: row.payload });
+      result.push({ id, entry: this.toEntry(row, viewerSessionId), payload: row.payload });
     }
     return result;
   }
@@ -229,6 +248,7 @@ export class SyncService {
               author: item.author,
               createOnly: item.createOnly,
               baseDigest: item.baseDigest,
+              ...(item.writerSessionId ? { writerSessionId: item.writerSessionId } : {}),
             });
         outcomes.push({ id: item.conversationId, status: 'applied', entry });
       } catch (error) {
@@ -278,18 +298,62 @@ export class SyncService {
         limitBytes: this.config.quotas.conversationBytes,
       });
     }
-    this.validateConversation(input.conversationId, input.payload);
+    const { conversation, skipped } = this.validateConversation(input.conversationId, input.payload);
     if (this.diskFree(this.config.dataDir) < this.config.disk.minFreeBytes) {
       throw new ApiError(503, 'disk_full', '服务器存储空间不足，暂时停止写入');
     }
 
     const now = this.clock();
-    const payloadText = input.rawBody.toString('utf8');
-    const payloadBytes = input.rawBody.length;
     const result = this.db.transaction(() => {
       const current = this.currentRow(input.accountId, input.conversationId);
       this.assertPrecondition(current, input, now);
       const previousBytes = current && current.deleted === 0 ? current.bytes : 0;
+      let payloadText = input.rawBody.toString('utf8');
+      let digest = actualDigest;
+      let versions = input.versions;
+      let author = input.author;
+      let originVersions: Record<string, number> | null = null;
+      const previousVersions = current ? this.parseStoredVersions(current.versions_json) : {};
+
+      if (skipped.size > 0) {
+        const previous = current && current.deleted === 0 && current.payload !== null
+          ? JSON.parse(current.payload) as SyncObject
+          : undefined;
+        payloadText = JSON.stringify(this.projectConversation(conversation, skipped, previous));
+        digest = sha256Hex(payloadText);
+        // 同一投影反复上传不会重写内容或推进版本。
+        if (current && current.deleted === 0 && current.digest === digest) return this.toEntry(current, input.writerSessionId);
+
+        // 至少保留一份尚未被云端确认的客户端修订，避免投影覆盖上传端的完整记录。
+        const pendingRevision = Object.entries(input.versions).find(([key, version]) =>
+          key !== PROJECTION_AUTHOR && version > (previousVersions[key] ?? 0));
+        if (!pendingRevision) {
+          throw new ApiError(409, 'conflict', '云端版本已变化，请先合并', {
+            entry: current ? this.toEntry(current) : null,
+          });
+        }
+        const projectionVersion = Math.max(previousVersions[PROJECTION_AUTHOR] ?? 0, input.versions[PROJECTION_AUTHOR] ?? 0) + 1;
+        versions = { ...previousVersions, [PROJECTION_AUTHOR]: projectionVersion };
+        author = PROJECTION_AUTHOR;
+        this.assertVersions(versions, author);
+        // 上传会话看到一个严格落后于完整本地版本的向量；不要把保留的旧消息合并回上传端。
+        // 其他设备仍看到已发布的投影版本。只更改向量视图，不伪造摘要或已保存的内容。
+        if (input.writerSessionId) {
+          const [key, version] = pendingRevision;
+          originVersions = { ...input.versions };
+          if (version > 1) originVersions[key] = version - 1;
+          else delete originVersions[key];
+        }
+      } else {
+        versions = this.carryProjectionVersion(input.versions, previousVersions);
+      }
+
+      const payloadBytes = Buffer.byteLength(payloadText, 'utf8');
+      if (payloadBytes > this.config.quotas.conversationBytes) {
+        throw new ApiError(413, 'quota_exceeded', '单个会话超过大小限制', {
+          limitBytes: this.config.quotas.conversationBytes,
+        });
+      }
 
       if (!current || current.deleted === 1) {
         const count = (
@@ -319,8 +383,9 @@ export class SyncService {
       this.db
         .prepare(`
           INSERT INTO conversations
-            (account_id, session_id, digest, versions_json, author, deleted, payload, bytes, updated_at)
-          VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)
+            (account_id, session_id, digest, versions_json, author, deleted, payload, bytes, updated_at,
+             projection_session_id, projection_origin_versions_json)
+          VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
           ON CONFLICT(account_id, session_id) DO UPDATE SET
             digest = excluded.digest,
             versions_json = excluded.versions_json,
@@ -328,25 +393,29 @@ export class SyncService {
             deleted = 0,
             payload = excluded.payload,
             bytes = excluded.bytes,
-            updated_at = excluded.updated_at
+            updated_at = excluded.updated_at,
+            projection_session_id = excluded.projection_session_id,
+            projection_origin_versions_json = excluded.projection_origin_versions_json
         `)
         .run(
           input.accountId,
           input.conversationId,
-          actualDigest,
-          JSON.stringify(input.versions),
-          input.author,
+          digest,
+          JSON.stringify(versions),
+          author,
           payloadText,
           payloadBytes,
           now,
+          originVersions ? input.writerSessionId : null,
+          originVersions ? JSON.stringify(originVersions) : null,
         );
       this.db.prepare('UPDATE accounts SET usage_bytes = ?, updated_at = ? WHERE id = ?').run(nextUsage, now, input.accountId);
 
       return {
         id: input.conversationId,
-        digest: actualDigest,
-        versions: input.versions,
-        author: input.author,
+        digest,
+        versions: originVersions ?? versions,
+        author: originVersions ? Object.keys(originVersions)[0] ?? author : author,
       } satisfies ManifestEntry;
     });
     return result();
@@ -374,18 +443,20 @@ export class SyncService {
         .get(input.accountId) as { usage_bytes: number } | undefined;
       if (!account) throw new ApiError(401, 'unauthorized', '账户不存在');
       const nextUsage = Math.max(0, account.usage_bytes - current.bytes);
+      const versions = this.carryProjectionVersion(input.versions, this.parseStoredVersions(current.versions_json));
       this.db
         .prepare(`
           UPDATE conversations
-             SET digest = NULL, versions_json = ?, author = ?, deleted = 1, payload = NULL, bytes = 0, updated_at = ?
+             SET digest = NULL, versions_json = ?, author = ?, deleted = 1, payload = NULL, bytes = 0, updated_at = ?,
+                 projection_session_id = NULL, projection_origin_versions_json = NULL
            WHERE account_id = ? AND session_id = ?
         `)
-        .run(JSON.stringify(input.versions), input.author, now, input.accountId, input.conversationId);
+        .run(JSON.stringify(versions), input.author, now, input.accountId, input.conversationId);
       this.db.prepare('UPDATE accounts SET usage_bytes = ?, updated_at = ? WHERE id = ?').run(nextUsage, now, input.accountId);
       return {
         id: input.conversationId,
         digest: null,
-        versions: input.versions,
+        versions,
         author: input.author,
       } satisfies ManifestEntry;
     });
@@ -439,18 +510,14 @@ export class SyncService {
     void now;
   }
 
-  private toEntry(row: {
-    session_id: string;
-    digest: string | null;
-    versions_json: string;
-    author: string;
-    deleted: number;
-  }): ManifestEntry {
+  private toEntry(row: EntryRow, viewerSessionId?: string): ManifestEntry {
+    const origin = viewerSessionId && viewerSessionId === row.projection_session_id && row.projection_origin_versions_json;
+    const versions = this.parseStoredVersions(origin || row.versions_json);
     return {
       id: row.session_id,
       digest: row.deleted === 1 ? null : row.digest,
-      versions: this.parseStoredVersions(row.versions_json),
-      author: row.author,
+      versions,
+      author: origin ? Object.keys(versions)[0] ?? row.author : row.author,
     };
   }
 
@@ -461,6 +528,13 @@ export class SyncService {
     } catch {
       return {};
     }
+  }
+
+  private carryProjectionVersion(incoming: Record<string, number>, previous: Record<string, number>): Record<string, number> {
+    const projection = previous[PROJECTION_AUTHOR] ?? 0;
+    // 上传端未看到该投影计数；完整提交（或墓碑）仍须让已拉取投影的设备认出新版本。
+    if (projection <= (incoming[PROJECTION_AUTHOR] ?? 0)) return incoming;
+    return { ...incoming, [PROJECTION_AUTHOR]: projection };
   }
 
   private assertConversationId(id: string): void {
@@ -474,7 +548,7 @@ export class SyncService {
       throw new ApiError(400, 'invalid_payload', '作者标识格式不正确');
     }
     const keys = Object.keys(versions);
-    if (keys.length === 0 || keys.length > 50) {
+    if (keys.length === 0 || keys.filter((key) => key !== PROJECTION_AUTHOR).length > 50) {
       throw new ApiError(400, 'invalid_payload', '版本向量不能为空或过多');
     }
     for (const key of keys) {
@@ -489,10 +563,10 @@ export class SyncService {
   }
 
   /**
-   * 严格校验会话 JSON：拒绝未知字段、非文本内容与超长文本。
-   * 附件只允许元数据，任何二进制内容字段都会被拒绝。
+   * 严格校验会话与已知字段。仅消息内的未知字段触发整条消息跳过，
+   * 未知值及同条消息的附件数据不会进入云端存储。
    */
-  private validateConversation(conversationId: string, payload: unknown): void {
+  private validateConversation(conversationId: string, payload: unknown): { conversation: SyncObject; skipped: Set<string> } {
     const conversation = this.asObject(payload, '会话');
     this.assertKnownKeys(conversation, CONVERSATION_KEYS, '会话');
     if (conversation.id !== conversationId) {
@@ -502,8 +576,20 @@ export class SyncService {
     this.assertTime(conversation.createdAt, '创建时间');
     this.assertTime(conversation.updatedAt, '更新时间');
     this.assertArray(conversation.messages, '消息列表', MAX_MESSAGES);
-    for (const message of conversation.messages as unknown[]) {
-      this.validateMessage(message);
+    const skipped = new Set<string>();
+    const seen = new Set<string>();
+    for (const value of conversation.messages as unknown[]) {
+      const message = this.asObject(value, '消息');
+      this.assertString(message.id, '消息 ID', 128);
+      const id = message.id as string;
+      if (seen.has(id)) throw new ApiError(400, 'invalid_payload', '消息 ID 重复');
+      seen.add(id);
+      try {
+        this.validateMessage(message);
+      } catch (error) {
+        if (!(error instanceof UnknownSyncField)) throw error;
+        skipped.add(id);
+      }
     }
     this.assertList(conversation.editHistory, '编辑记录');
     this.assertList(conversation.quotes, '引用记录');
@@ -516,12 +602,57 @@ export class SyncService {
     if (conversation.reminders !== undefined) {
       this.assertList(conversation.reminders, '提醒');
     }
+    return { conversation, skipped };
   }
 
-  private validateMessage(value: unknown): void {
-    const message = this.asObject(value, '消息');
+  private projectConversation(conversation: SyncObject, skipped: ReadonlySet<string>, previous?: SyncObject): SyncObject {
+    const projection = { ...conversation };
+    const listed = (object: SyncObject | undefined, key: string) =>
+      (object?.[key] ?? []) as SyncObject[];
+    const matches = (value: unknown) => typeof value === 'string' && skipped.has(value);
+    const maps: Array<[string, (row: SyncObject) => boolean, string[]]> = [
+      ['messages', (x) => matches(x.id), ['id']],
+      ['editHistory', (x) => matches(x.messageId), ['messageId', 'fromVersion', 'toVersion']],
+      ['quotes', (x) => matches(x.messageId) || matches(x.quotedMessageId), ['messageId']],
+      ['reactions', (x) => matches(x.messageId), ['messageId', 'emoji']],
+      ['mergeRelations', (x) =>
+        (x.sourceSessionId === conversation.id && matches(x.sourceMessageId)) ||
+        (x.targetSessionId === conversation.id && matches(x.targetMessageId)) ||
+        (x.rootSourceSessionId === conversation.id && matches(x.rootSourceMessageId)),
+      ['id', 'sourceSessionId', 'sourceMessageId', 'targetMessageId', 'rootSourceSessionId', 'rootSourceMessageId']],
+      ['messageMerges', (x) => matches(x.messageId) ||
+        (Array.isArray(x.sourceMessageIds) && x.sourceMessageIds.some(matches)), ['messageId']],
+      ['reminders', (x) => matches(x.messageId), ['id']],
+    ];
+    for (const [key, refersToSkipped, sortKeys] of maps) {
+      const picked = listed(conversation, key).filter((x) => !refersToSkipped(x));
+      const retained = listed(previous, key).filter(refersToSkipped);
+      if (retained.length > 0) {
+        picked.push(...retained);
+        picked.sort((a, b) => {
+          for (const field of sortKeys) {
+            const left = a[field];
+            const right = b[field];
+            if (left === right) continue;
+            if (left == null) return -1;
+            if (right == null) return 1;
+            if (typeof left === 'number' && typeof right === 'number') return left - right;
+            return String(left) < String(right) ? -1 : 1;
+          }
+          return 0;
+        });
+      }
+      // 客户端省略默认空值 reminders；不能改变规范化摘要。
+      if (key === 'reminders' && picked.length === 0) delete projection.reminders;
+      else projection[key] = picked;
+    }
+    // 整理文档可能包含被跳过的正文，不能使用本次提交的文档覆盖云端版本。
+    projection.document = previous?.document ?? null;
+    return projection;
+  }
+
+  private validateMessage(message: SyncObject): void {
     this.assertKnownKeys(message, MESSAGE_KEYS, '消息');
-    this.assertString(message.id, '消息 ID', 128);
     this.assertString(message.role, '角色', 32);
     this.assertString(message.rawContent, '原始文本', MAX_MESSAGE_TEXT);
     this.assertString(message.currentContent, '当前文本', MAX_MESSAGE_TEXT);
@@ -594,7 +725,7 @@ export class SyncService {
   ): void {
     for (const key of Object.keys(value)) {
       if (!allowed.has(key)) {
-        throw new ApiError(400, 'invalid_payload', `${label}包含未知字段`);
+        throw new UnknownSyncField(label);
       }
     }
   }
