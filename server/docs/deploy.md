@@ -50,7 +50,7 @@ sudo editor /etc/chat-notebook/server.env
 关键项：
 
 - `CHALLENGE_TTL_SECONDS=120`：挑战有效期
-- `ACCESS_TOKEN_TTL_SECONDS=900`、`REFRESH_TOKEN_TTL_SECONDS=2592000`：访问/刷新令牌有效期
+- `ACCESS_TOKEN_TTL_SECONDS=900`、`REFRESH_TOKEN_TTL_SECONDS=315360000`：访问/刷新令牌有效期；刷新令牌每 15 分钟随访问令牌一起轮换并重新计时，默认 10 年仅用于避免长期不用后掉登录
 - `RATE_*`：注册、挑战、登录与写入限流
 - `LOGIN_MAX_FAILURES=5`、`LOGIN_LOCKOUT_SECONDS=900`：签名失败锁定
 - `DISK_MIN_FREE_BYTES`、`QUOTA_*`、`TOMBSTONE_RETENTION_DAYS`：磁盘与容量保护
