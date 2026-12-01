@@ -92,6 +92,36 @@ class AppUpdateTest {
     }
 
     @Test
+    fun latestReadsGiteeApkFromReleaseBranchRef() = runTest {
+        val apkUrl = "https://gitee.com/vetang/chat_notebook_release_apk/raw/releases/v1.4.0/chat_notebook-1.4.0.apk"
+        val paths = java.util.Collections.synchronizedList(mutableListOf<String>())
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                paths += path
+                return when {
+                    path.startsWith("/gitee/branches") ->
+                        MockResponse().setBody("""[{"name":"releases/v1.4.0"}]""")
+                    path.startsWith("/gitee/contents") ->
+                        MockResponse().setBody(
+                            """[{"name":"chat_notebook-1.4.0.apk","download_url":"$apkUrl","size":null}]""",
+                        )
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val update = updater().latest("1.1.5")
+
+        assertEquals("1.4.0", update?.version)
+        assertEquals(apkUrl, update?.apkUrl)
+        assertEquals(0L, update?.sizeBytes)
+        assertTrue(
+            paths.any { it.startsWith("/gitee/contents") && it.contains("ref=releases%2Fv1.4.0") },
+        )
+    }
+
+    @Test
     fun latestUsesGiteeWhenGithubIsUnavailable() = runTest {
         val apkUrl = "https://gitee.com/vetang/chat_notebook_release_apk/raw/releases/v1.4.0/chat_notebook-v1.4.0.apk"
         routes(
@@ -166,6 +196,8 @@ class AppUpdateTest {
 
         assertEquals(giteeUrl, update?.apkUrl)
         assertEquals(githubUrl, update?.fallbackUrl)
+        // Gitee 不返回大小，沿用同版本 GitHub 资源的大小以便复用已下载文件。
+        assertEquals(10L, update?.sizeBytes)
     }
 
     @Test

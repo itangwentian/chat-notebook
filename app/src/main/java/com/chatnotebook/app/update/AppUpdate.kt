@@ -55,7 +55,12 @@ internal class AppUpdater(
                 bestLatency = latency
             }
         }
-        best.copy(fallbackUrl = sameVersion.firstOrNull { it.apkUrl != best.apkUrl }?.apkUrl)
+        // Gitee 目录接口不返回文件大小，同版本时借用另一来源的大小，保证下载完成后能复用本地文件。
+        val knownSize = sameVersion.firstNotNullOfOrNull { it.sizeBytes.takeIf { size -> size > 0L } }
+        best.copy(
+            sizeBytes = knownSize ?: best.sizeBytes,
+            fallbackUrl = sameVersion.firstOrNull { it.apkUrl != best.apkUrl }?.apkUrl,
+        )
     }
 
     private fun githubRelease(): AppUpdate? {
@@ -77,19 +82,21 @@ internal class AppUpdater(
     private fun giteeRelease(): AppUpdate? {
         val branches = fetchJson(giteeBranchesEndpoint) { json.decodeFromString<List<BranchDto>>(it) }
             ?: return null
-        val tag = branches.asSequence()
+        val branch = branches.asSequence()
             .map { it.name }
-            .filter { it.startsWith(RELEASE_BRANCH_PREFIX) }
-            .map { it.removePrefix(RELEASE_BRANCH_PREFIX) }
-            .filter { it.isNotEmpty() }
-            .maxWithOrNull { left, right -> compareVersions(left, right) }
+            .filter { it.startsWith(RELEASE_BRANCH_PREFIX) && it.length > RELEASE_BRANCH_PREFIX.length }
+            .maxWithOrNull { left, right ->
+                compareVersions(left.removePrefix(RELEASE_BRANCH_PREFIX), right.removePrefix(RELEASE_BRANCH_PREFIX))
+            }
             ?: return null
-        val contents = fetchJson("$giteeContentsEndpoint?ref=$tag") {
+        val version = branch.removePrefix(RELEASE_BRANCH_PREFIX).removePrefix("v")
+        // 必须用 releases/<tag> 分支取文件：同名 tag 指向不含文件的占位提交，按 ref=<tag> 查询会得到空目录。
+        val contents = fetchJson("$giteeContentsEndpoint?ref=${encodeRef(branch)}") {
             json.decodeFromString<List<GiteeContentDto>>(it)
         } ?: return null
         val apk = contents.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) } ?: return null
         val downloadUrl = apk.downloadUrl ?: return null
-        return AppUpdate(tag.removePrefix("v"), downloadUrl, apk.size)
+        return AppUpdate(version, downloadUrl, apk.size ?: 0L)
     }
 
     private fun <T> fetchJson(url: String, decode: (String) -> T): T? = try {
@@ -250,5 +257,10 @@ private data class BranchDto(val name: String)
 private data class GiteeContentDto(
     val name: String,
     @SerialName("download_url") val downloadUrl: String? = null,
-    val size: Long = 0,
+    /** Gitee 目录接口对文件返回 null，只有部分场景才给出大小。 */
+    val size: Long? = null,
 )
+
+/** 分支名带 `/`，作为查询参数时需要编码，避免被接口当作路径截断。 */
+private fun encodeRef(branch: String): String =
+    java.net.URLEncoder.encode(branch, Charsets.UTF_8.name())
