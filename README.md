@@ -85,7 +85,7 @@
 
 ## 技术栈
 
-Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp、ZXing，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.2.0（versionCode 24）。
+Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.3.0（versionCode 25）。
 
 云同步服务端位于 `server/`，使用 Node.js 22、TypeScript、Fastify、better-sqlite3 与 zod，可独立构建和测试，不参与 Android 构建。需求与变更由 OpenSpec 管理。
 
@@ -157,6 +157,7 @@ git push
 
 ## 更新记录
 
+- r26 · 2026-12-01：云端身份备份改为 12 个英文 BIP39 助记词，新设备输入助记词即可恢复并自动登录；移除口令加密恢复文件与二维码。修复链接卡片同步后显示为纯文字，以及设备退出登录后其他设备状态不更新的问题。
 - r25 · 2026-12-01：局域网同步改为同一云端账户设备自动发现，移除扫码配对与相机权限；附件只在设备间直传；云端新增设备注册表与在线状态；修复已删除消息在并发合并后被恢复的问题。
 - r24 · 2026-11-30：转发到其他对话时保留原消息的文字格式；展开最下方消息的时间后自动贴底滚动；相同内容的附件按 SHA-256 复用，不再重复写入；云同步缓存会话摘要与附件指纹，减少重复读取与计算。
 - r23 · 2026-11-30：新增可选的云端同步：密钥身份、挑战签名登录、恢复文件与二维码、多设备自动同步、用量与设备管理；只同步文字与附件元数据。
