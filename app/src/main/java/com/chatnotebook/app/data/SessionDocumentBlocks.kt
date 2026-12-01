@@ -12,12 +12,14 @@ sealed interface DocumentBlock {
     data class Images(val messageId: String, val attachments: List<MessageAttachment>) : DocumentBlock
 }
 
+/** 本地整理文档的模型标记；界面不再展示这个占位符。 */
+internal const val LOCAL_ORGANIZE_SNAPSHOT = "本地整理"
+
 /**
  * Splits a stored document into text and image blocks without touching the stored text.
  * Local documents bind images to `『HH:mm』` anchors; model documents collect images at the end.
  */
 object SessionDocumentBlocks {
-    private const val LOCAL_SNAPSHOT = "本地整理"
     private val timeFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.CHINA)
     private val paragraphBreak = Regex("\n\\s*\n")
     private val newAnchor = Regex("""^『(\d{1,2}:\d{2})』""")
@@ -29,14 +31,19 @@ object SessionDocumentBlocks {
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): List<DocumentBlock> {
         val kept = keepDocumentMessages(messages)
-        if (document.modelSnapshot != LOCAL_SNAPSHOT) {
+        if (document.modelSnapshot != LOCAL_ORGANIZE_SNAPSHOT) {
             return aiBlocks(document.content, kept)
         }
         val byTime = kept.groupBy { timeFormat.format(Instant.ofEpochMilli(it.createdAt).atZone(zoneId)) }
         val consumed = mutableMapOf<String, Int>()
         val blocks = mutableListOf<DocumentBlock>()
+        // 旧版本地文档在标题后带「> 本地整理 · 共 N 条消息」横幅，展示时跳过。
         document.content.split(paragraphBreak)
             .filter { it.isNotBlank() }
+            .let { paragraphs ->
+                val bannerIndex = paragraphs.take(2).indexOfFirst { it.trimStart().startsWith("> 本地整理") }
+                if (bannerIndex >= 0) paragraphs.filterIndexed { index, _ -> index != bannerIndex } else paragraphs
+            }
             .forEach { paragraph ->
                 blocks += DocumentBlock.Text(paragraph)
                 val time = anchorTime(paragraph) ?: return@forEach

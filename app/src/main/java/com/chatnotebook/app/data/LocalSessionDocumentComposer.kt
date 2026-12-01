@@ -31,7 +31,7 @@ class LocalSessionDocumentComposer(
         val content = buildString {
             appendLine("# ${title.ifBlank { "对话整理" }}")
             appendLine()
-            append("> 本地整理 · 共 ${kept.size} 条消息")
+            append("> 共 ${kept.size} 条消息")
             if (start.toLocalDate() == end.toLocalDate()) {
                 append(" · ${dayFormat.format(start)} ${timeFormat.format(start)}-${timeFormat.format(end)}")
             } else {

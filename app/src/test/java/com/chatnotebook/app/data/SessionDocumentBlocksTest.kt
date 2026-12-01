@@ -61,6 +61,8 @@ class SessionDocumentBlocksTest {
 
         val anchor = blocks.indexOfFirst { it is DocumentBlock.Text && it.markdown.contains("『06:13』") }
         assertTrue(anchor >= 0)
+        // 旧版本地文档的「> 本地整理」横幅在展示时被跳过。
+        assertTrue(blocks.none { it is DocumentBlock.Text && it.markdown.contains("本地整理") })
         val images = blocks[anchor + 1] as DocumentBlock.Images
         assertEquals("m1", images.messageId)
         assertEquals(listOf("a1"), images.attachments.map { it.id })

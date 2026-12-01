@@ -157,6 +157,7 @@ import com.chatnotebook.app.data.displayFileName
 import com.chatnotebook.app.data.REMINDER_SCHEDULED
 import com.chatnotebook.app.data.ReminderPreview
 import com.chatnotebook.app.data.ReminderRecord
+import com.chatnotebook.app.data.LOCAL_ORGANIZE_SNAPSHOT
 import com.chatnotebook.app.data.SessionDocumentBlocks
 import com.chatnotebook.app.data.SessionRecord
 import com.chatnotebook.app.data.buildMergedSegments
@@ -1874,7 +1875,13 @@ fun OrganizationResultsScreen(
                         text = "生成于 " +
                             documentTimeFormat.format(Instant.ofEpochMilli(document.generatedAt).atZone(ZoneId.systemDefault())) +
                             " · 共 ${document.messageCount} 条消息" +
-                            if (document.modelSnapshot.isNotBlank()) " · ${document.modelSnapshot}" else "",
+                            if (document.modelSnapshot.isNotBlank() &&
+                                document.modelSnapshot != LOCAL_ORGANIZE_SNAPSHOT
+                            ) {
+                                " · ${document.modelSnapshot}"
+                            } else {
+                                ""
+                            },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

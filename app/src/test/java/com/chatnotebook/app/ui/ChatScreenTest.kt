@@ -754,6 +754,8 @@ class ChatScreenTest {
         }
         compose.onNodeWithTag("organization_document").assertIsDisplayed()
         compose.onNodeWithTag("document_image_a1").assertIsDisplayed()
+        // 只有本地整理时不再展示模型/来源标记。
+        compose.onAllNodesWithText("本地整理").assertCountEquals(0)
     }
 
     @Test

@@ -36,7 +36,7 @@ class SessionDocumentService(
             content = local.content,
             messageCount = local.messageCount,
             generatedAt = now(),
-            modelSnapshot = "本地整理",
+            modelSnapshot = LOCAL_ORGANIZE_SNAPSHOT,
         )
     }
 
