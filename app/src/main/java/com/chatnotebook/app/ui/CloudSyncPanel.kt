@@ -39,6 +39,7 @@ import com.chatnotebook.app.data.sync.MnemonicValidation
 import com.chatnotebook.app.data.sync.cloudFailure
 import com.chatnotebook.app.security.BiometricDeviceAuthGate
 import com.chatnotebook.app.security.DeviceAuthGate
+import com.chatnotebook.app.security.requestDeviceAuth
 import com.chatnotebook.app.security.requestMnemonic
 import java.text.DateFormat
 import java.util.Date
@@ -234,6 +235,9 @@ internal fun CloudSyncPanel(
         },
         onDeleteAccount = {
             scope.launch {
+                val decision = requestDeviceAuth(authGate, activity)
+                decision.message?.let { message = it }
+                if (!decision.allowed) return@launch
                 busy = true
                 runCatching { scheduler.deleteAccount() }
                     .onSuccess {

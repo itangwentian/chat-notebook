@@ -29,6 +29,22 @@ internal fun interface DeviceAuthGate {
     suspend fun authenticate(activity: Activity?): DeviceAuthResult
 }
 
+/** 敏感操作的验证决定：仅验证成功才允许继续；取消静默忽略，失败与不可用返回提示。 */
+internal data class DeviceAuthDecision(
+    val allowed: Boolean,
+    val message: String? = null,
+)
+
+internal suspend fun requestDeviceAuth(
+    gate: DeviceAuthGate,
+    activity: Activity?,
+): DeviceAuthDecision = when (val result = gate.authenticate(activity)) {
+    DeviceAuthResult.Success -> DeviceAuthDecision(allowed = true)
+    DeviceAuthResult.Cancelled -> DeviceAuthDecision(allowed = false)
+    is DeviceAuthResult.Unavailable -> DeviceAuthDecision(allowed = false, message = result.reason)
+    is DeviceAuthResult.Failed -> DeviceAuthDecision(allowed = false, message = result.reason)
+}
+
 internal enum class DeviceAuthMethod { Biometric, DeviceCredential, Unavailable }
 
 /** 按设备能力选择验证方式：无锁屏不可验证；有生物识别优先系统生物识别提示，否则使用锁屏凭据。 */

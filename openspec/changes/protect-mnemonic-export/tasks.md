@@ -23,9 +23,15 @@
 - [ ] 4.2 真机手测矩阵：指纹、人脸、锁屏密码、取消、连续失败锁定、未设置锁屏、旧身份、Activity 重建，验证结果记录在本变更 tasks.md 的验证记录中
 - [x] 4.3 运行 `gradlew.bat :app:testDebugUnitTest`、`:app:lintDebug`、`:app:assembleRelease`，验证全部通过
 
+## 5. 删除云端账户前的验证
+
+- [x] 5.1 `CloudSyncPanel` 删除云端账户前调用认证网关，仅在 `Success` 后执行删除；取消静默中止，不可用与失败展示原因，验证假网关单元测试覆盖四种结果
+- [x] 5.2 确认验证成功前不调用 `deleteAccount()`、不清除本机身份与登录状态，验证 Compose 或网关测试覆盖取消与失败分支
+
 ## 验证记录
 
 - 2026-12-01：`gradlew.bat :app:testDebugUnitTest`、`:app:lintDebug`、`:app:assembleRelease` 全部通过；新增 `DeviceAuthGateTest` 与 `CloudSyncSettingsTest` 门禁用例全部通过。
+- 2026-12-01：修复切换 `FragmentActivity` 后引入的请求码冲突：fragment 1.2.5 限制请求码只能占低 16 位，而 `androidx.activity` 的 launcher 使用 32 位随机码，导致转发等所有 ActivityResult 入口崩溃。显式升级 `androidx.fragment:fragment:1.8.6` 后编译、单测与 Lint 通过；通知权限、精确闹钟、目录选择、导出、转发、保存图片、图片多选、录音权限与锁屏验证兜底仍需真机回归。
 - 尚未完成：任务 4.2 真机手测矩阵。当前环境未连接 Android 设备，指纹、人脸、锁屏密码、锁定、取消、无锁屏、旧身份与 Activity 重建需要在真机上补测。
 
 ## Workflow follow-up

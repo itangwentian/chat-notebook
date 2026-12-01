@@ -148,4 +148,22 @@ class DeviceAuthGateTest {
         assertNull(access.words)
         assertNotNull(access.message)
     }
+
+    @Test
+    fun sensitiveActionIsAllowedOnlyAfterSuccessfulAuthentication() = runTest {
+        val cases = listOf(
+            Triple(DeviceAuthResult.Success, true, false),
+            Triple(DeviceAuthResult.Cancelled, false, false),
+            Triple(DeviceAuthResult.Unavailable("请先设置锁屏"), false, true),
+            Triple(DeviceAuthResult.Failed("验证失败"), false, true),
+        )
+        for ((result, allowed, hasMessage) in cases) {
+            val gate = DeviceAuthGate { result }
+
+            val decision = requestDeviceAuth(gate, null)
+
+            assertEquals(allowed, decision.allowed)
+            assertEquals(hasMessage, decision.message != null)
+        }
+    }
 }
