@@ -231,7 +231,8 @@ private fun probeLatency(client: OkHttpClient, url: String): Long? {
 }
 
 private const val LATEST_RELEASE_URL = "https://api.github.com/repos/itangwentian/chat-notebook/releases/latest"
-private const val GITEE_BRANCHES_URL = "https://gitee.com/api/v5/repos/vetang/chat_notebook_release_apk/branches"
+// 显式取满一页：Gitee 默认每页 20 个分支，版本累积后最新分支会落到第二页导致漏检。
+private const val GITEE_BRANCHES_URL = "https://gitee.com/api/v5/repos/vetang/chat_notebook_release_apk/branches?per_page=100"
 private const val GITEE_CONTENTS_URL = "https://gitee.com/api/v5/repos/vetang/chat_notebook_release_apk/contents"
 private const val RELEASE_BRANCH_PREFIX = "releases/"
 
