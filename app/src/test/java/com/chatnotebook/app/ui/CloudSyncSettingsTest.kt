@@ -6,11 +6,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import com.chatnotebook.app.data.sync.Bip39
 import com.chatnotebook.app.data.sync.CloudAccountInfo
 import com.chatnotebook.app.data.sync.CloudDeviceSummary
 import com.chatnotebook.app.data.sync.CloudQuotas
@@ -23,6 +25,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -33,12 +36,14 @@ class CloudSyncSettingsTest {
     @get:Rule
     val compose = createComposeRule()
 
+    private val bip39 = Bip39.from(RuntimeEnvironment.getApplication())
+
     private class Recorder {
         var accepted = false
         var created = false
-        var imported: Pair<String, String>? = null
-        var exported: String? = null
-        var dismissed = false
+        var imported: String? = null
+        var viewedMnemonic = false
+        var dismissedMnemonic = false
         var loggedIn = false
         var loggedOut = false
         var forgotten = false
@@ -61,9 +66,10 @@ class CloudSyncSettingsTest {
                         current.value = current.value.copy(noticeAccepted = true)
                     },
                     onCreateIdentity = { recorder.created = true },
-                    onImportIdentity = { text, password -> recorder.imported = text to password },
-                    onExportRecovery = { recorder.exported = it },
-                    onDismissRecovery = { recorder.dismissed = true },
+                    onImportIdentity = { recorder.imported = it },
+                    inspectMnemonic = bip39::validate,
+                    onViewMnemonic = { recorder.viewedMnemonic = true },
+                    onDismissMnemonic = { recorder.dismissedMnemonic = true },
                     onLogIn = { recorder.loggedIn = true },
                     onLogOut = { recorder.loggedOut = true },
                     onForgetIdentity = { recorder.forgotten = true },
@@ -101,31 +107,72 @@ class CloudSyncSettingsTest {
         compose.onNodeWithText("取消").performClick()
 
         compose.onNodeWithTag("cloud_create_identity").performClick()
-        compose.onNodeWithText("私钥只保存在本机", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("12 个英文助记词", substring = true).assertIsDisplayed()
         compose.onNodeWithTag("cloud_confirm_create").performClick()
         assertTrue(recorder.created)
     }
 
     @Test
-    fun exportRequiresLongMatchingPassword() {
+    fun importValidatesMnemonicBeforeEnabling() {
         val recorder = Recorder()
-        show(CloudPanelState(noticeAccepted = true, hasIdentity = true, loggedIn = false), recorder)
+        show(CloudPanelState(noticeAccepted = true, hasIdentity = false), recorder)
 
-        compose.onNodeWithTag("cloud_export_recovery").performClick()
-        compose.onNodeWithText("口令强度提示", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("cloud_import_identity").performClick()
+        compose.onNodeWithTag("cloud_mnemonic_text").performTextReplacement("abandon abandon")
+        compose.onNodeWithText("已识别 2/12 个单词").assertIsDisplayed()
+        compose.onNodeWithTag("cloud_confirm_import").assertIsNotEnabled()
 
-        compose.onNodeWithTag("cloud_export_password").performTextReplacement("short")
-        compose.onNodeWithText("口令至少 12 个字符", substring = true).assertIsDisplayed()
-        compose.onNodeWithTag("cloud_confirm_export").assertIsNotEnabled()
+        compose.onNodeWithTag("cloud_mnemonic_text")
+            .performTextReplacement("abandon ".repeat(12).trim())
+        compose.onNodeWithText("助记词校验位不正确", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("cloud_confirm_import").assertIsNotEnabled()
 
-        compose.onNodeWithTag("cloud_export_password").performTextReplacement("correct-horse-battery")
-        compose.onNodeWithTag("cloud_export_password_confirm").performTextReplacement("different-passphrase")
-        compose.onNodeWithText("两次输入的口令不一致").assertIsDisplayed()
-        compose.onNodeWithTag("cloud_confirm_export").assertIsNotEnabled()
+        val valid = "abandon ".repeat(11) + "about"
+        compose.onNodeWithTag("cloud_mnemonic_text").performTextReplacement(valid)
+        compose.onNodeWithTag("cloud_confirm_import").assertIsEnabled().performClick()
+        assertEquals(valid, recorder.imported)
+    }
 
-        compose.onNodeWithTag("cloud_export_password_confirm").performTextReplacement("correct-horse-battery")
-        compose.onNodeWithTag("cloud_confirm_export").assertIsEnabled().performClick()
-        assertEquals("correct-horse-battery", recorder.exported)
+    @Test
+    fun mnemonicDialogRequiresConfirmationAndShowsOrder() {
+        val recorder = Recorder()
+        val words = List(12) { "word${it + 1}" }
+        show(
+            CloudPanelState(
+                noticeAccepted = true,
+                hasIdentity = true,
+                hasMnemonic = true,
+                mnemonic = words,
+            ),
+            recorder,
+        )
+
+        compose.onNodeWithText("抄写助记词").assertIsDisplayed()
+        compose.onNodeWithTag("mnemonic_word_1").assertTextContains("1. word1")
+        compose.onNodeWithTag("mnemonic_word_12").assertTextContains("12. word12")
+        compose.onNodeWithTag("mnemonic_done").assertIsNotEnabled()
+
+        compose.onNodeWithTag("mnemonic_confirmed").performClick()
+        compose.onNodeWithTag("mnemonic_done").assertIsEnabled().performClick()
+        assertTrue(recorder.dismissedMnemonic)
+    }
+
+    @Test
+    fun legacyIdentityExplainsMnemonicIsUnavailable() {
+        val recorder = Recorder()
+        show(
+            CloudPanelState(
+                noticeAccepted = true,
+                hasIdentity = true,
+                hasMnemonic = false,
+                loggedIn = false,
+                accountId = "abcdef1234567890abcdef1234567890",
+            ),
+            recorder,
+        )
+
+        compose.onNodeWithText("当前身份创建于助记词功能之前", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("cloud_view_mnemonic").assertIsNotEnabled()
     }
 
     @Test
@@ -146,6 +193,7 @@ class CloudSyncSettingsTest {
             CloudPanelState(
                 noticeAccepted = true,
                 hasIdentity = true,
+                hasMnemonic = true,
                 loggedIn = true,
                 accountId = "abcdef1234567890abcdef1234567890",
                 status = CloudSyncStatus(phase = CloudSyncPhase.Idle, message = "已同步"),
@@ -202,6 +250,7 @@ class CloudSyncSettingsTest {
             CloudPanelState(
                 noticeAccepted = true,
                 hasIdentity = true,
+                hasMnemonic = true,
                 loggedIn = true,
                 accountId = "a",
                 account = account,
@@ -238,6 +287,7 @@ class CloudSyncSettingsTest {
             CloudPanelState(
                 noticeAccepted = true,
                 hasIdentity = true,
+                hasMnemonic = true,
                 loggedIn = true,
                 accountId = "a",
                 account = account,
@@ -257,12 +307,13 @@ class CloudSyncSettingsTest {
     }
 
     @Test
-    fun loggedOutStateCanLoginExportOrForgetIdentity() {
+    fun loggedOutStateCanLoginViewMnemonicOrForgetIdentity() {
         val recorder = Recorder()
         show(
             CloudPanelState(
                 noticeAccepted = true,
                 hasIdentity = true,
+                hasMnemonic = true,
                 loggedIn = false,
                 accountId = "abcdef1234567890abcdef1234567890",
             ),
@@ -272,6 +323,9 @@ class CloudSyncSettingsTest {
         compose.onNodeWithText("账户 abcdef12…34567890").assertIsDisplayed()
         compose.onNodeWithTag("cloud_login").performClick()
         assertTrue(recorder.loggedIn)
+
+        compose.onNodeWithTag("cloud_view_mnemonic").performClick()
+        assertTrue(recorder.viewedMnemonic)
 
         compose.onNodeWithTag("cloud_forget_identity").performClick()
         compose.onNodeWithText("将永久失去该云端账户的访问权", substring = true).assertIsDisplayed()

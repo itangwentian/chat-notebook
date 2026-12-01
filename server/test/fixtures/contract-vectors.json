@@ -15,6 +15,13 @@
       "sha256": "a61bbad0073c4c17ca9222c80d69a03078dbda813442e97652891fb9c9b5f9f7",
       "versions": { "device-a": 5 },
       "author": "device-a"
+    },
+    {
+      "id": "contract-link-card",
+      "canonicalJson": "{\"id\":\"contract-link-card\",\"title\":\"链接卡片\",\"createdAt\":1700000000000,\"updatedAt\":1700000003000,\"messages\":[{\"id\":\"msg-1\",\"role\":\"user\",\"rawContent\":\"https://example.com/article\",\"currentContent\":\"https://example.com/article\",\"contentVersion\":1,\"createdAt\":1700000000000,\"updatedAt\":1700000000000,\"isDeleted\":false,\"formatSegments\":[],\"attachments\":[],\"linkCard\":{\"url\":\"https://example.com/article\",\"title\":\"示例文章\",\"siteName\":\"example.com\",\"description\":\"一篇用于契约测试的文章\"}}],\"editHistory\":[],\"quotes\":[],\"reactions\":[],\"mergeRelations\":[],\"messageMerges\":[],\"document\":null}",
+      "sha256": "ff2e4507fc70a698e2518702fbb194f6488a3e2d12ce6c1850ada17fb89dfd14",
+      "versions": { "device-a": 6 },
+      "author": "device-a"
     }
   ],
   "tombstone": {

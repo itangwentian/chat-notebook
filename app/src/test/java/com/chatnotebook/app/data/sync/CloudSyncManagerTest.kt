@@ -36,12 +36,11 @@ class CloudSyncManagerTest {
         assertTrue(server.lastSignatureVerified)
     }
 
-    @Test fun twoDevicesImportingSameRecoveryConverge() = runBlocking {
+    @Test fun twoDevicesImportingSameMnemonicConverge() = runBlocking {
         val first = device("first")
-        val identity = first.create()
-        val recovery = first.exportRecovery(PASSWORD)
+        val created = first.create()
         val second = device("second")
-        assertEquals(identity, second.importRecovery(recovery, PASSWORD))
+        assertEquals(created.identity, second.importMnemonic(created.words.joinToString(" ")))
 
         val workspaceA = FakeWorkspace("device-a")
         val workspaceB = FakeWorkspace("device-b")
@@ -343,9 +342,5 @@ class CloudSyncManagerTest {
             entry: SyncManifestEntry,
             conversation: SyncConversation?,
         ): SyncManifestEntry = MemoryServer.commit(server.notes, base, entry, conversation)
-    }
-
-    private companion object {
-        val PASSWORD = "correct horse battery".toCharArray()
     }
 }

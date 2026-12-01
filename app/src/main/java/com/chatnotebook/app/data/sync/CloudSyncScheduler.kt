@@ -35,6 +35,9 @@ internal data class CloudSyncStatus(
 
 internal data class CloudSyncFailure(val message: String, val fatal: Boolean)
 
+/** 助记词导入结果；[loginError] 非空表示身份已恢复但自动登录失败。 */
+internal data class ImportedIdentity(val identity: CloudIdentity, val loginError: Throwable?)
+
 /** 把底层异常归类为“可重试”或“需要用户处理”，供界面展示稳定原因。 */
 internal fun cloudFailure(error: Throwable): CloudSyncFailure = when (error) {
     is SyncAuthException -> CloudSyncFailure("登录已失效，请重新登录", fatal = true)
@@ -164,16 +167,25 @@ internal class CloudSyncScheduler(
         requestNow()
     }
 
-    fun createIdentity(): CloudIdentity =
-        identity.create().also { publish("已创建云端身份，请导出恢复文件并登录", CloudSyncPhase.NeedsLogin) }
+    fun createIdentity(): CreatedCloudIdentity =
+        identity.create().also { publish("已创建云端身份，请抄写并离线保存 12 个助记词", CloudSyncPhase.NeedsLogin) }
 
-    fun importIdentity(file: RecoveryFile, password: CharArray): CloudIdentity =
-        identity.importRecovery(file, password).also {
-            publish("已导入云端身份", CloudSyncPhase.NeedsLogin)
-            requestNow()
+    fun importIdentity(mnemonic: String): CloudIdentity =
+        identity.importMnemonic(mnemonic).also {
+            publish("已恢复云端身份，正在登录", CloudSyncPhase.NeedsLogin)
         }
 
-    fun exportRecovery(password: CharArray): RecoveryFile = identity.exportRecovery(password)
+    /** 导入助记词后立即尝试登录；登录失败时保留已恢复的身份，由界面提示重试。 */
+    suspend fun importAndLogin(mnemonic: String): ImportedIdentity {
+        val imported = importIdentity(mnemonic)
+        return ImportedIdentity(imported, runCatching { logIn() }.exceptionOrNull())
+    }
+
+    fun inspectMnemonic(mnemonic: String): MnemonicValidation = identity.inspectMnemonic(mnemonic)
+
+    fun viewMnemonic(): List<String>? = identity.viewMnemonic()
+
+    val hasMnemonic: Boolean get() = identity.hasMnemonic
 
     /** 忘记本机身份：私钥与令牌一起删除，云端数据不受影响。 */
     fun forgetIdentity() {

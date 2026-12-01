@@ -31,13 +31,17 @@ class CloudIdentityStoreTest {
 
     private fun store() = CloudIdentityStore(RuntimeEnvironment.getApplication(), AesSecretBox(secretKey))
 
-    @Test fun createdIdentitySignsAndKeepsPrivateKeySealed() {
+    @Test fun createdIdentitySignsAndShowsTwelveWordMnemonic() {
         val store = store()
-        val identity = store.create()
+        val created = store.create()
+        val identity = created.identity
 
+        assertEquals(12, created.words.size)
         assertEquals(identity.accountId, store.accountId)
         assertEquals(identity.publicKey, store.publicKey)
         assertTrue(store.hasIdentity)
+        assertTrue(store.hasMnemonic)
+        assertEquals(created.words, store.viewMnemonic())
 
         val publicKey = CloudCrypto.decodePublicKey(identity.publicKey)
         val signature = store.sign("chat-notebook-auth-v1:challenge:nonce")
@@ -46,6 +50,7 @@ class CloudIdentityStoreTest {
         val stored = requireNotNull(prefs.getString("private_key", null))
         assertFalse(stored.contains(storePrivateKey(store)))
         assertThrows(Exception::class.java) { CloudCrypto.decodePrivateKey(stored) }
+        assertFalse(prefs.getString("mnemonic_entropy", null).orEmpty().contains("abandon"))
     }
 
     @Test fun tokensRoundTripEncryptedAndClearKeepsIdentity() {
@@ -62,32 +67,62 @@ class CloudIdentityStoreTest {
         assertTrue(store.hasIdentity)
     }
 
-    @Test fun recoveryFileRestoresSameIdentityAndDropsTokens() {
+    @Test fun mnemonicRestoresSameIdentityAndDropsTokens() {
         val store = store()
-        val original = store.create()
+        val created = store.create()
         store.saveTokens(CloudTokens("access-token", "refresh-token"))
-        val file = store.exportRecovery(PASSWORD)
-
-        assertEquals(original.accountId, file.accountId)
-        assertFalse(file.ciphertext.contains("PRIVATE"))
+        val phrase = created.words.joinToString(" ")
 
         store.clearIdentity()
-        val restored = store.importRecovery(file, PASSWORD)
+        val restored = store.importMnemonic(phrase)
 
-        assertEquals(original, restored)
+        assertEquals(created.identity, restored)
+        assertEquals(created.words, store.viewMnemonic())
         assertNull(store.tokens())
         assertTrue(CloudCrypto.verify(CloudCrypto.decodePublicKey(restored.publicKey), "probe", store.sign("probe")))
     }
 
-    @Test fun wrongPasswordIsRejectedAndIdentitySurvives() {
+    @Test fun mnemonicImportReplacesExistingIdentityAndTokens() {
+        val first = store()
+        val original = first.create().identity
+        first.saveTokens(CloudTokens("access-token", "refresh-token"))
+
+        val secondWords = Bip39.from(RuntimeEnvironment.getApplication()).encode(ByteArray(16) { 9.toByte() })
+        val replaced = first.importMnemonic(secondWords.joinToString(" "))
+
+        assertTrue(original.accountId != replaced.accountId)
+        assertEquals(replaced.accountId, first.accountId)
+        assertNull(first.tokens())
+    }
+
+    @Test fun invalidMnemonicIsRejectedAndIdentitySurvives() {
         val store = store()
-        val original = store.create()
-        val file = store.exportRecovery(PASSWORD)
+        val created = store.create()
 
-        assertThrows(Exception::class.java) { store.importRecovery(file, "wrong password!!".toCharArray()) }
+        assertThrows(IllegalArgumentException::class.java) {
+            store.importMnemonic("abandon abandon abandon")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            store.importMnemonic(
+                "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon",
+            )
+        }
 
-        assertEquals(original.accountId, store.accountId)
-        assertTrue(CloudCrypto.verify(CloudCrypto.decodePublicKey(original.publicKey), "probe", store.sign("probe")))
+        assertEquals(created.identity.accountId, store.accountId)
+        assertTrue(CloudCrypto.verify(CloudCrypto.decodePublicKey(created.identity.publicKey), "probe", store.sign("probe")))
+    }
+
+    @Test fun legacyIdentityHasNoMnemonicButStillSigns() {
+        val store = store()
+        val created = store.create()
+        prefs.edit().remove("mnemonic_entropy").commit()
+
+        assertTrue(store.hasIdentity)
+        assertFalse(store.hasMnemonic)
+        assertNull(store.viewMnemonic())
+        assertTrue(
+            CloudCrypto.verify(CloudCrypto.decodePublicKey(created.identity.publicKey), "probe", store.sign("probe")),
+        )
     }
 
     @Test fun clearIdentityRemovesKeysAndTokens() {
@@ -101,6 +136,7 @@ class CloudIdentityStoreTest {
         assertNull(store.accountId)
         assertNull(store.publicKey)
         assertNull(store.tokens())
+        assertNull(store.viewMnemonic())
         assertTrue(prefs.all.isEmpty())
     }
 
@@ -118,9 +154,5 @@ class CloudIdentityStoreTest {
         val sealed = requireNotNull(prefs.getString("private_key", null))
         val bytes = AesSecretBox(secretKey).open(sealed, "cloud-identity:${store.accountId}")
         return String(bytes, Charsets.UTF_8)
-    }
-
-    private companion object {
-        val PASSWORD = "correct horse battery".toCharArray()
     }
 }

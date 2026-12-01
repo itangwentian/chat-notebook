@@ -89,7 +89,6 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
-    implementation("com.google.zxing:core:3.5.3")
     ksp("androidx.room:room-compiler:2.8.5")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation(composeBom)

@@ -1,6 +1,7 @@
 package com.chatnotebook.app.data.sync
 
 import com.chatnotebook.app.data.EditRecord
+import com.chatnotebook.app.data.LinkCardRecord
 import com.chatnotebook.app.data.MergeRelationRecord
 import com.chatnotebook.app.data.MessageAttachment
 import com.chatnotebook.app.data.MessageFormatSegment
@@ -56,6 +57,7 @@ internal data class SyncAttachment(
         )
 }
 
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 @Serializable
 internal data class SyncMessage(
     val id: String,
@@ -68,6 +70,9 @@ internal data class SyncMessage(
     val isDeleted: Boolean,
     val formatSegments: List<MessageFormatSegment>,
     val attachments: List<SyncAttachment>,
+    /** 链接卡片；仅分享纯链接的消息才有，旧记录没有该字段时不写入 JSON。 */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val linkCard: LinkCardRecord? = null,
 ) {
     fun toRecord(sessionId: String, attachmentPath: (AttachmentContent) -> String) = MessageRecord(
         id = id,
@@ -81,6 +86,7 @@ internal data class SyncMessage(
         isDeleted = isDeleted,
         formatSegments = formatSegments,
         attachments = attachments.map { it.toRecord(attachmentPath(it.content)) },
+        linkCard = linkCard,
     )
 }
 
@@ -154,6 +160,7 @@ internal fun SessionFilePayload.toSyncConversation(
                     it.fileName,
                 )
             },
+            linkCard = message.linkCard,
         )
     },
     editHistory = editHistory,

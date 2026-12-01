@@ -1,21 +1,13 @@
 package com.chatnotebook.app.ui
 
-import android.content.Context
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -28,36 +20,36 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.chatnotebook.app.data.sync.CLOUD_SYNC_SERVER
 import com.chatnotebook.app.data.sync.CloudAccountInfo
-import com.chatnotebook.app.data.sync.CloudCrypto
 import com.chatnotebook.app.data.sync.CloudDeviceSummary
 import com.chatnotebook.app.data.sync.CloudSessionSummary
 import com.chatnotebook.app.data.sync.CloudSyncPhase
 import com.chatnotebook.app.data.sync.CloudSyncScheduler
 import com.chatnotebook.app.data.sync.CloudSyncStatus
-import com.chatnotebook.app.data.sync.PairingQr
+import com.chatnotebook.app.data.sync.MnemonicValidation
 import com.chatnotebook.app.data.sync.cloudFailure
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal data class RecoveryExport(val json: String, val qr: String)
+/** 设备列表可见时的自动刷新间隔，让其他设备的在线状态及时更新。 */
+private const val DEVICE_REFRESH_INTERVAL_MS = 15_000L
 
 /** 云端同步面板的展示状态；与调度器解耦，便于 Compose 测试覆盖各阶段。 */
 internal data class CloudPanelState(
     val noticeAccepted: Boolean = false,
     val hasIdentity: Boolean = false,
+    val hasMnemonic: Boolean = false,
     val loggedIn: Boolean = false,
     val accountId: String? = null,
     val status: CloudSyncStatus = CloudSyncStatus(),
@@ -66,7 +58,7 @@ internal data class CloudPanelState(
     val devices: List<CloudDeviceSummary> = emptyList(),
     val busy: Boolean = false,
     val message: String = "",
-    val recovery: RecoveryExport? = null,
+    val mnemonic: List<String>? = null,
 )
 
 @Composable
@@ -81,7 +73,7 @@ internal fun CloudSyncPanel(scheduler: CloudSyncScheduler) {
     var devices by remember { mutableStateOf(emptyList<CloudDeviceSummary>()) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    var recovery by remember { mutableStateOf<RecoveryExport?>(null) }
+    var mnemonic by remember { mutableStateOf<List<String>?>(null) }
 
     fun failed(error: Throwable) {
         message = cloudFailure(error).message
@@ -104,11 +96,20 @@ internal fun CloudSyncPanel(scheduler: CloudSyncScheduler) {
         }
     }
     LaunchedEffect(loggedIn) { refresh() }
+    // 面板可见期间定时刷新设备列表；另一台设备退出登录或超时后无需手动刷新即可看到离线。
+    LaunchedEffect(loggedIn) {
+        if (!loggedIn) return@LaunchedEffect
+        while (true) {
+            delay(DEVICE_REFRESH_INTERVAL_MS)
+            runCatching { scheduler.devices() }.onSuccess { devices = it }
+        }
+    }
 
     CloudSyncSection(
         state = CloudPanelState(
             noticeAccepted = noticeAccepted,
             hasIdentity = hasIdentity,
+            hasMnemonic = scheduler.hasMnemonic,
             loggedIn = loggedIn,
             accountId = scheduler.accountId,
             status = status,
@@ -117,7 +118,7 @@ internal fun CloudSyncPanel(scheduler: CloudSyncScheduler) {
             devices = devices,
             busy = busy,
             message = message,
-            recovery = recovery,
+            mnemonic = mnemonic,
         ),
         onAcceptNotice = {
             scheduler.acceptNotice()
@@ -128,36 +129,40 @@ internal fun CloudSyncPanel(scheduler: CloudSyncScheduler) {
             runCatching { scheduler.createIdentity() }
                 .onSuccess {
                     hasIdentity = true
-                    message = "已创建云端身份，请立即导出恢复文件并离线保存"
+                    mnemonic = it.words
+                    message = "已创建云端身份，请抄写并离线保存 12 个助记词"
                 }
                 .onFailure { failed(it) }
             busy = false
         },
-        onImportIdentity = { text, password ->
+        onImportIdentity = { text ->
             scope.launch {
                 busy = true
                 runCatching {
-                    val file = CloudCrypto.decodeRecovery(text)
-                    withContext(Dispatchers.Default) { scheduler.importIdentity(file, password.toCharArray()) }
-                }.onSuccess {
+                    withContext(Dispatchers.Default) { scheduler.importAndLogin(text) }
+                }.onSuccess { result ->
                     hasIdentity = true
-                    message = "已导入云端身份，请登录"
-                }.onFailure { message = "导入失败：${it.message ?: "恢复文件或口令不正确"}" }
+                    val loginError = result.loginError
+                    if (loginError == null) {
+                        loggedIn = true
+                        message = "已恢复云端身份并登录"
+                    } else {
+                        message = "身份已恢复，但登录失败：${cloudFailure(loginError).message}；可稍后手动登录"
+                    }
+                }.onFailure { message = "导入失败：${it.message ?: "助记词不正确"}" }
                 busy = false
             }
         },
-        onExportRecovery = { password ->
-            scope.launch {
-                busy = true
-                runCatching {
-                    withContext(Dispatchers.Default) { scheduler.exportRecovery(password.toCharArray()) }
-                }.onSuccess {
-                    recovery = RecoveryExport(CloudCrypto.encodeJson(it), CloudCrypto.encodeQr(it))
-                }.onFailure { message = it.message ?: "导出恢复文件失败" }
-                busy = false
+        inspectMnemonic = scheduler::inspectMnemonic,
+        onViewMnemonic = {
+            val words = scheduler.viewMnemonic()
+            if (words == null) {
+                message = "当前身份创建于助记词功能之前，无法查看助记词"
+            } else {
+                mnemonic = words
             }
         },
-        onDismissRecovery = { recovery = null },
+        onDismissMnemonic = { mnemonic = null },
         onLogIn = {
             scope.launch {
                 busy = true
@@ -188,7 +193,7 @@ internal fun CloudSyncPanel(scheduler: CloudSyncScheduler) {
             account = null
             sessions = emptyList()
             devices = emptyList()
-            recovery = null
+            mnemonic = null
         },
         onTogglePause = { scheduler.pause(status.phase != CloudSyncPhase.Paused) },
         onSyncNow = { scheduler.requestNow() },
@@ -238,9 +243,10 @@ internal fun CloudSyncSection(
     state: CloudPanelState,
     onAcceptNotice: () -> Unit,
     onCreateIdentity: () -> Unit,
-    onImportIdentity: (String, String) -> Unit,
-    onExportRecovery: (String) -> Unit,
-    onDismissRecovery: () -> Unit,
+    onImportIdentity: (String) -> Unit,
+    inspectMnemonic: (String) -> MnemonicValidation,
+    onViewMnemonic: () -> Unit,
+    onDismissMnemonic: () -> Unit,
     onLogIn: () -> Unit,
     onLogOut: () -> Unit,
     onForgetIdentity: () -> Unit,
@@ -272,7 +278,7 @@ internal fun CloudSyncSection(
                 !state.loggedIn -> CloudLoggedOut(
                     state = state,
                     onLogIn = onLogIn,
-                    onExport = { dialog = CloudDialog.Export },
+                    onViewMnemonic = onViewMnemonic,
                     onForget = { dialog = CloudDialog.Forget },
                 )
                 else -> CloudLoggedIn(
@@ -282,7 +288,7 @@ internal fun CloudSyncSection(
                     onRefresh = onRefreshAccount,
                     onRevoke = { pendingRevoke = it },
                     onRemoveDevice = { pendingRemove = it },
-                    onExport = { dialog = CloudDialog.Export },
+                    onViewMnemonic = onViewMnemonic,
                     onLogOut = { dialog = CloudDialog.Logout },
                     onDelete = { dialog = CloudDialog.Delete },
                 )
@@ -299,7 +305,7 @@ internal fun CloudSyncSection(
             onDismissRequest = { dialog = null },
             title = { Text("创建云端身份？") },
             text = {
-                Text("将生成本机专用的密钥。私钥只保存在本机，服务器只保存公钥。创建后请立即导出恢复文件；私钥或恢复文件丢失后无法找回账户，但不影响本机笔记与附件。")
+                Text("将生成 12 个英文助记词，并由它派生本机专用的 P-256 密钥。助记词是恢复账户的唯一凭据，请按顺序抄写并离线保存；丢失后无法找回账户，但不影响本机笔记与附件。")
             },
             confirmButton = {
                 TextButton(
@@ -309,14 +315,10 @@ internal fun CloudSyncSection(
             },
             dismissButton = { TextButton(onClick = { dialog = null }) { Text("取消") } },
         )
-        CloudDialog.Import -> ImportRecoveryDialog(
+        CloudDialog.Import -> ImportMnemonicDialog(
+            inspect = inspectMnemonic,
             onDismiss = { dialog = null },
-            onConfirm = { text, password -> dialog = null; onImportIdentity(text, password) },
-        )
-        CloudDialog.Export -> ExportRecoveryDialog(
-            recovery = state.recovery,
-            onDismiss = { dialog = null; onDismissRecovery() },
-            onConfirm = onExportRecovery,
+            onConfirm = { text -> dialog = null; onImportIdentity(text) },
         )
         CloudDialog.Logout -> AlertDialog(
             onDismissRequest = { dialog = null },
@@ -333,7 +335,7 @@ internal fun CloudSyncSection(
         CloudDialog.Forget -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text("清除本机云端身份？") },
-            text = { Text("将删除本机保存的私钥与令牌。若尚未导出恢复文件，将永久失去该云端账户的访问权，但云端已同步的笔记不会被删除。本机笔记与附件不受影响，仍可离线使用。") },
+            text = { Text("将删除本机保存的私钥、助记词与令牌。若尚未抄写助记词，将永久失去该云端账户的访问权，但云端已同步的笔记不会被删除。本机笔记与附件不受影响，仍可离线使用。") },
             confirmButton = {
                 TextButton(
                     onClick = { dialog = null; onForgetIdentity() },
@@ -356,6 +358,8 @@ internal fun CloudSyncSection(
         )
         null -> Unit
     }
+
+    state.mnemonic?.let { words -> MnemonicDialog(words, onDismissMnemonic) }
 
     val revoke = pendingRevoke
     if (revoke != null) {
@@ -407,7 +411,7 @@ internal fun CloudSyncSection(
 @Composable
 private fun CloudNotice(onAccept: () -> Unit) {
     Text("云端同步把笔记文字保存到 $CLOUD_SYNC_SERVER，用于多设备同步。只同步文字，不上传图片与语音。开启后随保存自动同步，并每分钟校正一次。")
-    Text("账户由本机生成的密钥标识，没有邮箱和密码；私钥只保存在本机。恢复文件与私钥丢失后无法找回云端账户，但不影响本机笔记与附件。本地数据安全由你自行负责。")
+    Text("账户由本机生成的密钥标识，没有邮箱和密码；私钥只保存在本机。12 个助记词与私钥丢失后无法找回云端账户，但不影响本机笔记与附件。本地数据安全由你自行负责。")
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = onAccept, modifier = Modifier.testTag("cloud_accept_notice")) {
             Text("了解并启用")
@@ -424,7 +428,7 @@ private fun CloudNoIdentity(onCreate: () -> Unit, onImport: () -> Unit) {
             Text("创建新身份")
         }
         TextButton(onClick = onImport, modifier = Modifier.testTag("cloud_import_identity")) {
-            Text("导入恢复文件")
+            Text("导入助记词")
         }
     }
 }
@@ -433,19 +437,34 @@ private fun CloudNoIdentity(onCreate: () -> Unit, onImport: () -> Unit) {
 private fun CloudLoggedOut(
     state: CloudPanelState,
     onLogIn: () -> Unit,
-    onExport: () -> Unit,
+    onViewMnemonic: () -> Unit,
     onForget: () -> Unit,
 ) {
     Text("账户 ${maskAccountId(state.accountId)}", Modifier.testTag("cloud_account_id"))
     Text("已创建身份，尚未登录云端。登录后才能同步笔记。")
+    MnemonicNotice(state.hasMnemonic)
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = onLogIn, modifier = Modifier.testTag("cloud_login")) { Text("登录云端") }
-        TextButton(onClick = onExport, modifier = Modifier.testTag("cloud_export_recovery")) {
-            Text("导出恢复文件")
-        }
+        TextButton(
+            onClick = onViewMnemonic,
+            enabled = state.hasMnemonic,
+            modifier = Modifier.testTag("cloud_view_mnemonic"),
+        ) { Text("查看助记词") }
         TextButton(onClick = onForget, modifier = Modifier.testTag("cloud_forget_identity")) {
             Text("清除本机身份")
         }
+    }
+}
+
+/** 旧身份没有助记词，无法导出；换机或清除数据后将失去该账户。 */
+@Composable
+private fun MnemonicNotice(hasMnemonic: Boolean) {
+    if (!hasMnemonic) {
+        Text(
+            "当前身份创建于助记词功能之前，无法查看或导出助记词；换机或清除本机数据后将无法找回该云端账户。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
     }
 }
 
@@ -457,7 +476,7 @@ private fun CloudLoggedIn(
     onRefresh: () -> Unit,
     onRevoke: (DeviceSessionGroup) -> Unit,
     onRemoveDevice: (CloudDeviceSummary) -> Unit,
-    onExport: () -> Unit,
+    onViewMnemonic: () -> Unit,
     onLogOut: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -516,10 +535,13 @@ private fun CloudLoggedIn(
         }
         else -> Text("暂未获取到设备列表")
     }
+    MnemonicNotice(state.hasMnemonic)
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        TextButton(onClick = onExport, modifier = Modifier.testTag("cloud_export_recovery")) {
-            Text("导出恢复文件")
-        }
+        TextButton(
+            onClick = onViewMnemonic,
+            enabled = state.hasMnemonic,
+            modifier = Modifier.testTag("cloud_view_mnemonic"),
+        ) { Text("查看助记词") }
         TextButton(onClick = onLogOut, modifier = Modifier.testTag("cloud_logout")) { Text("退出登录") }
         TextButton(onClick = onDelete, modifier = Modifier.testTag("cloud_delete_account")) {
             Text("删除云端账户")
@@ -548,162 +570,105 @@ private fun deviceLabel(device: CloudDeviceSummary): String =
     device.name?.trim()?.takeIf { it.isNotEmpty() } ?: device.platform ?: device.deviceId.take(8)
 
 @Composable
-private fun ImportRecoveryDialog(
+private fun ImportMnemonicDialog(
+    inspect: (String) -> MnemonicValidation,
     onDismiss: () -> Unit,
-    onConfirm: (String, String) -> Unit,
+    onConfirm: (String) -> Unit,
 ) {
-    val context = LocalContext.current
     var text by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf("") }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            runCatching { readText(context, uri) }
-                .onSuccess {
-                    text = it
-                    error = ""
-                }
-                .onFailure { error = "无法读取所选文件" }
-        }
-    }
+    val validation = remember(text) { inspect(text) }
+    val showError = text.isNotBlank() && !validation.valid
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("导入恢复文件") },
+        title = { Text("导入助记词") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("粘贴恢复文件内容，或从文件选择。导入会替换本机当前身份，本机笔记与附件不受影响。")
+                Text("输入或粘贴 12 个英文单词，用空格或换行分隔。导入会替换本机当前身份并自动登录，本机笔记与附件不受影响。")
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
-                    label = { Text("恢复文件内容") },
+                    label = { Text("12 个助记词") },
                     minLines = 3,
                     maxLines = 5,
-                    modifier = Modifier.fillMaxWidth().testTag("cloud_recovery_text"),
+                    modifier = Modifier.fillMaxWidth().testTag("cloud_mnemonic_text"),
                 )
-                TextButton(
-                    onClick = { picker.launch(arrayOf("*/*")) },
-                    modifier = Modifier.testTag("cloud_pick_recovery"),
-                ) { Text("选择文件") }
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("恢复口令") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth().testTag("cloud_recovery_password"),
+                Text(
+                    "已识别 ${validation.wordCount}/12 个单词",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("cloud_mnemonic_count"),
                 )
-                if (error.isNotBlank()) {
-                    Text(error, color = MaterialTheme.colorScheme.error)
+                if (showError) {
+                    Text(
+                        validation.error.orEmpty(),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("cloud_mnemonic_error"),
+                    )
                 }
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(text, password) },
-                enabled = text.isNotBlank() && password.isNotBlank(),
+                onClick = { onConfirm(text) },
+                enabled = validation.valid,
                 modifier = Modifier.testTag("cloud_confirm_import"),
-            ) { Text("导入") }
+            ) { Text("导入并登录") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
 }
 
 @Composable
-private fun ExportRecoveryDialog(
-    recovery: RecoveryExport?,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
-) {
+private fun MnemonicDialog(words: List<String>, onDismiss: () -> Unit) {
     val clipboard = LocalClipboardManager.current
-    var password by remember { mutableStateOf("") }
-    var confirmation by remember { mutableStateOf("") }
     var copied by remember { mutableStateOf(false) }
-    val tooShort = password.isNotEmpty() && password.length < CloudCrypto.MIN_PASSWORD_LENGTH
-    val mismatch = confirmation.isNotEmpty() && password != confirmation
-    val valid = password.length >= CloudCrypto.MIN_PASSWORD_LENGTH && password == confirmation
-
+    var confirmed by remember { mutableStateOf(false) }
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("导出恢复文件") },
+        onDismissRequest = {},
+        title = { Text("抄写助记词") },
         text = {
-            if (recovery == null) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("恢复文件用于在新设备上找回账户。请离线保存，不要发送给他人。")
-                    Text(
-                        "口令强度提示：至少 ${CloudCrypto.MIN_PASSWORD_LENGTH} 个字符，建议混合字母、数字与符号。忘记口令将无法恢复身份。",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text("设置恢复口令") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth().testTag("cloud_export_password"),
-                    )
-                    OutlinedTextField(
-                        value = confirmation,
-                        onValueChange = { confirmation = it },
-                        label = { Text("再次输入口令") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth().testTag("cloud_export_password_confirm"),
-                    )
-                    if (tooShort) {
-                        Text(
-                            "口令至少 ${CloudCrypto.MIN_PASSWORD_LENGTH} 个字符",
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                    if (mismatch) {
-                        Text("两次输入的口令不一致", color = MaterialTheme.colorScheme.error)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("这 12 个单词是恢复云端账户的唯一凭据。请按顺序抄写到离线位置，不要截图或发送给他人。")
+                words.chunked(3).forEachIndexed { rowIndex, row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEachIndexed { columnIndex, word ->
+                            val index = rowIndex * 3 + columnIndex + 1
+                            Text(
+                                "$index. $word",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f).testTag("mnemonic_word_$index"),
+                            )
+                        }
                     }
                 }
-            } else {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                ) {
-                    Text("请把下面的二维码或文本保存到离线位置。")
-                    Image(
-                        remember(recovery.qr) { PairingQr.displayText(recovery.qr).asImageBitmap() },
-                        contentDescription = "恢复文件二维码",
-                        modifier = Modifier.size(220.dp),
-                    )
-                    Text(
-                        recovery.json,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.testTag("cloud_recovery_json"),
-                    )
-                    TextButton(onClick = {
-                        clipboard.setText(AnnotatedString(recovery.json))
+                TextButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(words.joinToString(" ")))
                         copied = true
-                    }) { Text(if (copied) "已复制" else "复制恢复文件") }
+                    },
+                    modifier = Modifier.testTag("mnemonic_copy"),
+                ) { Text(if (copied) "已复制" else "复制助记词") }
+                Text("复制后请及时清空剪贴板。", style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = confirmed,
+                        onCheckedChange = { confirmed = it },
+                        modifier = Modifier.testTag("mnemonic_confirmed"),
+                    )
+                    Text("我已按顺序抄写并离线保存")
                 }
             }
         },
         confirmButton = {
-            if (recovery == null) {
-                TextButton(
-                    onClick = { onConfirm(password) },
-                    enabled = valid,
-                    modifier = Modifier.testTag("cloud_confirm_export"),
-                ) { Text("生成恢复文件") }
-            } else {
-                TextButton(onClick = onDismiss, modifier = Modifier.testTag("cloud_done_recovery")) {
-                    Text("我已保存")
-                }
-            }
-        },
-        dismissButton = if (recovery == null) {
-            { TextButton(onClick = onDismiss) { Text("取消") } }
-        } else {
-            null
+            TextButton(
+                onClick = onDismiss,
+                enabled = confirmed,
+                modifier = Modifier.testTag("mnemonic_done"),
+            ) { Text("完成") }
         },
     )
 }
 
-private enum class CloudDialog { Create, Import, Export, Logout, Forget, Delete }
+private enum class CloudDialog { Create, Import, Logout, Forget, Delete }
 
 /** 同一台设备重复登录产生的多个会话在列表中合并为一条。 */
 internal data class DeviceSessionGroup(
@@ -752,7 +717,3 @@ private fun formatBytes(bytes: Long): String = when {
 }
 
 private fun formatDate(millis: Long): String = DateFormat.getDateTimeInstance().format(Date(millis))
-
-private fun readText(context: Context, uri: Uri): String =
-    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-        ?: throw IllegalStateException("无法读取文件")

@@ -44,7 +44,10 @@ const MESSAGE_KEYS = new Set([
   'isDeleted',
   'formatSegments',
   'attachments',
+  'linkCard',
 ]);
+
+const LINK_CARD_KEYS = new Set(['url', 'title', 'siteName', 'description']);
 
 const ATTACHMENT_KEYS = new Set(['id', 'kind', 'mimeType', 'durationMs', 'createdAt', 'content', 'fileName']);
 const ATTACHMENT_CONTENT_KEYS = new Set(['sha256', 'sizeBytes']);
@@ -534,6 +537,23 @@ export class SyncService {
     this.assertArray(message.attachments, '附件列表', MAX_ATTACHMENTS_PER_MESSAGE);
     for (const attachment of message.attachments as unknown[]) {
       this.validateAttachment(attachment);
+    }
+    if (message.linkCard !== undefined && message.linkCard !== null) {
+      this.validateLinkCard(message.linkCard);
+    }
+  }
+
+  private validateLinkCard(value: unknown): void {
+    const card = this.asObject(value, '链接卡片');
+    this.assertKnownKeys(card, LINK_CARD_KEYS, '链接卡片');
+    this.assertString(card.url, '链接地址', 4_096);
+    if (!(card.url as string).startsWith('http')) {
+      throw new ApiError(400, 'invalid_payload', '链接地址不正确');
+    }
+    this.assertString(card.title, '链接标题', MAX_TITLE_LENGTH);
+    this.assertString(card.siteName, '站点名称', 1_000);
+    if (card.description !== undefined) {
+      this.assertString(card.description, '链接简介', 10_000);
     }
   }
 

@@ -24,11 +24,11 @@
 
 ### Requirement: 设备在线状态
 
-服务端 SHALL 把 `last_seen_at` 在 120 秒以内的设备视为在线。任何携带已绑定 `deviceId` 的鉴权请求 SHALL 刷新该设备的 `last_seen_at`，包括访问令牌校验与刷新令牌流程。
+服务端 SHALL 把同时满足“存在未吊销会话”与“`last_seen_at` 在 120 秒以内”的设备视为在线。任何携带已绑定 `deviceId` 的鉴权请求 SHALL 刷新该设备的 `last_seen_at`，包括访问令牌校验与刷新令牌流程。设备退出登录或全部会话被吊销后 MUST 立即视为离线。
 
 #### Scenario: 最近活跃显示在线
 
-- **WHEN** 设备在 120 秒内发送过任意鉴权请求
+- **WHEN** 设备存在未吊销会话且在 120 秒内发送过任意鉴权请求
 - **THEN** 设备列表返回该设备 `online = true`
 
 #### Scenario: 超时显示离线
@@ -36,9 +36,15 @@
 - **WHEN** 设备超过 120 秒没有发送任何鉴权请求
 - **THEN** 设备列表返回该设备 `online = false`
 
+#### Scenario: 退出登录立即离线
+
+- **WHEN** 一台设备退出登录或它的全部会话被吊销
+- **THEN** 同一账号的其他设备查询设备列表时，该设备立即返回 `online = false`
+- **AND** 设备仍保留在列表中以便重新登录
+
 ### Requirement: 设备列表
 
-`GET /v1/devices` SHALL 只返回当前账号的设备，按 `last_seen_at` 倒序，字段包含 `deviceId`、`name`、`platform`、`createdAt`、`lastSeenAt`、`online` 与 `current`。`current` SHALL 标识发起本次请求的会话所属设备。
+`GET /v1/devices` SHALL 只返回当前账号的设备，按 `last_seen_at` 倒序，字段包含 `deviceId`、`name`、`platform`、`createdAt`、`lastSeenAt`、`online` 与 `current`。`current` SHALL 标识发起本次请求的会话所属设备。客户端在设备列表可见期间 SHALL 至少每 30 秒自动刷新一次，使其他设备的登录与在线状态无需手动刷新即可更新。
 
 #### Scenario: 同账号多设备
 
@@ -50,6 +56,12 @@
 
 - **WHEN** 另一个账号查询设备列表
 - **THEN** 不会看到本账号的任何设备
+
+#### Scenario: 另一台设备退出登录
+
+- **WHEN** 用户在设备 A 上保持设备列表可见，设备 B 随后退出登录
+- **THEN** 设备 A 的面板在自动刷新后把设备 B 显示为离线
+- **AND** 无需手动点击刷新
 
 ### Requirement: 移除设备
 

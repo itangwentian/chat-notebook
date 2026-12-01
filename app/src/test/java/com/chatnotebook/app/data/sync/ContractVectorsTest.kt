@@ -1,6 +1,7 @@
 package com.chatnotebook.app.data.sync
 
 import java.io.File
+import com.chatnotebook.app.data.LinkCardRecord
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -116,6 +117,39 @@ class ContractVectorsTest {
                             content = AttachmentContent("0".repeat(64), 1024),
                             fileName = "spec.pdf",
                         ),
+                    ),
+                ),
+            ),
+            editHistory = emptyList(),
+            quotes = emptyList(),
+            reactions = emptyList(),
+            mergeRelations = emptyList(),
+            messageMerges = emptyList(),
+            document = null,
+        )
+
+        "contract-link-card" -> SyncConversation(
+            id = "contract-link-card",
+            title = "链接卡片",
+            createdAt = 1_700_000_000_000,
+            updatedAt = 1_700_000_003_000,
+            messages = listOf(
+                SyncMessage(
+                    id = "msg-1",
+                    role = "user",
+                    rawContent = "https://example.com/article",
+                    currentContent = "https://example.com/article",
+                    contentVersion = 1,
+                    createdAt = 1_700_000_000_000,
+                    updatedAt = 1_700_000_000_000,
+                    isDeleted = false,
+                    formatSegments = emptyList(),
+                    attachments = emptyList(),
+                    linkCard = LinkCardRecord(
+                        url = "https://example.com/article",
+                        title = "示例文章",
+                        siteName = "example.com",
+                        description = "一篇用于契约测试的文章",
                     ),
                 ),
             ),

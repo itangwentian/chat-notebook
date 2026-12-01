@@ -459,10 +459,16 @@ export class AuthService {
     const currentDeviceId = session?.account_id === context.accountId ? session.device_id : null;
     const rows = this.db
       .prepare(
-        `SELECT device_id, name, platform, created_at, last_seen_at
-         FROM devices
-         WHERE account_id = ?
-         ORDER BY last_seen_at DESC, device_id ASC`,
+        `SELECT d.device_id, d.name, d.platform, d.created_at, d.last_seen_at,
+                EXISTS(
+                  SELECT 1 FROM sessions s
+                  WHERE s.account_id = d.account_id
+                    AND s.device_id = d.device_id
+                    AND s.revoked_at IS NULL
+                ) AS has_session
+         FROM devices d
+         WHERE d.account_id = ?
+         ORDER BY d.last_seen_at DESC, d.device_id ASC`,
       )
       .all(context.accountId) as Array<{
       device_id: string;
@@ -470,6 +476,7 @@ export class AuthService {
       platform: string | null;
       created_at: number;
       last_seen_at: number;
+      has_session: number;
     }>;
     return rows.map((row) => ({
       deviceId: row.device_id,
@@ -477,7 +484,7 @@ export class AuthService {
       platform: row.platform,
       createdAt: row.created_at,
       lastSeenAt: row.last_seen_at,
-      online: now - row.last_seen_at <= ONLINE_TTL_MS,
+      online: row.has_session === 1 && now - row.last_seen_at <= ONLINE_TTL_MS,
       current: row.device_id === currentDeviceId,
     }));
   }

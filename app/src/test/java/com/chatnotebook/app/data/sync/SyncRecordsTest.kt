@@ -1,6 +1,7 @@
 package com.chatnotebook.app.data.sync
 
 import com.chatnotebook.app.data.AiResultRecord
+import com.chatnotebook.app.data.LinkCardRecord
 import com.chatnotebook.app.data.LlmConfigRecord
 import com.chatnotebook.app.data.MessageAttachment
 import com.chatnotebook.app.data.MessageRecord
@@ -16,6 +17,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SyncRecordsTest {
@@ -48,11 +50,24 @@ class SyncRecordsTest {
         assertEquals("原文", projected.messages.first().rawContent)
         assertEquals("现文", projected.messages.first().currentContent)
         for (excluded in listOf("lastOpenedAt", "viewedVersion", "aiRequestId", "processingStatus",
-            "local-config", "local-request", "local-ai", "apiKey", "draftAttachments", "llmConfigs")
+            "local-config", "local-request", "local-ai", "apiKey", "draftAttachments", "llmConfigs", "linkCard")
         ) {
             assertFalse(excluded, wire.contains(excluded))
         }
         assertNotEquals(projected.digest(), projected.copy(title = "改名").digest())
+    }
+
+    @Test fun linkCardSurvivesSyncRoundTrip() {
+        val card = LinkCardRecord("https://example.com/a", "示例文章", "example.com", "一篇简介")
+        val payload = RecordPayload(
+            sessions = listOf(session),
+            messages = listOf(message.copy(currentContent = card.url, linkCard = card)),
+        )
+
+        val wire = project(payload)
+        assertEquals(card, wire.messages.single().linkCard)
+        assertTrue(syncJson.encodeToString(wire).contains("\"linkCard\""))
+        assertEquals(card, wire.toSession { error("no attachments") }.messages.single().linkCard)
     }
 
     @Test fun attachmentDigestUsesBytesAndLengthInsteadOfLocalPath() {

@@ -5,15 +5,17 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class LanIdentityTest {
+    private fun randomKeyPair() = CloudCrypto.keyPairFromEntropy(CloudCrypto.randomEntropy())
+
     @Test fun certificateFingerprintEqualsAccountId() {
-        val pair = CloudCrypto.generateKeyPair()
+        val pair = randomKeyPair()
         val accountId = CloudCrypto.accountId(pair.public)
 
         assertEquals(accountId, LanIdentity.fromCloud(pair, accountId).fingerprint)
     }
 
     @Test fun sameCloudIdentityYieldsSameFingerprint() {
-        val pair = CloudCrypto.generateKeyPair()
+        val pair = randomKeyPair()
         val accountId = CloudCrypto.accountId(pair.public)
 
         assertEquals(
@@ -23,8 +25,8 @@ class LanIdentityTest {
     }
 
     @Test fun differentCloudIdentitiesYieldDifferentFingerprints() {
-        val firstPair = CloudCrypto.generateKeyPair()
-        val secondPair = CloudCrypto.generateKeyPair()
+        val firstPair = randomKeyPair()
+        val secondPair = randomKeyPair()
 
         assertNotEquals(
             LanIdentity.fromCloud(firstPair, CloudCrypto.accountId(firstPair.public)).fingerprint,
@@ -34,8 +36,8 @@ class LanIdentityTest {
 
     @Test(expected = IllegalStateException::class)
     fun rejectsCertificateThatDoesNotMatchAccount() {
-        val pair = CloudCrypto.generateKeyPair()
-        val otherAccount = CloudCrypto.accountId(CloudCrypto.generateKeyPair().public)
+        val pair = randomKeyPair()
+        val otherAccount = CloudCrypto.accountId(randomKeyPair().public)
 
         LanIdentity.fromCloud(pair, otherAccount)
     }

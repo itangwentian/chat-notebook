@@ -1,15 +1,15 @@
 package com.chatnotebook.app.data.sync
 
+import java.security.interfaces.ECPrivateKey
+import java.security.interfaces.ECPublicKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.security.GeneralSecurityException
 
 class CloudCryptoTest {
-    private val keyPair = CloudCrypto.generateKeyPair()
-    private val password = "correct horse battery".toCharArray()
+    private val keyPair = CloudCrypto.keyPairFromEntropy(ByteArray(16) { 1.toByte() })
 
     @Test fun accountIdIsSha256OfSpkiHex() {
         val accountId = CloudCrypto.accountId(keyPair.public)
@@ -24,36 +24,32 @@ class CloudCryptoTest {
         assertFalse(CloudCrypto.verify(keyPair.public, "chat-notebook-auth-v1:abc:other", signature))
     }
 
-    @Test fun recoveryFileRoundTripsAndRejectsWrongPassword() {
-        val file = CloudCrypto.seal(keyPair.private, keyPair.public, password, iterations = 2_000)
-        assertEquals(CloudCrypto.accountId(keyPair.public), file.accountId)
-        assertFalse(file.ciphertext.contains("PRIVATE"))
+    @Test fun sameEntropyAlwaysDerivesSameIdentity() {
+        val entropy = ByteArray(16) { (it * 7).toByte() }
+        val first = CloudCrypto.keyPairFromEntropy(entropy)
+        val second = CloudCrypto.keyPairFromEntropy(entropy)
 
-        val restored = CloudCrypto.open(file, password)
-        assertEquals(CloudCrypto.publicKeyEncoded(keyPair.public), CloudCrypto.publicKeyEncoded(restored.public))
-        assertTrue(CloudCrypto.verify(restored.public, "probe", CloudCrypto.sign(restored.private, "probe")))
+        assertEquals(CloudCrypto.publicKeyEncoded(first.public), CloudCrypto.publicKeyEncoded(second.public))
+        assertEquals(CloudCrypto.privateKeyEncoded(first.private), CloudCrypto.privateKeyEncoded(second.private))
+        assertEquals(CloudCrypto.accountId(first.public), CloudCrypto.accountId(second.public))
+    }
 
-        assertThrows(GeneralSecurityException::class.java) {
-            CloudCrypto.open(file, "wrong password!!".toCharArray())
+    @Test fun derivedPublicKeyMatchesJcaScalarMultiplication() {
+        repeat(6) { round ->
+            val entropy = CloudCrypto.randomEntropy()
+            val pair = CloudCrypto.keyPairFromEntropy(entropy)
+            val scalar = (pair.private as ECPrivateKey).s
+            val point = (pair.public as ECPublicKey).w
+            assertEquals("round $round", point, Secp256r1.publicPoint(scalar))
         }
     }
 
-    @Test fun recoveryFileRejectsTamperedAccountId() {
-        val file = CloudCrypto.seal(keyPair.private, keyPair.public, password, iterations = 2_000)
-        val tampered = file.copy(accountId = "0".repeat(64))
-        assertThrows(IllegalArgumentException::class.java) { CloudCrypto.open(tampered, password) }
-    }
-
-    @Test fun qrContentIsBase64UrlRecoveryFile() {
-        val file = CloudCrypto.seal(keyPair.private, keyPair.public, password, iterations = 2_000)
-        val text = CloudCrypto.encodeQr(file)
-        assertFalse(text.contains("{"))
-        assertEquals(file, CloudCrypto.decodeQr(text))
-    }
-
-    @Test fun shortPasswordIsRejected() {
+    @Test fun rejectsInvalidEntropy() {
         assertThrows(IllegalArgumentException::class.java) {
-            CloudCrypto.seal(keyPair.private, keyPair.public, "short".toCharArray())
+            CloudCrypto.keyPairFromEntropy(ByteArray(15) { 1 })
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            CloudCrypto.keyPairFromEntropy(ByteArray(16))
         }
     }
 }

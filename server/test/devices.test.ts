@@ -123,6 +123,29 @@ describe('设备注册表', () => {
     expect(deviceB?.online).toBe(false);
   });
 
+  it('设备退出登录后，其他设备列表立即显示离线', async () => {
+    const ctx = createTestContext();
+    context = ctx;
+    app = ctx.app;
+    const identity = createIdentity();
+    await register(ctx, identity);
+    const first = await login(ctx, identity);
+    const second = await login(ctx, identity);
+    await heartbeat(ctx, first.accessToken, DEVICE_A);
+    await heartbeat(ctx, second.accessToken, DEVICE_B);
+
+    const logout = await ctx.app.inject({
+      method: 'POST',
+      url: '/v1/auth/logout',
+      headers: authHeaders(second.accessToken),
+    });
+    expect(logout.statusCode).toBe(204);
+
+    const devices = await listDevices(ctx, first.accessToken);
+    expect(devices.find((item) => item.deviceId === DEVICE_B)?.online).toBe(false);
+    expect(devices.find((item) => item.deviceId === DEVICE_A)?.online).toBe(true);
+  });
+
   it('移除其他设备会立即吊销其会话，当前设备返回 409', async () => {
     const ctx = createTestContext();
     context = ctx;
