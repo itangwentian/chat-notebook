@@ -62,8 +62,9 @@ internal fun differences(local: SyncManifest, remote: SyncManifest): List<Conver
             else -> when (compareVersions(first.versions, second.versions)) {
                 VersionOrder.Before -> Difference.Accept
                 VersionOrder.After -> Difference.Keep
-                VersionOrder.Concurrent -> Difference.ResolveConflict
-                VersionOrder.Equal -> error("同一版本的对话内容不一致")
+                // 版本向量相同但内容摘要不同说明两端已各自演化出同一“版本号”；
+                // 按并集合并收口，避免单个会话让整次同步失败。
+                VersionOrder.Concurrent, VersionOrder.Equal -> Difference.ResolveConflict
             }
         }
         ConversationDifference(id, decision, first, second)

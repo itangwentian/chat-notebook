@@ -137,6 +137,23 @@ class SyncConflictsTest {
         assertEquals(mapOf("deleter" to 1L, "writer" to 1L), resolution.entry.versions)
     }
 
+    @Test fun equalVersionedDivergentContentMergesInsteadOfFailing() {
+        // 相同的版本向量却对应不同内容：按并集合并收口，而不是报错或丢弃任意一端。
+        val a = revision("a", "甲的内容", 2, extraMessages = listOf(message("a-only", "甲新增", createdAt = 2)))
+        val b = revision("a", "乙的内容", 3, extraMessages = listOf(message("b-only", "乙新增", createdAt = 3)))
+        assertEquals(a.entry.versions, b.entry.versions)
+        assertTrue(a.entry.digest != b.entry.digest)
+
+        val resolution = resolveConflict(a, b)
+        assertEquals(resolution, resolveConflict(b, a))
+        val merged = requireNotNull(resolution.conversation)
+        assertEquals(merged.digest(), resolution.entry.digest)
+        assertTrue(merged.messages.any { it.id == "a-only" })
+        assertTrue(merged.messages.any { it.id == "b-only" })
+        // 相同版本向量必须推进一个版本号，服务端才会接受这次合并写入。
+        assertEquals(mapOf("a" to 2L), resolution.entry.versions)
+    }
+
     private fun message(
         id: String,
         text: String,

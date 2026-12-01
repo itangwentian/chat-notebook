@@ -145,11 +145,6 @@ describe('云同步存储与接口', () => {
     expect(unknown.statusCode).toBe(400);
     expect(unknown.json()).toMatchObject({ code: 'invalid_payload' });
 
-    const badMessage = conversation('conv-1');
-    (badMessage.messages as Array<Record<string, unknown>>)[0]!.currentContent = 123;
-    const nestedUnknown = await put(ctx, token, 'conv-1', badMessage, { createOnly: true });
-    expect(nestedUnknown.statusCode).toBe(400);
-
     const binary = await ctx.app.inject({
       method: 'PUT',
       url: '/v1/sync/notes/conv-1',
@@ -255,6 +250,38 @@ describe('云同步存储与接口', () => {
       messages: [{ id: 'good' }], reactions: [{ messageId: 'good', emoji: 'y' }], quotes: [],
     });
     expect(saved.body).not.toContain('私有');
+  });
+
+  it('消息字段类型错误时跳过该气泡，其他消息与其他会话照常同步', async () => {
+    const { ctx, token } = await ready();
+    const mixed = conversation('type-error');
+    const message = (mixed.messages as Array<Record<string, unknown>>)[0]!;
+    mixed.messages = [
+      { ...message, id: 'bad', currentContent: 123 },
+      { ...message, id: 'good', currentContent: '正常' },
+    ];
+    mixed.reactions = [{ messageId: 'bad', emoji: 'x' }, { messageId: 'good', emoji: 'y' }];
+    const unrelated = conversation('type-error-other');
+    const response = await ctx.app.inject({
+      method: 'POST',
+      url: '/v1/sync/notes/batch',
+      headers: authHeaders(token),
+      payload: {
+        items: [mixed, unrelated].map((note) => {
+          const { raw, digest } = serialized(note);
+          return { id: note.id, payload: raw, digest, versions: { 'device-a': 1 }, author: 'device-a',
+            createOnly: true, baseDigest: null };
+        }),
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().results.map((x: { status: string }) => x.status)).toEqual(['applied', 'applied']);
+    const saved = await ctx.app.inject({
+      method: 'GET', url: '/v1/sync/notes/type-error', headers: authHeaders(token),
+    });
+    expect(saved.json()).toMatchObject({
+      messages: [{ id: 'good' }], reactions: [{ messageId: 'good', emoji: 'y' }],
+    });
   });
 
   it('删除产生墓碑，清单摘要为 null，可按墓碑重建', async () => {

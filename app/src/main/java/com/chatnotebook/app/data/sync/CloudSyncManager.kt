@@ -2,6 +2,7 @@ package com.chatnotebook.app.data.sync
 
 import com.chatnotebook.app.data.RecordRepository
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -114,6 +115,19 @@ internal class CloudSyncManager(
         val local = checkNotNull(workspace) { "记录目录未就绪" }
         local.startTracking(device)
         runCatching { authorized { token -> api.heartbeat(token, device, deviceName) } }
+        try {
+            incrementalSync(local)
+        } catch (error: SyncAuthException) {
+            throw error
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            // 常规同步出现异常时退回基础版全量并集同步，优先保证数据内容不丢失。
+            basicSync(local)
+        }
+    }
+
+    private suspend fun incrementalSync(local: CloudWorkspace): CloudSyncResult {
         var pushed = 0
         var pulled = 0
         repeat(MAX_ROUNDS) { round ->
@@ -128,10 +142,90 @@ internal class CloudSyncManager(
             }
             pushed += outcome.pushed
             pulled += outcome.pulled
-            if (!outcome.conflicted) return@withContext CloudSyncResult(round + 1, pushed, pulled)
+            if (!outcome.conflicted) return CloudSyncResult(round + 1, pushed, pulled)
         }
         throw SyncPeerException("云端同步未收敛，请稍后重试")
     }
+
+    /**
+     * 基础版兜底同步：不依赖版本向量判断差异，逐会话按“只要任一端仍有内容就保留”的规则合并，
+     * 先恢复本地缺失内容再推送云端，最多 [MAX_ROUNDS] 轮，尽量把内容同步到两端。
+     */
+    private suspend fun basicSync(local: CloudWorkspace): CloudSyncResult {
+        var pushed = 0
+        var pulled = 0
+        repeat(MAX_ROUNDS) { round ->
+            val transfer = authorized { token ->
+                val peer = api.peer(token)
+                val remote = peer.manifest()
+                val snapshot = local.snapshot()
+                val plan = basicPlan(snapshot, remote, peer)
+                if (plan.received.isNotEmpty()) local.receive(snapshot, plan.received)
+                val outcomes = if (plan.items.isEmpty()) emptyList() else peer.commitAll(plan.items)
+                var roundPushed = 0
+                var conflicted = false
+                for (outcome in outcomes) {
+                    when (outcome) {
+                        is SyncCommitOutcome.Applied -> roundPushed += 1
+                        is SyncCommitOutcome.Conflict -> conflicted = true
+                        is SyncCommitOutcome.Failed -> throw SyncPeerException("云端拒绝写入：${outcome.message}")
+                    }
+                }
+                BasicTransfer(plan.received.size, roundPushed, conflicted)
+            }
+            pushed += transfer.pushed
+            pulled += transfer.pulled
+            if (!transfer.conflicted) return CloudSyncResult(round + 1, pushed, pulled)
+        }
+        throw SyncPeerException("基础版同步未收敛，请稍后重试")
+    }
+
+    private suspend fun basicPlan(snapshot: LibrarySnapshot, remote: SyncManifest, peer: SyncPeer): BasicPlan {
+        val localById = snapshot.manifest.conversations.associateBy { it.id }
+        val remoteById = remote.conversations.associateBy { it.id }
+        val ids = (localById.keys + remoteById.keys).sorted()
+        val fetchIds = ids.filter { id ->
+            val server = remoteById[id] ?: return@filter false
+            if (server.digest == null) return@filter false
+            val local = localById[id] ?: return@filter true
+            local.digest != server.digest
+        }
+        val fetched = if (fetchIds.isEmpty()) emptyMap() else peer.fetchNotes(fetchIds)
+        val received = mutableListOf<ConversationRevision>()
+        val items = mutableListOf<SyncCommitItem>()
+        for (id in ids) {
+            val localEntry = localById[id]
+            val serverEntry = remoteById[id]
+            val localNote = if (localEntry?.digest != null) snapshot.notes[id] else null
+            val serverNote = serverEntry?.let { entry ->
+                entry.digest?.let { checkNotNull(fetched[id]) { "服务端缺少会话内容" } }
+            }
+            when {
+                // 两端都没有内容：保持现状，删除不传播。
+                localNote == null && serverNote == null -> Unit
+                // 云端已删除或不存在而本地有内容：保留本地内容并上传。
+                serverNote == null -> items += SyncCommitItem(serverEntry, checkNotNull(localEntry), localNote)
+                // 本地已删除或不存在而云端有内容：恢复云端内容到本地，绝不传播删除。
+                localNote == null -> received += ConversationRevision(checkNotNull(serverEntry), serverNote)
+                // 两端摘要一致：无需传输。
+                localEntry!!.digest == serverEntry.digest -> Unit
+                // 两端内容不同：并集合并后同时写入本地与云端。
+                else -> {
+                    val merged = mergeDivergent(
+                        ConversationRevision(localEntry, localNote),
+                        ConversationRevision(serverEntry, serverNote),
+                    )
+                    received += merged
+                    items += SyncCommitItem(serverEntry, merged.entry, merged.conversation)
+                }
+            }
+        }
+        return BasicPlan(received, items)
+    }
+
+    private data class BasicPlan(val received: List<ConversationRevision>, val items: List<SyncCommitItem>)
+
+    private data class BasicTransfer(val pulled: Int, val pushed: Int, val conflicted: Boolean)
 
     private suspend fun pull(peer: SyncPeer, snapshot: LibrarySnapshot, remote: SyncManifest): Int {
         val planned = mutableListOf<ConversationRevision>()

@@ -42,6 +42,19 @@ class SyncDifferencesTest {
         assertEquals(Difference.Keep, differences(manifest(deleted), manifest(note)).single().decision)
     }
 
+    @Test fun equalVersionsWithDifferentDigestIsReconciledByMerge() {
+        // 版本向量完全一致但内容摘要不同（例如服务端投影视图与本地完整内容的版本号重合），
+        // 不能抛异常中断整次同步，应交给并集合并收口。
+        val first = entry("note", "甲的内容", "a")
+        val second = entry("note", "乙的内容", "a")
+        assertTrue(first.digest != second.digest)
+        assertEquals(first.versions, second.versions)
+
+        val difference = differences(manifest(first), manifest(second)).single()
+        assertEquals(Difference.ResolveConflict, difference.decision)
+        assertTrue(difference.needsRemoteConversation)
+    }
+
     private fun requested(local: SyncManifest, remote: SyncManifest) =
         differences(local, remote).filter { it.needsRemoteConversation }.map { it.id }
 

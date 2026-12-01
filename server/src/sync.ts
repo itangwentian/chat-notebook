@@ -563,8 +563,8 @@ export class SyncService {
   }
 
   /**
-   * 严格校验会话与已知字段。仅消息内的未知字段触发整条消息跳过，
-   * 未知值及同条消息的附件数据不会进入云端存储。
+   * 严格校验会话与已知字段。消息级字段错误（未知字段、类型或取值不合法等）
+   * 只跳过该消息及其相关新记录；会话级字段错误仍然拒绝整个提交。
    */
   private validateConversation(conversationId: string, payload: unknown): { conversation: SyncObject; skipped: Set<string> } {
     const conversation = this.asObject(payload, '会话');
@@ -586,8 +586,8 @@ export class SyncService {
       seen.add(id);
       try {
         this.validateMessage(message);
-      } catch (error) {
-        if (!(error instanceof UnknownSyncField)) throw error;
+      } catch {
+        // 单条消息字段无效时跳过该气泡，避免影响同会话其他消息与其他会话的同步。
         skipped.add(id);
       }
     }

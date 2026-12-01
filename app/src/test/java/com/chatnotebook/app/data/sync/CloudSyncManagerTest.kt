@@ -84,6 +84,47 @@ class CloudSyncManagerTest {
         assertEquals(null, workspace.entries.getValue("conv").digest)
     }
 
+    @Test fun manifestFailureRestoresContentInsteadOfPropagatingDelete() = runBlocking {
+        val store = device("basic-delete")
+        store.create()
+        val workspace = FakeWorkspace("device-a")
+        val manager = CloudSyncManager(workspace, store, server, "device-a", "手机A")
+        manager.logIn()
+
+        workspace.edit(conversation("conv", "keep-me"))
+        manager.sync()
+        workspace.delete("conv")
+        server.manifestFailures = 1
+        manager.sync()
+
+        // 常规同步异常后回退基础版，删除不再传播，内容优先保留。
+        assertEquals("keep-me", workspace.notes.getValue("conv").messages.single().rawContent)
+        assertEquals(workspace.entries.getValue("conv").digest, server.notes.getValue("conv").first.digest)
+    }
+
+    @Test fun manifestFailureFallsBackToBasicUnionMerge() = runBlocking {
+        val store = device("basic-merge")
+        store.create()
+        val workspace = FakeWorkspace("device-a")
+        val manager = CloudSyncManager(workspace, store, server, "device-a", "手机A")
+        manager.logIn()
+
+        workspace.edit(conversation("conv", "shared"))
+        manager.sync()
+
+        // 模拟另一台设备已写入不同内容，本机没有它的版本向量。
+        workspace.edit(conversation("conv", "shared", "local"))
+        val remoteNote = conversation("conv", "shared", "remote")
+        server.notes["conv"] = SyncManifestEntry("conv", remoteNote.digest(), mapOf("device-b" to 1L), "device-b") to remoteNote
+        server.manifestFailures = 1
+        manager.sync()
+
+        val localContents = workspace.notes.getValue("conv").messages.map { it.rawContent }.toSet()
+        assertTrue(localContents.containsAll(setOf("shared", "local", "remote")))
+        val remoteContents = requireNotNull(server.notes.getValue("conv").second).messages.map { it.rawContent }.toSet()
+        assertEquals(localContents, remoteContents)
+    }
+
     @Test fun expiredAccessTokenIsRefreshedAndRetried() = runBlocking {
         val store = device("refresh")
         store.create()
@@ -205,6 +246,8 @@ class CloudSyncManagerTest {
         var loginCount = 0
         var refreshCount = 0
         var lastSignatureVerified = false
+        /** 让接下来若干次清单读取失败，用于验证基础版兜底同步。 */
+        var manifestFailures = 0
 
         override suspend fun register(publicKey: String, deviceName: String): RegisterResponse {
             registerCount++
@@ -333,7 +376,13 @@ class CloudSyncManagerTest {
     }
 
     private class MemoryPeer(private val server: MemoryServer) : SyncPeer {
-        override suspend fun manifest() = SyncManifest(conversations = server.notes.values.map { it.first })
+        override suspend fun manifest(): SyncManifest {
+            if (server.manifestFailures > 0) {
+                server.manifestFailures--
+                throw SyncPeerException("模拟清单读取失败")
+            }
+            return SyncManifest(conversations = server.notes.values.map { it.first })
+        }
 
         override suspend fun note(id: String): SyncConversation? = server.notes[id]?.second
 

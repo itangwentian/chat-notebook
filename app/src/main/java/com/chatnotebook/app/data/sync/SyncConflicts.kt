@@ -22,14 +22,30 @@ internal data class ConversationRevision(val entry: SyncManifestEntry, val conve
  */
 internal fun resolveConflict(first: ConversationRevision, second: ConversationRevision): ConversationRevision {
     require(first.entry.id == second.entry.id && first.entry.digest != second.entry.digest)
-    require(compareVersions(first.entry.versions, second.entry.versions) == VersionOrder.Concurrent)
+    // 并发编辑之外，版本向量相同但摘要不同也会走到这里，同样按并集合并收口。
+    val order = compareVersions(first.entry.versions, second.entry.versions)
+    require(order == VersionOrder.Concurrent || order == VersionOrder.Equal)
 
-    val firstNote = first.conversation
-    val secondNote = second.conversation
-    if (firstNote == null || secondNote == null) return resolveDeleteConflict(first, second)
+    if (first.conversation == null || second.conversation == null) return resolveDeleteConflict(first, second)
+    return mergeDivergent(first, second)
+}
 
+/**
+ * 基础版恢复合并：两端都有内容时按并集合并，供常规同步异常时的兜底使用。
+ * 与 [resolveConflict] 不同，这里不要求两端版本向量存在并发或相同关系，
+ * 只要任一端仍有内容就保留并合并，避免回退同步丢失数据。
+ */
+internal fun mergeDivergent(first: ConversationRevision, second: ConversationRevision): ConversationRevision {
+    require(first.entry.id == second.entry.id)
+    val firstNote = checkNotNull(first.conversation) { "基础版合并要求两端都有会话内容" }
+    val secondNote = checkNotNull(second.conversation) { "基础版合并要求两端都有会话内容" }
     val merged = mergeConversations(firstNote, secondNote)
-    val joined = mergeVersions(first.entry.versions, second.entry.versions)
+    var joined = mergeVersions(first.entry.versions, second.entry.versions)
+    // 版本向量相同却内容不同时，合并结果必须推进一个版本：
+    // 否则服务端认为没有新的修订而拒绝写入，导致反复冲突、同步始终不收敛。
+    if (compareVersions(first.entry.versions, second.entry.versions) == VersionOrder.Equal) {
+        joined = advanceVersion(joined)
+    }
     val entry = SyncManifestEntry(
         merged.id,
         merged.digest(),
@@ -37,6 +53,15 @@ internal fun resolveConflict(first: ConversationRevision, second: ConversationRe
         minOf(first.entry.author, second.entry.author),
     )
     return ConversationRevision(entry, merged)
+}
+
+/** 服务端投影写入使用的伪作者；推进版本时应避开它。 */
+private const val PROJECTION_AUTHOR = ":server-projection"
+
+/** 在版本向量相同时确定性地推进一个普通版本号，使两端各自计算得到同一结果。 */
+private fun advanceVersion(versions: Map<String, Long>): Map<String, Long> {
+    val key = versions.keys.filter { it != PROJECTION_AUTHOR }.minOrNull() ?: return versions
+    return versions + (key to (versions.getValue(key) + 1))
 }
 
 /** 并集合并：两端各自计算必须得到同一结果，因此所有规则都与入参顺序无关。 */

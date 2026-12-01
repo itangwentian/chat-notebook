@@ -47,6 +47,7 @@
 - [x] 6.4 实现自动同步触发（前台、网络可用、本地保存防抖）与指数退避、暂停/退出停止，验证断网后恢复可自动重试、失败原因分类可见。`CloudSyncScheduler` 已接入 `ChatRepository`/`MainActivity`：仅前台且未暂停时运行，`RecordRepository` 提交后 1.5 秒防抖触发，`ConnectivityManager` 网络恢复唤醒，失败按 `cloudFailure` 分类并指数退避（30 秒起、上限 15 分钟）。`CloudSyncSchedulerTest` 覆盖分类与退避上限；退避/暂停状态已在 7.3 的已登录面板中展示。
 - [x] 6.5 补充客户端网络层测试（MockWebServer 覆盖断线、超时、摘要不符、令牌过期、挑战过期、刷新重放），并在 CI/本地 `./gradlew test` 通过。`HttpSyncPeerTest`（清单/协议版本/新建/更新/删除/404/401/409/429）、`HttpCloudApiTest`（含刷新重放保留服务端错误码、断线、读超时）与 `CloudSyncManagerTest`（过期 access 自动刷新、刷新耗尽清会话）覆盖上述场景，`.\gradlew.bat :app:testDebugUnitTest` 全量通过。
 - [x] 6.6 验证云端同步只发送文字：`SyncManifest` 的附件字段被忽略、图片/语音字节不会进入请求，另一设备打开含附件会话时显示“媒体未同步”占位且不影响会话打开。`SyncAttachments.placeholders` 对缺失附件写 `cloud-missing-<sha256>` 占位且不下载，`SyncLibrary.receive(allowMissingAttachments = true)` 保证会话正常落库；`SyncAttachmentsTest` 覆盖占位与本地已有附件复用；图片缩略图/预览、语音与文件行在 7.3 显示“媒体未同步”占位。
+- [x] 6.7 常规增量同步异常时回退基础版全量并集同步：`CloudSyncManager.basicSync` / `basicPlan` 逐会话保留任一端内容、绝不传播删除，复用 `mergeDivergent` 做无条件并集合并，先恢复本地再推送云端，最多 5 轮；身份失效与取消不触发回退。`CloudSyncManagerTest` 覆盖清单读取失败后恢复已删除内容与并集合并两条路径，`data.sync.*` 单测通过。
 
 ## 7. 客户端设置界面与隐私
 
