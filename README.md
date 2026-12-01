@@ -85,7 +85,7 @@
 
 ## 技术栈
 
-Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.3.2（versionCode 27）。
+Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.3.4（versionCode 29）。
 
 云同步服务端位于 `server/`，使用 Node.js 22、TypeScript、Fastify、better-sqlite3 与 zod，可独立构建和测试，不参与 Android 构建。需求与变更由 OpenSpec 管理。
 
@@ -157,6 +157,8 @@ git push
 
 ## 更新记录
 
+- r30 · 2026-12-01：链接抓取改用标准移动浏览器请求头（User-Agent、Accept、Accept-Language），提升按 UA 过滤站点的解析成功率；知乎等要求执行 JS 校验的站点仍可能无法解析。
+- r29 · 2026-12-01：手动发送的文字链接也会解析为标题与简介卡片，成功后可直接点击打开；应用内更新下载改用独立超时并支持在主地址失败时切换另一来源，修复慢网下下载必然失败的问题。
 - r28 · 2026-12-01：查看或导出助记词前必须通过系统身份验证，支持指纹、人脸与锁屏密码，验证成功后才解密展示；编辑与引用提示条改为显示目标消息的正文摘要，内容过长时单行截断。
 - r27 · 2026-12-01：检查更新时同时检测 GitHub 与 Gitee，任一可达且存在新版本即可更新，两端都可用时选择速度更快的下载地址；局域网发现新增子网扫描兜底，修复两台同账户设备一直停留在“正在寻找自己的设备”；云端同步异常时回退基础版并集合并，版本向量相同但内容不同的会话不再导致整次同步失败；服务端改为跳过单条无效消息，不再拒绝整个提交。
 - r26 · 2026-12-01：云端身份备份改为 12 个英文 BIP39 助记词，新设备输入助记词即可恢复并自动登录；移除口令加密恢复文件与二维码。修复链接卡片同步后显示为纯文字，以及设备退出登录后其他设备状态不更新的问题。
