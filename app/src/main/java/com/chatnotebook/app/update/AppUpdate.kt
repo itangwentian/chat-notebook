@@ -14,11 +14,12 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-/** GitHub 上可用的新版本。 */
+/** 可下载的新版本；[fallbackUrl] 用于主地址下载失败时切换到另一来源。 */
 internal data class AppUpdate(
     val version: String,
     val apkUrl: String,
     val sizeBytes: Long,
+    val fallbackUrl: String? = null,
 )
 
 /** 同时检查 GitHub 与 Gitee 的 Release，并下载最新安装包。 */
@@ -28,6 +29,7 @@ internal class AppUpdater(
     private val giteeBranchesEndpoint: String = GITEE_BRANCHES_URL,
     private val giteeContentsEndpoint: String = GITEE_CONTENTS_URL,
     private val latencyProbe: suspend (String) -> Long? = { url -> probeLatency(client, url) },
+    private val downloadClient: OkHttpClient = defaultDownloadClient(),
 ) {
     /**
      * 返回可用的新版本；两个来源都不可达、没有新版本或缺少安装包时返回 null。
@@ -53,7 +55,7 @@ internal class AppUpdater(
                 bestLatency = latency
             }
         }
-        best
+        best.copy(fallbackUrl = sameVersion.firstOrNull { it.apkUrl != best.apkUrl }?.apkUrl)
     }
 
     private fun githubRelease(): AppUpdate? {
@@ -121,7 +123,32 @@ internal class AppUpdater(
         if (target.isFile && update.sizeBytes > 0L && target.length() == update.sizeBytes) {
             return@withContext target
         }
-        client.newCall(Request.Builder().url(update.apkUrl).build()).execute().use { response ->
+        val sources = listOfNotNull(update.apkUrl, update.fallbackUrl).distinct()
+        // 只有一个来源时再重试一次，覆盖瞬时断流；有两个来源时按主、备顺序尝试。
+        val attempts = if (sources.size == 1) sources + sources else sources
+        var lastError: IOException? = null
+        for (source in attempts) {
+            try {
+                downloadFrom(source, target, update, onProgress)
+                return@withContext target
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                lastError = error as? IOException ?: IOException(error.message, error)
+                target.delete()
+            }
+        }
+        throw lastError ?: IOException("下载失败：没有可用的下载地址")
+    }
+
+    private fun downloadFrom(
+        url: String,
+        target: File,
+        update: AppUpdate,
+        onProgress: (Int) -> Unit,
+    ) {
+        onProgress(0)
+        downloadClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
             if (!response.isSuccessful) throw IOException("下载失败：HTTP ${response.code}")
             val body = response.body ?: throw IOException("下载失败：响应为空")
             val total = body.contentLength().takeIf { it > 0 } ?: update.sizeBytes
@@ -147,7 +174,6 @@ internal class AppUpdater(
             }
         }
         if (target.length() <= 0L) throw IOException("下载失败：文件为空")
-        target
     }
 }
 
@@ -172,6 +198,14 @@ private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
     .connectTimeout(3, TimeUnit.SECONDS)
     .readTimeout(5, TimeUnit.SECONDS)
     .callTimeout(10, TimeUnit.SECONDS)
+    .build()
+
+/** 下载大文件不能沿用检查更新时的 10 秒总超时，否则慢网会在下载中途被中断。 */
+private fun defaultDownloadClient(): OkHttpClient = OkHttpClient.Builder()
+    .connectTimeout(15, TimeUnit.SECONDS)
+    .readTimeout(60, TimeUnit.SECONDS)
+    .writeTimeout(60, TimeUnit.SECONDS)
+    .callTimeout(0, TimeUnit.SECONDS)
     .build()
 
 /** 用一次小范围分段请求粗略测量下载耗时，失败时返回 null。 */

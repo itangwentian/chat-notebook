@@ -165,6 +165,51 @@ class AppUpdateTest {
         val update = updater(latency).latest("1.1.5")
 
         assertEquals(giteeUrl, update?.apkUrl)
+        assertEquals(githubUrl, update?.fallbackUrl)
+    }
+
+    @Test
+    fun downloadFallsBackToAlternateSourceWhenPrimaryFails() = runTest {
+        val bytes = ByteArray(1024) { (it % 41).toByte() }
+        routes(
+            "/primary" to MockResponse().setResponseCode(500),
+            "/fallback" to MockResponse().setBody(Buffer().write(bytes)),
+        )
+        val dir = Files.createTempDirectory("update").toFile()
+        val update = AppUpdate(
+            "1.1.6",
+            server.url("/primary").toString(),
+            bytes.size.toLong(),
+            fallbackUrl = server.url("/fallback").toString(),
+        )
+
+        val file = updater().download(update, dir)
+
+        assertTrue(file.readBytes().contentEquals(bytes))
+        assertEquals(2, server.requestCount)
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun downloadRetriesSingleSourceOnceWhenTransferInterrupted() = runTest {
+        val bytes = ByteArray(2048) { (it % 53).toByte() }
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (calls.incrementAndGet() == 1) {
+                    MockResponse().setResponseCode(500)
+                } else {
+                    MockResponse().setBody(Buffer().write(bytes))
+                }
+        }
+        val dir = Files.createTempDirectory("update").toFile()
+        val update = AppUpdate("1.1.6", server.url("/apk").toString(), bytes.size.toLong())
+
+        val file = updater().download(update, dir)
+
+        assertTrue(file.readBytes().contentEquals(bytes))
+        assertEquals(2, server.requestCount)
+        dir.deleteRecursively()
     }
 
     @Test
