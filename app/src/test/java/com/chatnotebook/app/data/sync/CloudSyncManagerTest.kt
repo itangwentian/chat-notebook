@@ -3,6 +3,7 @@ package com.chatnotebook.app.data.sync
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -147,6 +148,19 @@ class CloudSyncManagerTest {
         store.clearTokens()
 
         assertThrows(SyncAuthException::class.java) { runBlocking { manager.sync() } }
+    }
+
+    @Test fun rejectedRefreshClearsSession() = runBlocking {
+        val store = device("rejected-refresh")
+        store.create()
+        val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A")
+        manager.logIn()
+        val originalAccess = requireNotNull(store.tokens()).accessToken
+        server.expireAccessToken(originalAccess)
+        server.invalidateRefreshTokens()
+
+        assertThrows(SyncAuthException::class.java) { runBlocking { manager.sync() } }
+        assertNull(store.tokens())
     }
 
     private fun device(name: String) = CloudIdentityStore(
@@ -348,12 +362,18 @@ class CloudSyncManagerTest {
         }
 
         override fun peer(accessToken: String): SyncPeer {
-            if (accessToken in expired || accessToken !in accessTokens) throw SyncAuthException()
+            if (accessToken in expired || accessToken !in accessTokens) {
+                throw CloudApiException(401, "token_expired", "访问令牌已过期")
+            }
             return MemoryPeer(this)
         }
 
         fun expireAccessToken(token: String) {
             expired += token
+        }
+
+        fun invalidateRefreshTokens() {
+            refreshTokens.clear()
         }
 
         companion object {

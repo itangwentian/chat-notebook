@@ -289,9 +289,26 @@ internal class CloudSyncManager(
         val tokens = identity.tokens() ?: throw SyncAuthException("尚未登录")
         return try {
             block(tokens.accessToken)
-        } catch (error: SyncAuthException) {
-            block(refreshedAccessToken(tokens.accessToken).accessToken)
+        } catch (error: Exception) {
+            if (!error.isExpiredAccessToken()) throw error
+            val refreshed = refreshedAccessToken(tokens.accessToken)
+            try {
+                block(refreshed.accessToken)
+            } catch (retry: Exception) {
+                if (retry.isExpiredAccessToken()) {
+                    identity.clearTokens()
+                    throw SyncAuthException("登录已失效，请重新登录")
+                }
+                throw retry
+            }
         }
+    }
+
+    /** 访问令牌过期在测试假实现中表现为 [SyncAuthException]，真实 HTTP 则是 401 [CloudApiException]。 */
+    private fun Throwable.isExpiredAccessToken(): Boolean = when (this) {
+        is SyncAuthException -> true
+        is CloudApiException -> status == 401 && (code == "token_expired" || code == "token_invalid")
+        else -> false
     }
 
     private suspend fun refreshedAccessToken(failedAccessToken: String): CloudTokens = refreshMutex.withLock {
@@ -301,7 +318,10 @@ internal class CloudSyncManager(
         val response = try {
             api.refresh(current.refreshToken, signature)
         } catch (error: CloudApiException) {
-            if (error.status == 401) identity.clearTokens()
+            if (error.status == 401) {
+                identity.clearTokens()
+                throw SyncAuthException("登录已失效，请重新登录")
+            }
             throw error
         }
         CloudTokens(response.accessToken, response.refreshToken).also(identity::saveTokens)
