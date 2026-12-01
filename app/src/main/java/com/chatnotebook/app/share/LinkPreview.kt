@@ -25,6 +25,8 @@ open class LinkPreview(
             val request = Request.Builder()
                 .url(url)
                 .header("User-Agent", USER_AGENT)
+                .header("Accept", ACCEPT)
+                .header("Accept-Language", ACCEPT_LANGUAGE)
                 .build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@withContext null
@@ -159,7 +161,11 @@ open class LinkPreview(
         private const val DESCRIPTION_LIMIT = 160
         private const val MIN_PARAGRAPH_LENGTH = 20
         private const val USER_AGENT =
-            "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 (KHTML, like Gecko) ChatNotebook"
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+        private const val ACCEPT =
+            "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
+        private const val ACCEPT_LANGUAGE = "zh-CN,zh;q=0.9,en;q=0.8"
 
         private val WHITESPACE = Regex("\\s+")
         private val META_TAG = Regex("<meta\\b[^>]*>", RegexOption.IGNORE_CASE)

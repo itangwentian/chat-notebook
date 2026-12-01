@@ -10,6 +10,7 @@ import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -164,5 +165,19 @@ class LinkPreviewTest {
             .readTimeout(200, TimeUnit.MILLISECONDS)
             .build()
         assertNull(LinkPreview(client).fetch(server.url("/slow").toString()))
+    }
+
+    @Test fun sendsBrowserLikeHeaders() = runBlocking {
+        server.enqueue(MockResponse().setBody("<html><head><title>标题</title></head></html>"))
+
+        LinkPreview().fetch(server.url("/headers").toString())
+
+        val request = server.takeRequest()
+        val userAgent = request.getHeader("User-Agent").orEmpty()
+        assertTrue(userAgent.contains("Mozilla/5.0"))
+        assertTrue(userAgent.contains("Chrome/"))
+        assertTrue(userAgent.contains("Mobile Safari"))
+        assertEquals("zh-CN,zh;q=0.9,en;q=0.8", request.getHeader("Accept-Language"))
+        assertTrue(request.getHeader("Accept").orEmpty().contains("text/html"))
     }
 }
