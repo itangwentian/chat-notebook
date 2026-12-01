@@ -1,8 +1,10 @@
 package com.chatnotebook.app.ui
 
+import android.app.Activity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -19,6 +21,10 @@ import com.chatnotebook.app.data.sync.CloudQuotas
 import com.chatnotebook.app.data.sync.CloudSessionSummary
 import com.chatnotebook.app.data.sync.CloudSyncPhase
 import com.chatnotebook.app.data.sync.CloudSyncStatus
+import com.chatnotebook.app.security.DeviceAuthGate
+import com.chatnotebook.app.security.DeviceAuthResult
+import com.chatnotebook.app.security.requestMnemonic
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -82,6 +88,148 @@ class CloudSyncSettingsTest {
                 )
             }
         }
+    }
+
+    private class FakeGate(private val result: DeviceAuthResult) : DeviceAuthGate {
+        var calls = 0
+
+        override suspend fun authenticate(activity: Activity?): DeviceAuthResult {
+            calls += 1
+            return result
+        }
+    }
+
+    private fun showGated(
+        state: CloudPanelState,
+        gate: DeviceAuthGate,
+        load: () -> List<String>?,
+        recorder: Recorder,
+    ) {
+        compose.setContent {
+            val current = remember { mutableStateOf(state) }
+            val scope = rememberCoroutineScope()
+            MaterialTheme {
+                CloudSyncSection(
+                    state = current.value,
+                    onAcceptNotice = { current.value = current.value.copy(noticeAccepted = true) },
+                    onCreateIdentity = {},
+                    onImportIdentity = {},
+                    inspectMnemonic = bip39::validate,
+                    onViewMnemonic = {
+                        scope.launch {
+                            val access = requestMnemonic(gate, null, current.value.hasMnemonic, load)
+                            access.message?.let { current.value = current.value.copy(message = it) }
+                            access.words?.let { current.value = current.value.copy(mnemonic = it) }
+                        }
+                    },
+                    onDismissMnemonic = {
+                        recorder.dismissedMnemonic = true
+                        current.value = current.value.copy(mnemonic = null)
+                    },
+                    onLogIn = {},
+                    onLogOut = {},
+                    onForgetIdentity = {},
+                    onTogglePause = {},
+                    onSyncNow = {},
+                    onRefreshAccount = {},
+                    onRevokeSessions = {},
+                    onRemoveDevice = {},
+                    onDeleteAccount = {},
+                )
+            }
+        }
+    }
+
+    @Test
+    fun mnemonicIsNotRevealedWhenSystemAuthenticationIsCancelled() {
+        val recorder = Recorder()
+        val gate = FakeGate(DeviceAuthResult.Cancelled)
+        var loads = 0
+        showGated(
+            CloudPanelState(noticeAccepted = true, hasIdentity = true, hasMnemonic = true, accountId = "a"),
+            gate,
+            { loads += 1; List(12) { "word${it + 1}" } },
+            recorder,
+        )
+
+        compose.onNodeWithTag("cloud_view_mnemonic").performClick()
+        compose.waitForIdle()
+
+        assertEquals(1, gate.calls)
+        assertEquals(0, loads)
+        compose.onNodeWithTag("mnemonic_word_1").assertDoesNotExist()
+    }
+
+    @Test
+    fun mnemonicIsRevealedAfterAuthenticationAndDismissalClearsIt() {
+        val recorder = Recorder()
+        val gate = FakeGate(DeviceAuthResult.Success)
+        var loads = 0
+        val words = List(12) { "word${it + 1}" }
+        showGated(
+            CloudPanelState(noticeAccepted = true, hasIdentity = true, hasMnemonic = true, accountId = "a"),
+            gate,
+            { loads += 1; words },
+            recorder,
+        )
+
+        compose.onNodeWithTag("cloud_view_mnemonic").performClick()
+        compose.waitForIdle()
+        assertEquals(1, loads)
+        compose.onNodeWithTag("mnemonic_word_1").assertTextContains("1. word1")
+
+        compose.onNodeWithTag("mnemonic_confirmed").performClick()
+        compose.onNodeWithTag("mnemonic_done").performClick()
+        compose.onNodeWithTag("mnemonic_word_1").assertDoesNotExist()
+
+        compose.onNodeWithTag("cloud_view_mnemonic").performClick()
+        compose.waitForIdle()
+        assertEquals(2, gate.calls)
+    }
+
+    @Test
+    fun unavailableSystemAuthenticationShowsActionableMessage() {
+        val recorder = Recorder()
+        val gate = FakeGate(DeviceAuthResult.Unavailable("请先在系统设置中设置锁屏密码、图案或指纹"))
+        var loads = 0
+        showGated(
+            CloudPanelState(noticeAccepted = true, hasIdentity = true, hasMnemonic = true, accountId = "a"),
+            gate,
+            { loads += 1; List(12) { "word${it + 1}" } },
+            recorder,
+        )
+
+        compose.onNodeWithTag("cloud_view_mnemonic").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("cloud_message")
+            .assertTextContains("请先在系统设置中设置锁屏密码、图案或指纹", substring = true)
+        compose.onNodeWithTag("mnemonic_word_1").assertDoesNotExist()
+        assertEquals(0, loads)
+    }
+
+    @Test
+    fun legacyIdentityDoesNotAskForSystemAuthentication() {
+        val recorder = Recorder()
+        val gate = FakeGate(DeviceAuthResult.Success)
+        var loads = 0
+        showGated(
+            CloudPanelState(
+                noticeAccepted = true,
+                hasIdentity = true,
+                hasMnemonic = false,
+                accountId = "a",
+            ),
+            gate,
+            { loads += 1; List(12) { "word${it + 1}" } },
+            recorder,
+        )
+
+        compose.onNodeWithTag("cloud_view_mnemonic").assertIsNotEnabled()
+
+        assertEquals(0, gate.calls)
+        assertEquals(0, loads)
+        compose.onNodeWithTag("mnemonic_word_1").assertDoesNotExist()
     }
 
     @Test

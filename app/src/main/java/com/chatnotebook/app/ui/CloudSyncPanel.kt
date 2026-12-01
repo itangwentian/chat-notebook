@@ -1,5 +1,6 @@
 package com.chatnotebook.app.ui
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -35,6 +37,9 @@ import com.chatnotebook.app.data.sync.CloudSyncScheduler
 import com.chatnotebook.app.data.sync.CloudSyncStatus
 import com.chatnotebook.app.data.sync.MnemonicValidation
 import com.chatnotebook.app.data.sync.cloudFailure
+import com.chatnotebook.app.security.BiometricDeviceAuthGate
+import com.chatnotebook.app.security.DeviceAuthGate
+import com.chatnotebook.app.security.requestMnemonic
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
@@ -62,8 +67,12 @@ internal data class CloudPanelState(
 )
 
 @Composable
-internal fun CloudSyncPanel(scheduler: CloudSyncScheduler) {
+internal fun CloudSyncPanel(
+    scheduler: CloudSyncScheduler,
+    authGate: DeviceAuthGate = rememberDeviceAuthGate(),
+) {
     val status by scheduler.status.collectAsState()
+    val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
     var noticeAccepted by remember { mutableStateOf(scheduler.noticeAccepted) }
     var hasIdentity by remember { mutableStateOf(scheduler.hasIdentity) }
@@ -155,11 +164,15 @@ internal fun CloudSyncPanel(scheduler: CloudSyncScheduler) {
         },
         inspectMnemonic = scheduler::inspectMnemonic,
         onViewMnemonic = {
-            val words = scheduler.viewMnemonic()
-            if (words == null) {
-                message = "当前身份创建于助记词功能之前，无法查看助记词"
-            } else {
-                mnemonic = words
+            scope.launch {
+                val access = requestMnemonic(
+                    gate = authGate,
+                    activity = activity,
+                    hasMnemonic = scheduler.hasMnemonic,
+                    load = scheduler::viewMnemonic,
+                )
+                access.message?.let { message = it }
+                access.words?.let { mnemonic = it }
             }
         },
         onDismissMnemonic = { mnemonic = null },
@@ -236,6 +249,12 @@ internal fun CloudSyncPanel(scheduler: CloudSyncScheduler) {
             }
         },
     )
+}
+
+@Composable
+private fun rememberDeviceAuthGate(): DeviceAuthGate {
+    val context = LocalContext.current.applicationContext
+    return remember(context) { BiometricDeviceAuthGate(context) }
 }
 
 @Composable

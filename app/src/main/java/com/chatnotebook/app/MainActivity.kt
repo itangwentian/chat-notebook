@@ -13,10 +13,10 @@ import android.provider.Settings
 import android.util.TypedValue
 import android.view.WindowManager
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.core.view.WindowCompat
 import androidx.compose.runtime.LaunchedEffect
@@ -53,7 +53,7 @@ import com.chatnotebook.app.ui.OrganizationResultsScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val repository by lazy { PersistentChatRepository.shared(this) }
 
     /** 通知点击带来的跳转目标，Compose 侧消费后置空。 */
