@@ -135,7 +135,7 @@ private fun AboutSection(
                 ) {
                     Text("聊天笔记", style = MaterialTheme.typography.titleLarge)
                     Text("版本 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
-                    Text("开发者：唐闻天", style = MaterialTheme.typography.bodySmall)
+                    Text("作者：唐闻天", style = MaterialTheme.typography.bodySmall)
                     Text("邮箱：v-vetang@qq.com", style = MaterialTheme.typography.bodySmall)
                     if (icpNumber.isNotBlank()) {
                         Text("备案号：$icpNumber", style = MaterialTheme.typography.bodySmall)
