@@ -86,7 +86,7 @@
 
 ## 技术栈
 
-Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.3.5（versionCode 30）。
+Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.3.7（versionCode 32）。
 
 云同步服务端位于 `server/`，使用 Node.js 22、TypeScript、Fastify、better-sqlite3 与 zod，可独立构建和测试，不参与 Android 构建。需求与变更由 OpenSpec 管理。
 
@@ -158,6 +158,8 @@ git push
 
 ## 更新记录
 
+- r33 · 2026-12-01：修复访问令牌过期后刷新逻辑未生效的问题，云端登录状态会在后台自动续期，不再周期性提示登录失效；只有刷新令牌本身失效时才需要重新登录。
+- r32 · 2026-12-01：删除云端账户前必须通过系统身份验证；链接预览增加校验页识别与 WebView 兜底，遇到「安全验证」页时不再生成错误卡片；分享的附件保留原始文件名与扩展名。
 - r31 · 2026-12-01：链接卡片改为发送或编辑后异步抓取并原地回写，展示与切换对话不再重复请求；轻量请求拿不到标题时用本机 WebView 执行页面脚本兜底（关闭图片、禁止文件访问），失败保持链接原文；修复 Gitee 更新源使用占位标签导致找不到安装包的问题。
 - r30 · 2026-12-01：链接抓取改用标准移动浏览器请求头（User-Agent、Accept、Accept-Language），提升按 UA 过滤站点的解析成功率；知乎等要求执行 JS 校验的站点仍可能无法解析。
 - r29 · 2026-12-01：手动发送的文字链接也会解析为标题与简介卡片，成功后可直接点击打开；应用内更新下载改用独立超时并支持在主地址失败时切换另一来源，修复慢网下下载必然失败的问题。
