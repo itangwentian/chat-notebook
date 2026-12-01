@@ -17,6 +17,7 @@
     <string name="update_available">发现新版本 %1$s</string>
     <string name="update_hint">自动从较快的镜像下载最新安装包，完成后会提示安装。</string>
     <string name="update_action">点击更新</string>
+    <string name="update_install_action">安装更新</string>
     <string name="update_downloading">正在下载… %1$d%%</string>
     <string name="update_download_failed">下载更新失败，请重试</string>
     <string name="update_install_permission">请允许安装未知来源应用后重试</string>

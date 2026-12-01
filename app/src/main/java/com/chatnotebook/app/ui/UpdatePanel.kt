@@ -15,11 +15,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -31,26 +30,43 @@ import com.chatnotebook.app.BuildConfig
 import com.chatnotebook.app.R
 import com.chatnotebook.app.update.AppUpdate
 import com.chatnotebook.app.update.AppUpdater
+import com.chatnotebook.app.update.UpdateDownloadStatus
+import com.chatnotebook.app.update.UpdateDownloads
 import java.io.File
-import kotlinx.coroutines.launch
 
 /**
  * 设置页的更新入口：进入设置时静默检查 GitHub 与 Gitee 的最新版本，
  * 只有至少一端可访问且存在新版本时才显示“点击更新”。
+ * 下载由 [UpdateDownloads] 在进程内持有，退出设置页后继续，再次进入时恢复进度。
  */
 @Composable
 internal fun UpdatePanel(
     checker: suspend () -> AppUpdate? = { AppUpdater().latest(BuildConfig.VERSION_NAME) },
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var update by remember { mutableStateOf<AppUpdate?>(null) }
-    var downloading by remember { mutableStateOf(false) }
-    var progress by remember { mutableIntStateOf(0) }
+    val download by UpdateDownloads.controller.state.collectAsState()
 
     LaunchedEffect(Unit) { update = checker() }
 
-    val available = update ?: return
+    val downloading = download.status == UpdateDownloadStatus.Downloading
+    val ready = download.status == UpdateDownloadStatus.Ready && download.file?.isFile == true
+    // 下载进行中或已完成时优先展示该版本，避免此时检查失败或出现更新版本导致任务“消失”。
+    val available = download.update.takeIf { downloading || ready } ?: update ?: return
+    val downloadReady = ready && download.update?.version == available.version
+    // 只有亲眼看到下载过程才在完成后自动安装；重新进入设置时改为显示“安装更新”。
+    var observedDownloading by remember(available.version) { mutableStateOf(false) }
+    var installLaunched by remember(available.version) { mutableStateOf(false) }
+
+    LaunchedEffect(download.status, available.version) {
+        if (download.status == UpdateDownloadStatus.Downloading) observedDownloading = true
+        val file = download.file
+        if (downloadReady && observedDownloading && !installLaunched && file != null) {
+            installLaunched = true
+            installApk(context, file)
+        }
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -69,31 +85,21 @@ internal fun UpdatePanel(
             Text(stringResource(R.string.update_hint), style = MaterialTheme.typography.bodySmall)
             TextButton(
                 onClick = {
-                    scope.launch {
-                        downloading = true
-                        progress = 0
-                        val result = runCatching {
-                            AppUpdater().download(available, File(context.cacheDir, "updates")) {
-                                progress = it
-                            }
-                        }
-                        downloading = false
-                        result
-                            .onSuccess { installApk(context, it) }
-                            .onFailure {
-                                Toast.makeText(context, R.string.update_download_failed, Toast.LENGTH_SHORT)
-                                    .show()
-                            }
+                    val file = download.file
+                    if (downloadReady && file != null) {
+                        installApk(context, file)
+                    } else {
+                        UpdateDownloads.controller.start(context, available)
                     }
                 },
                 enabled = !downloading,
                 modifier = Modifier.testTag("update_install"),
             ) {
                 Text(
-                    if (downloading) {
-                        stringResource(R.string.update_downloading, progress)
-                    } else {
-                        stringResource(R.string.update_action)
+                    when {
+                        downloading -> stringResource(R.string.update_downloading, download.progress)
+                        downloadReady -> stringResource(R.string.update_install_action)
+                        else -> stringResource(R.string.update_action)
                     },
                 )
             }
