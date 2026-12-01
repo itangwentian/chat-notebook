@@ -50,6 +50,39 @@ class SyncAttachmentsTest {
         assertTrue(prepared.missing.isEmpty())
     }
 
+    @Test fun receivedFileAttachmentKeepsOriginalExtension() = kotlinx.coroutines.runBlocking {
+        val data = "ebook-content".toByteArray()
+        val content = AttachmentContent(sha256(data), data.size.toLong())
+        val written = mutableListOf<String>()
+        val captureStore = object : AttachmentStore {
+            override fun write(name: String, bytes: ByteArray): String {
+                written += name
+                return name
+            }
+            override fun read(name: String): ByteArray = data
+            override fun exists(name: String): Boolean = false
+            override fun delete(name: String) = Unit
+            override fun uri(name: String): Uri? = null
+        }
+        val attachments = SyncAttachments(
+            captureStore,
+            File("build/tmp/cloud-sync-" + System.nanoTime()),
+        )
+        val file = SyncAttachment(
+            id = "a1",
+            kind = "file",
+            mimeType = "application/octet-stream",
+            durationMs = 0,
+            createdAt = 1,
+            content = content,
+            fileName = "三体.azw3",
+        )
+
+        attachments.prepare(listOf(file), emptyMap()) { data.inputStream() }
+
+        assertTrue(written.single().endsWith(".azw3"))
+    }
+
     private fun attachment(id: String, content: AttachmentContent) = SyncAttachment(
         id = id,
         kind = "image",

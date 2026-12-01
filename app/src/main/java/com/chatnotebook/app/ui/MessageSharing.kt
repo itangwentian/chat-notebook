@@ -7,11 +7,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toBitmap
 import com.chatnotebook.app.R
 import com.chatnotebook.app.data.MessageAttachment
 import com.chatnotebook.app.data.MessageRecord
+import com.chatnotebook.app.data.displayFileName
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -139,8 +141,16 @@ internal object MessageSharing {
         return if (family == null) "*/*" else "$family/*"
     }
 
-    private fun extensionOf(attachment: MessageAttachment): String =
-        attachment.relativePath.substringAfterLast('/').substringAfterLast('.', "")
-            .takeIf { it.matches(Regex("[a-zA-Z0-9]{1,10}")) }
+    /** 分享副本的扩展名：文件按原始文件名，图片与录音按 MIME，避免被统一改名为 .jpg。 */
+    private fun extensionOf(attachment: MessageAttachment): String {
+        if (attachment.kind == "file") {
+            return attachment.displayFileName().substringAfterLast('.', "")
+                .takeIf { it.matches(Regex("[a-zA-Z0-9]{1,12}")) }
+                ?.lowercase()
+                ?: "bin"
+        }
+        val fromMime = MimeTypeMap.getSingleton().getExtensionFromMimeType(attachment.mimeType)
+        return fromMime?.takeIf { it.matches(Regex("[a-zA-Z0-9]{1,12}")) }
             ?: if (attachment.kind == "audio") "m4a" else "jpg"
+    }
 }

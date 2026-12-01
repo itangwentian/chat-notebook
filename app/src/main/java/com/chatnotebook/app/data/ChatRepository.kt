@@ -39,6 +39,31 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
 
+internal const val GENERIC_MIME = "application/octet-stream"
+
+/** 分享文件保存时使用的 MIME 与扩展名。 */
+internal data class SharedFileType(val mimeType: String, val extension: String)
+
+/**
+ * 分享方常把电子书等格式标成通用 MIME；此时优先按原始文件名的扩展名保存，
+ * 避免 MIME 反查把 `.azw3` 之类的文件统一改成 `.bin`。
+ */
+internal fun sharedFileType(displayName: String, resolverMime: String?): SharedFileType {
+    val normalizedMime = resolverMime?.takeIf { it.isNotBlank() }
+    val displayExtension = displayName.substringAfterLast('.', "")
+        .takeIf { it.isNotBlank() && it.length <= 12 && it.all(Char::isLetterOrDigit) }
+        ?.lowercase()
+    val extension = displayExtension
+        ?: normalizedMime?.takeIf { it != GENERIC_MIME }
+            ?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+            ?.takeIf { it.isNotBlank() && it != "bin" }
+        ?: "bin"
+    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+        ?: normalizedMime?.takeIf { it != GENERIC_MIME }
+        ?: GENERIC_MIME
+    return SharedFileType(mime, extension)
+}
+
 /** Domain-facing access used by the chat screen; all writes must reach the long-term file first. */
 interface ChatRepository {
     val directoryReady: StateFlow<Boolean>
@@ -449,8 +474,12 @@ class PersistentChatRepository(
             IllegalStateException("请先选择记录目录"),
         )
         try {
-            val mime = appContext.contentResolver.getType(uri)
-                ?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+            val resolverType = appContext.contentResolver.getType(uri)
+            val mime = resolverType?.takeIf { it.startsWith("image/") }
+                ?: queryDisplayName(uri)?.substringAfterLast('.', "")?.lowercase()
+                    ?.let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) }
+                    ?.takeIf { it.startsWith("image/") }
+                ?: "image/jpeg"
             val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
                 ?.takeIf { it.isNotBlank() } ?: "jpg"
             val bytes = appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
@@ -473,12 +502,15 @@ class PersistentChatRepository(
         }
     }
 
-    override fun mimeType(uri: Uri): String? =
-        runCatching { appContext.contentResolver.getType(uri) }.getOrNull()
+    override fun mimeType(uri: Uri): String? {
+        val resolverType = runCatching { appContext.contentResolver.getType(uri) }.getOrNull()
             ?.takeIf { it.isNotBlank() }
-            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(
-                uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase().orEmpty(),
-            )
+        if (resolverType != null && resolverType != GENERIC_MIME) return resolverType
+        // 部分分享方只给通用 MIME，按展示名或路径末段的扩展名重新推断，图片才不会被当成文件。
+        val name = queryDisplayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/')
+        val extension = name?.substringAfterLast('.', "")?.lowercase().orEmpty()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: resolverType
+    }
 
     override suspend fun importFile(uri: Uri): Result<MessageAttachment> = withContext(io) {
         val store = attachmentStore ?: return@withContext Result.failure(
@@ -494,15 +526,7 @@ class PersistentChatRepository(
                 // 少数应用仍以 file:// 分享，查询不到展示名时退回路径末段。
                 ?: uri.lastPathSegment?.substringAfterLast('/')?.trim()?.takeIf { it.isNotBlank() }
                 ?: "文件"
-            val mime = resolver.getType(uri)?.takeIf { it.isNotBlank() }
-                ?: MimeTypeMap.getSingleton()
-                    .getMimeTypeFromExtension(displayName.substringAfterLast('.', "").lowercase())
-                ?: "application/octet-stream"
-            val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
-                ?.takeIf { it.isNotBlank() }
-                ?: displayName.substringAfterLast('.', "")
-                    .takeIf { it.isNotBlank() && it.length <= 12 && it.all(Char::isLetterOrDigit) }
-                ?: "bin"
+            val type = sharedFileType(displayName, resolver.getType(uri))
             val source = File.createTempFile("shared-file-", null, appContext.cacheDir)
             temp = source
             resolver.openInputStream(uri)?.use { input ->
@@ -510,13 +534,13 @@ class PersistentChatRepository(
             } ?: throw IOException("无法读取所选文件")
             require(source.length() > 0L) { "所选文件为空" }
             val id = UUID.randomUUID().toString()
-            val name = reuseOrWrite(store, source, extension)
+            val name = reuseOrWrite(store, source, type.extension)
             Result.success(
                 MessageAttachment(
                     id = id,
                     kind = "file",
                     relativePath = attachmentRelativePath(name),
-                    mimeType = mime,
+                    mimeType = type.mimeType,
                     sizeBytes = source.length(),
                     createdAt = System.currentTimeMillis(),
                     fileName = displayName,

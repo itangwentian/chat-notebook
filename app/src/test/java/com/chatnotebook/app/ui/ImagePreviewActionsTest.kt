@@ -56,6 +56,11 @@ class ImagePreviewActionsTest {
         assertEquals("jpg", imageExtension("attachments/photo", "image/unknown"))
     }
 
+    @Test fun galleryNameRecoversExtensionForLegacyBinAttachment() {
+        assertEquals("jpg", imageExtension("attachments/hash.bin", "image/jpeg"))
+        assertEquals("heic", imageExtension("attachments/hash.bin", "image/heic"))
+    }
+
     @Test fun imageSharingBuildsSingleSendIntent() = runBlocking {
         val source = folder.newFile("source.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
         val context = RuntimeEnvironment.getApplication()

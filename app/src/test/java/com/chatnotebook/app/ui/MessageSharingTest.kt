@@ -73,6 +73,23 @@ class MessageSharingTest {
         assertArrayEquals(audio.relativePath.toByteArray(), filesByUri.getValue(last).readBytes())
     }
 
+    @Test fun sharesFileAttachmentWithOriginalExtension() = runBlocking {
+        val book = MessageAttachment(
+            "a1",
+            "file",
+            "attachments/hash.bin",
+            "application/octet-stream",
+            1,
+            createdAt = 1,
+            fileName = "三体.azw3",
+        )
+
+        val intent = MessageSharing.prepare(context, listOf(message("", book)), ::shareUri, ::sourceUri)
+
+        val uri = intent.clipData!!.getItemAt(0).uri
+        assertTrue(filesByUri.getValue(uri).name.endsWith(".azw3"))
+    }
+
     @Test fun unreadableAttachmentDiscardsPreparedCopies() = runBlocking {
         val cache = File(context.cacheDir, "shared-messages")
         val before = cache.list()?.toSet().orEmpty()

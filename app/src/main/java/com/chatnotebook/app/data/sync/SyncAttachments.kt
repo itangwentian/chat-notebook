@@ -141,14 +141,23 @@ internal class SyncAttachments(private val store: AttachmentStore, private val c
         return name
     }
 
-    private fun extension(item: SyncAttachment): String = when (item.mimeType) {
-        "image/png" -> "png"
-        "image/webp" -> "webp"
-        "image/gif" -> "gif"
-        "image/heic" -> "heic"
-        "image/jpeg" -> "jpg"
-        "audio/mp4", "audio/m4a" -> "m4a"
-        else -> if (item.kind == "audio") "m4a" else "jpg"
+    private fun extension(item: SyncAttachment): String {
+        if (item.kind == "file") {
+            // 文件附件沿用原始文件名的扩展名，避免电子书等格式在对端被存成 .bin。
+            return item.fileName.substringAfterLast('.', "")
+                .takeIf { it.isNotBlank() && it.length <= 12 && it.all(Char::isLetterOrDigit) }
+                ?.lowercase()
+                ?: "bin"
+        }
+        return when (item.mimeType) {
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            "image/gif" -> "gif"
+            "image/heic" -> "heic"
+            "image/jpeg" -> "jpg"
+            "audio/mp4", "audio/m4a" -> "m4a"
+            else -> if (item.kind == "audio") "m4a" else "jpg"
+        }
     }
 }
 

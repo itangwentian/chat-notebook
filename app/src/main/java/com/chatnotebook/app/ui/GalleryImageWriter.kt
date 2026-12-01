@@ -88,12 +88,14 @@ internal fun galleryImageName(relativePath: String, mimeType: String, time: Long
 /** Extension from the attachment path, falling back to the MIME type. */
 internal fun imageExtension(relativePath: String, mimeType: String): String {
     val fromPath = relativePath.substringAfterLast('/').substringAfterLast('.', "")
-        .takeIf { it.matches(Regex("[a-zA-Z0-9]{1,10}")) }
+        .takeIf { it.matches(Regex("[a-zA-Z0-9]{1,10}")) && !it.equals("bin", ignoreCase = true) }
     if (fromPath != null) return fromPath.lowercase(Locale.US)
+    // 旧附件可能存成 .bin，按 MIME 还原正确扩展名，避免保存到相册后无法预览。
     return when (mimeType.lowercase(Locale.US)) {
         "image/png" -> "png"
         "image/webp" -> "webp"
         "image/gif" -> "gif"
+        "image/heic", "image/heif" -> "heic"
         else -> "jpg"
     }
 }

@@ -40,6 +40,7 @@ import com.chatnotebook.app.share.SharedContent
 import com.chatnotebook.app.share.SharedPayload
 import com.chatnotebook.app.share.WebViewLinkPreview
 import com.chatnotebook.app.ui.AppBackHandler
+import com.chatnotebook.app.ui.AttachmentOpening
 import com.chatnotebook.app.ui.ChatActions
 import com.chatnotebook.app.ui.ChatScreen
 import com.chatnotebook.app.ui.ChatViewModel
@@ -271,28 +272,16 @@ class MainActivity : FragmentActivity() {
                             .onFailure { showToast(R.string.share_image_failed) }
                     }
                 }
-                val attachmentViewIntent: (MessageAttachment) -> Intent? = { attachment ->
-                    val uri = model.attachmentUri(attachment.relativePath)
-                    if (uri == null) {
-                        null
-                    } else {
-                        val mime = attachment.mimeType
-                            .takeIf { it.isNotBlank() && it != "application/octet-stream" }
-                            ?: "*/*"
-                        Intent(Intent.ACTION_VIEW)
-                            .setDataAndType(uri, mime)
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                }
                 val openAttachmentWithOtherApp: (MessageAttachment) -> Unit = { attachment ->
-                    val intent = attachmentViewIntent(attachment)
-                    if (intent == null) {
-                        model.showNotice(getString(R.string.open_file_failed))
-                    } else {
+                    scope.launch {
                         runCatching {
-                            startActivity(
-                                Intent.createChooser(intent, getString(R.string.open_with_other_app)),
-                            )
+                            AttachmentOpening.prepare(applicationContext, attachment, model::attachmentUri)
+                        }.onSuccess { intent ->
+                            runCatching {
+                                startActivity(
+                                    Intent.createChooser(intent, getString(R.string.open_with_other_app)),
+                                )
+                            }.onFailure { model.showNotice(getString(R.string.open_file_failed)) }
                         }.onFailure { model.showNotice(getString(R.string.open_file_failed)) }
                     }
                 }
