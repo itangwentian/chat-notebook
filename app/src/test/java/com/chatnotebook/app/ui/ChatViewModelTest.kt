@@ -381,6 +381,79 @@ class ChatViewModelTest {
         assertEquals("https://example.com/a", message.currentContent)
     }
 
+    @Test fun linkPreviewDoesNotBlockSendingAndUpdatesSameMessage() = runTest {
+        val card = LinkCardRecord("https://example.com/a", "示例文章", "example.com")
+        val preview = GatedLinkPreview(card)
+        val linked = ChatViewModel(repository, preview)
+        linked.createSession()
+        linked.updateInput(card.url)
+
+        linked.send()
+        advanceUntilIdle()
+
+        assertEquals(1, linked.uiState.value.messages.size)
+        assertNull(linked.uiState.value.messages.single().linkCard)
+        assertEquals(card.url, linked.uiState.value.messages.single().currentContent)
+        assertEquals(1, preview.calls)
+
+        preview.gate.complete(Unit)
+        advanceUntilIdle()
+
+        val message = linked.uiState.value.messages.single()
+        assertEquals(card, message.linkCard)
+        assertEquals(1, linked.uiState.value.messages.size)
+        assertEquals(1, repository.updatedLinkCards.size)
+    }
+
+    @Test fun editingLinkRefetchesOnlyWhenLinkChanges() = runTest {
+        val preview = UrlLinkPreview()
+        val linked = ChatViewModel(repository, preview)
+        linked.createSession()
+        linked.updateInput("https://example.com/a")
+        linked.send()
+        advanceUntilIdle()
+        assertEquals(listOf("https://example.com/a"), preview.fetched)
+
+        linked.requestEdit(linked.uiState.value.messages.single())
+        linked.updateInput("看看 https://example.com/a")
+        linked.send()
+        advanceUntilIdle()
+        assertEquals(1, preview.fetched.size)
+        assertEquals("https://example.com/a", linked.uiState.value.messages.single().linkCard?.url)
+
+        linked.requestEdit(linked.uiState.value.messages.single())
+        linked.updateInput("https://example.com/b")
+        linked.send()
+        advanceUntilIdle()
+        assertEquals(listOf("https://example.com/a", "https://example.com/b"), preview.fetched)
+        assertEquals("https://example.com/b", linked.uiState.value.messages.single().linkCard?.url)
+
+        linked.requestEdit(linked.uiState.value.messages.single())
+        linked.updateInput("没有链接了")
+        linked.send()
+        advanceUntilIdle()
+        assertEquals(2, preview.fetched.size)
+        assertNull(linked.uiState.value.messages.single().linkCard)
+    }
+
+    @Test fun displayingMessagesDoesNotFetchLinkPreview() = runTest {
+        val preview = UrlLinkPreview()
+        val linked = ChatViewModel(repository, preview)
+        linked.createSession()
+        val firstSession = linked.uiState.value.activeSessionId!!
+        linked.updateInput("https://example.com/a")
+        linked.send()
+        advanceUntilIdle()
+        assertEquals(1, preview.fetched.size)
+
+        linked.createSession()
+        advanceUntilIdle()
+        linked.selectSession(firstSession)
+        advanceUntilIdle()
+
+        assertEquals(1, preview.fetched.size)
+    }
+
     @Test fun sendingMessageRequestsScrollToLatest() = runTest {
         model.createSession()
         val before = model.uiState.value.scrollSignal
@@ -1419,6 +1492,36 @@ private class FakeChatRepository : ChatRepository {
         return id
     }
 
+    val updatedLinkCards = mutableListOf<Pair<String, LinkCardRecord>>()
+
+    override suspend fun updateLinkCard(messageId: String, linkCard: LinkCardRecord) {
+        updatedLinkCards += messageId to linkCard
+        messageState.update { messages ->
+            messages.map {
+                if (it.id == messageId && !it.isDeleted && it.linkCard == null) {
+                    it.copy(linkCard = linkCard)
+                } else {
+                    it
+                }
+            }
+        }
+    }
+
+    val replacedLinkCards = mutableListOf<Pair<String, LinkCardRecord?>>()
+
+    override suspend fun replaceLinkCard(messageId: String, linkCard: LinkCardRecord?) {
+        replacedLinkCards += messageId to linkCard
+        messageState.update { messages ->
+            messages.map {
+                if (it.id == messageId && !it.isDeleted) {
+                    it.copy(linkCard = linkCard?.takeIf { card -> it.currentContent.contains(card.url) })
+                } else {
+                    it
+                }
+            }
+        }
+    }
+
     override suspend fun importImage(uri: Uri): Result<MessageAttachment> {
         if (importImageFailure) return Result.failure(IOException("导入失败"))
         val id = "attachment${++counter}"
@@ -1469,5 +1572,27 @@ private class FakeLinkPreview(
     override suspend fun fetch(url: String): LinkCardRecord? {
         fetched += url
         return card
+    }
+}
+
+private class GatedLinkPreview(
+    private val card: LinkCardRecord?,
+) : LinkPreview() {
+    val gate = CompletableDeferred<Unit>()
+    var calls = 0
+
+    override suspend fun fetch(url: String): LinkCardRecord? {
+        calls += 1
+        gate.await()
+        return card
+    }
+}
+
+private class UrlLinkPreview : LinkPreview() {
+    val fetched = mutableListOf<String>()
+
+    override suspend fun fetch(url: String): LinkCardRecord? {
+        fetched += url
+        return LinkCardRecord(url, "标题 $url", "example.com")
     }
 }

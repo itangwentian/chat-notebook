@@ -11,6 +11,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+/** 可替换的链接卡片抓取器：先 HTTP，必要时再交给执行脚本的兜底实现。 */
+fun interface LinkPreviewFetcher {
+    suspend fun fetch(url: String): LinkCardRecord?
+}
+
 /**
  * 同步抓取网页标题、站点名与简介，用于生成链接卡片。
  * 只读取响应前 64KB；抓取失败或页面没有可用的标题/简介时返回 null，
@@ -18,8 +23,8 @@ import okhttp3.Request
  */
 open class LinkPreview(
     private val client: OkHttpClient = defaultClient(),
-) {
-    open suspend fun fetch(url: String): LinkCardRecord? = withContext(Dispatchers.IO) {
+) : LinkPreviewFetcher {
+    override suspend fun fetch(url: String): LinkCardRecord? = withContext(Dispatchers.IO) {
         val siteName = url.toHttpUrlOrNull()?.host.orEmpty()
         try {
             val request = Request.Builder()

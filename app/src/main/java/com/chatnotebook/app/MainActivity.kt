@@ -35,8 +35,10 @@ import com.chatnotebook.app.data.PersistentChatRepository
 import com.chatnotebook.app.data.SessionDocumentBlocks
 import com.chatnotebook.app.reminder.ReminderNotifications
 import com.chatnotebook.app.reminder.ReminderScheduler
+import com.chatnotebook.app.share.LinkPreviewService
 import com.chatnotebook.app.share.SharedContent
 import com.chatnotebook.app.share.SharedPayload
+import com.chatnotebook.app.share.WebViewLinkPreview
 import com.chatnotebook.app.ui.AppBackHandler
 import com.chatnotebook.app.ui.ChatActions
 import com.chatnotebook.app.ui.ChatScreen
@@ -55,6 +57,9 @@ import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
     private val repository by lazy { PersistentChatRepository.shared(this) }
+
+    /** 链接卡片抓取：轻量 HTTP 优先，脚本校验页再用 WebView 兜底。 */
+    private val linkPreview by lazy { LinkPreviewService(fallback = WebViewLinkPreview(this)) }
 
     /** 通知点击带来的跳转目标，Compose 侧消费后置空。 */
     private val notificationRoute = MutableStateFlow<ReminderNotifications.Route?>(null)
@@ -182,7 +187,7 @@ class MainActivity : FragmentActivity() {
                     )
                 } else {
                 val model: ChatViewModel = viewModel(
-                    factory = ChatViewModel.factory(repository),
+                    factory = ChatViewModel.factory(repository, linkPreview),
                 )
                 val state by model.uiState.collectAsState()
                 val incomingRoute by notificationRoute.collectAsState()

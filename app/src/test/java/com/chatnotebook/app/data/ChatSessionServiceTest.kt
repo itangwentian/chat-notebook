@@ -3,6 +3,7 @@ package com.chatnotebook.app.data
 import androidx.room.Room
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -232,6 +233,62 @@ class ChatSessionServiceTest {
         } finally {
             database.close()
         }
+    }
+
+    @Test fun linkCardUpdateSkipsExistingCardAndDeletedMessage() = runBlocking {
+        val store = MemorySnapshotStore()
+        val database = newDatabase()
+        val repository = RecordRepository(store, database)
+        repository.ensureWritable()
+        var counter = 0
+        val service = ChatSessionService(repository, now = { 100L }, newId = { "id${++counter}" })
+        val session = service.create("链接")
+        val messageId = service.send(session, "https://example.com/a")!!
+        val card = LinkCardRecord("https://example.com/a", "示例", "example.com")
+
+        service.updateLinkCard(messageId, card)
+        assertEquals(card, repository.current().messages.single { it.id == messageId }.linkCard)
+
+        val replacement = LinkCardRecord("https://example.com/a", "另一个标题", "example.com")
+        service.updateLinkCard(messageId, replacement)
+        assertEquals(card, repository.current().messages.single { it.id == messageId }.linkCard)
+
+        service.deleteMessages(setOf(messageId))
+        service.updateLinkCard(messageId, replacement)
+        val deleted = repository.current().messages.single { it.id == messageId }
+        assertTrue(deleted.isDeleted)
+        assertEquals(card, deleted.linkCard)
+        database.close()
+    }
+
+    @Test fun linkCardReplaceFollowsEditedContent() = runBlocking {
+        val store = MemorySnapshotStore()
+        val database = newDatabase()
+        val repository = RecordRepository(store, database)
+        repository.ensureWritable()
+        var counter = 0
+        val service = ChatSessionService(repository, now = { 100L }, newId = { "id${++counter}" })
+        val session = service.create("链接")
+        val messageId = service.send(session, "https://example.com/a")!!
+        val card = LinkCardRecord("https://example.com/a", "示例", "example.com")
+        service.updateLinkCard(messageId, card)
+
+        service.edit(messageId, "没有链接")
+        service.replaceLinkCard(messageId, null)
+        assertNull(repository.current().messages.single { it.id == messageId }.linkCard)
+
+        service.replaceLinkCard(messageId, card)
+        assertNull(repository.current().messages.single { it.id == messageId }.linkCard)
+
+        service.edit(messageId, "https://example.com/a")
+        service.replaceLinkCard(messageId, card)
+        assertEquals(card, repository.current().messages.single { it.id == messageId }.linkCard)
+
+        val secondId = service.send(session, "https://example.com/c")!!
+        service.edit(secondId, "已改掉链接")
+        service.updateLinkCard(secondId, LinkCardRecord("https://example.com/c", "迟到", "example.com"))
+        assertNull(repository.current().messages.single { it.id == secondId }.linkCard)
+        database.close()
     }
 
     private fun newDatabase(): RecordDatabase =

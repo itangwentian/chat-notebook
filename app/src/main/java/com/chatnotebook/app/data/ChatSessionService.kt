@@ -184,6 +184,43 @@ class ChatSessionService(
         }
     }
 
+    /** 抓取完成后回写链接卡片；消息已删除、已有卡片或正文已不含该链接时保持原样。 */
+    suspend fun updateLinkCard(messageId: String, linkCard: LinkCardRecord) {
+        records.update { before ->
+            val message = before.messages.firstOrNull { it.id == messageId } ?: return@update before
+            if (message.isDeleted || message.linkCard != null) return@update before
+            if (!message.currentContent.contains(linkCard.url)) return@update before
+            val time = now()
+            before.copy(
+                sessions = before.sessions.map {
+                    if (it.id == message.sessionId) it.copy(updatedAt = time) else it
+                },
+                messages = before.messages.map {
+                    if (it.id == messageId) it.copy(linkCard = linkCard, updatedAt = time) else it
+                },
+            )
+        }
+    }
+
+    /** 编辑后按新正文替换或清除卡片；正文不再包含卡片链接时清除。 */
+    suspend fun replaceLinkCard(messageId: String, linkCard: LinkCardRecord?) {
+        records.update { before ->
+            val message = before.messages.firstOrNull { it.id == messageId } ?: return@update before
+            if (message.isDeleted) return@update before
+            val next = linkCard?.takeIf { message.currentContent.contains(it.url) }
+            if (message.linkCard == next) return@update before
+            val time = now()
+            before.copy(
+                sessions = before.sessions.map {
+                    if (it.id == message.sessionId) it.copy(updatedAt = time) else it
+                },
+                messages = before.messages.map {
+                    if (it.id == messageId) it.copy(linkCard = next, updatedAt = time) else it
+                },
+            )
+        }
+    }
+
     suspend fun deleteMessages(messageIds: Set<String>) {
         if (messageIds.isEmpty()) return
         records.update { before ->

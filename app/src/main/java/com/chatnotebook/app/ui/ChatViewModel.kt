@@ -20,6 +20,7 @@ import com.chatnotebook.app.data.SessionDocumentRecord
 import com.chatnotebook.app.data.SessionRecord
 import com.chatnotebook.app.reminder.LocalReminderSuggestion
 import com.chatnotebook.app.share.LinkPreview
+import com.chatnotebook.app.share.LinkPreviewFetcher
 import com.chatnotebook.app.share.SharedContent
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -147,7 +148,7 @@ private fun ChatUiState.switchToSession(id: String?, title: String = DEFAULT_CHA
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModel(
     private val repository: ChatRepository,
-    private val linkPreview: LinkPreview = LinkPreview(),
+    private val linkPreview: LinkPreviewFetcher = LinkPreview(),
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(
         ChatUiState(
@@ -768,12 +769,11 @@ class ChatViewModel(
                 _uiState.update { it.copy(input = draft.text, notice = reason) }
                 return@runAction
             }
-            val linkCard = draft.text
+            val linkUrl = draft.text
                 .takeIf { attachments.isEmpty() }
                 ?.let(SharedContent::linkInText)
-                ?.let { url -> linkPreview.fetch(url) }
             val sentId = try {
-                repository.sendMessage(sessionId, draft.text, attachments, null, linkCard)
+                repository.sendMessage(sessionId, draft.text, attachments, null, null)
             } catch (error: Exception) {
                 _uiState.update { state ->
                     state.copy(
@@ -795,7 +795,10 @@ class ChatViewModel(
                 if (failedFiles > 0) add("有 $failedFiles 个文件未能导入")
             }
             if (notes.isNotEmpty()) showNotice(notes.joinToString("；"))
-            if (sentId != null) requestReminderSuggestion(sentId)
+            if (sentId != null) {
+                linkUrl?.let { attachLinkCard(sentId, it) }
+                requestReminderSuggestion(sentId)
+            }
         }
     }
 
@@ -822,6 +825,7 @@ class ChatViewModel(
             if (editing != null) {
                 repository.editMessage(editing.id, text)
                 removeReminderSuggestion(editing.id)
+                refreshLinkCardAfterEdit(editing, text)
                 _uiState.update { state ->
                     if (state.activeSessionId == current.activeSessionId && state.editing?.id == editing.id && state.input == text) {
                         state.copy(input = "", editing = null, quoteTarget = null, revealedMessageId = null)
@@ -830,10 +834,9 @@ class ChatViewModel(
                     }
                 }
             } else {
-                // 手动输入的超链接也尝试抓取标题与简介：解析成功就换成卡片，
-                // 失败时 linkCard 为 null，气泡继续显示用户输入的链接原文。
-                val linkCard = if (attachments.isEmpty()) {
-                    SharedContent.linkInText(text)?.let { url -> linkPreview.fetch(url) }
+                // 链接卡片异步抓取：消息先落库显示，抓取成功后原地回写，失败保留原文。
+                val linkUrl = if (attachments.isEmpty()) {
+                    SharedContent.linkInText(text)
                 } else {
                     null
                 }
@@ -853,7 +856,7 @@ class ChatViewModel(
                     pendingScroll = PendingScroll(sessionId, _uiState.value.messages.size + 1)
                 }
                 val sentId = try {
-                    repository.sendMessage(sessionId, text, attachments, quoteTarget?.id, linkCard)
+                    repository.sendMessage(sessionId, text, attachments, quoteTarget?.id, null)
                 } catch (error: Exception) {
                     pendingScroll = null
                     throw error
@@ -872,7 +875,39 @@ class ChatViewModel(
                         state
                     }
                 }
-                if (sentId != null) requestReminderSuggestion(sentId)
+                if (sentId != null) {
+                    linkUrl?.let { attachLinkCard(sentId, it) }
+                    requestReminderSuggestion(sentId)
+                }
+            }
+        }
+    }
+
+    /** 抓取链接卡片并在成功后回写同一条消息；失败或消息已删除时静默结束。 */
+    private fun attachLinkCard(messageId: String, url: String) {
+        viewModelScope.launch {
+            val card = linkPreview.fetch(url) ?: return@launch
+            runCatching { repository.updateLinkCard(messageId, card) }
+        }
+    }
+
+    /**
+     * 编辑后按新正文刷新卡片：链接未变时沿用已有卡片，不再请求；
+     * 链接变化时重新抓取，正文去掉链接时清除卡片。
+     */
+    private fun refreshLinkCardAfterEdit(message: MessageRecord, text: String) {
+        val url = text.takeIf { message.attachments.isEmpty() }?.let(SharedContent::linkInText)
+        when {
+            url == null -> if (message.linkCard != null) {
+                viewModelScope.launch {
+                    runCatching { repository.replaceLinkCard(message.id, null) }
+                }
+            }
+
+            message.linkCard?.url == url -> Unit
+            else -> viewModelScope.launch {
+                val card = linkPreview.fetch(url)
+                runCatching { repository.replaceLinkCard(message.id, card) }
             }
         }
     }
@@ -1165,9 +1200,13 @@ class ChatViewModel(
         }
 
     companion object {
-        fun factory(repository: ChatRepository) = object : ViewModelProvider.Factory {
+        fun factory(
+            repository: ChatRepository,
+            linkPreview: LinkPreviewFetcher = LinkPreview(),
+        ) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = ChatViewModel(repository) as T
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                ChatViewModel(repository, linkPreview) as T
         }
     }
 }

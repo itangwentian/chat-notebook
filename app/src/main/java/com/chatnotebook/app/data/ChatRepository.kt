@@ -92,6 +92,10 @@ interface ChatRepository {
     suspend fun deleteAttachment(relativePath: String)
     fun attachmentUri(relativePath: String): Uri?
     suspend fun editMessage(messageId: String, text: String)
+    /** 抓取完成后把链接卡片回写到已有消息；消息已删除或已有卡片时不写入。 */
+    suspend fun updateLinkCard(messageId: String, linkCard: LinkCardRecord)
+    /** 编辑后替换或清除链接卡片；传 null 表示正文已不含链接。 */
+    suspend fun replaceLinkCard(messageId: String, linkCard: LinkCardRecord?)
     suspend fun deleteMessages(messageIds: Set<String>)
     suspend fun mergeMessages(sessionId: String, messageIds: Set<String>): String
     suspend fun forwardMessages(sourceSessionId: String, messageIds: Set<String>, targetSessionId: String): Int
@@ -574,6 +578,14 @@ class PersistentChatRepository(
 
     override suspend fun editMessage(messageId: String, text: String) = withContext(io) {
         chat().edit(messageId, text)
+    }
+
+    override suspend fun updateLinkCard(messageId: String, linkCard: LinkCardRecord) = withContext(io) {
+        chat().updateLinkCard(messageId, linkCard)
+    }
+
+    override suspend fun replaceLinkCard(messageId: String, linkCard: LinkCardRecord?) = withContext(io) {
+        chat().replaceLinkCard(messageId, linkCard)
     }
 
     override suspend fun deleteMessages(messageIds: Set<String>) = withContext(io) {
