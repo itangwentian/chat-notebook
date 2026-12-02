@@ -53,7 +53,7 @@
 
 ### 局域网同步
 
-- 两台设备登录同一云端账户后，在同一局域网内通过 Wi-Fi 多播自动发现并互信，无需扫码配对；连接使用同一账户私钥加密，服务器只同步设备注册表与在线状态。
+- 两台设备登录同一云端账户后，在同一局域网内通过 mDNS 发现与子网扫描双通道自动发现并互信，无需扫码配对；路由器屏蔽多播时子网扫描仍可生效。连接使用同一账户私钥加密，服务器只同步设备注册表与在线状态。
 - 两端打开应用时自动交换新增与变更的对话、删除标记和缺失附件。
 - 初次同步保留双方已有笔记；并发编辑按并集合并到同一对话，删除优先且不生成冲突副本。
 - 图片、语音等附件字节只在设备之间直接传输，绝不上传服务器；云端只同步文字与附件元数据。
@@ -86,7 +86,7 @@
 
 ## 技术栈
 
-Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.3.7（versionCode 32）。
+Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.3.10（versionCode 35）。
 
 云同步服务端位于 `server/`，使用 Node.js 22、TypeScript、Fastify、better-sqlite3 与 zod，可独立构建和测试，不参与 Android 构建。需求与变更由 OpenSpec 管理。
 
@@ -130,7 +130,6 @@ npm test
 - `server/`：云同步服务端，`src/` 为源码、`test/` 为测试与契约样例、`docs/` 为 API 与部署文档、`deploy/` 为 systemd 与反向代理示例、`scripts/` 为备份脚本；可独立构建。
 - `openspec/specs/`：当前需求规范；`openspec/changes/`：进行中的变更与归档。
 - `.agents/skills/`：OpenSpec 工作流技能。
-- `ABOUT.md`：产品介绍与主要更新记录。
 
 OpenSpec 需要 Node.js 22.12.0 或更高版本，使用固定版本、无需全局安装：
 
@@ -158,6 +157,9 @@ git push
 
 ## 更新记录
 
+- r36 · 2026-12-01：整理页面不再显示「本地整理」标识，原有整理与导出功能保持不变。
+- r35 · 2026-12-01：Gitee 更新源查询分支列表时取满一页，避免版本累积后漏检最新版本。
+- r34 · 2026-12-01：应用更新下载任务移出设置界面作用域，退出设置后仍持续下载，重新进入可恢复进度；服务端刷新令牌默认有效期调整为 10 年。
 - r33 · 2026-12-01：修复访问令牌过期后刷新逻辑未生效的问题，云端登录状态会在后台自动续期，不再周期性提示登录失效；只有刷新令牌本身失效时才需要重新登录。
 - r32 · 2026-12-01：删除云端账户前必须通过系统身份验证；链接预览增加校验页识别与 WebView 兜底，遇到「安全验证」页时不再生成错误卡片；分享的附件保留原始文件名与扩展名。
 - r31 · 2026-12-01：链接卡片改为发送或编辑后异步抓取并原地回写，展示与切换对话不再重复请求；轻量请求拿不到标题时用本机 WebView 执行页面脚本兜底（关闭图片、禁止文件访问），失败保持链接原文；修复 Gitee 更新源使用占位标签导致找不到安装包的问题。
