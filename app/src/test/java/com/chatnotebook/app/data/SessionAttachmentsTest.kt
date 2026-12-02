@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SessionAttachmentsTest {
-    @Test fun preservesPathsReferencedByAnyMessageInRemainingSessions() {
+    @Test fun removesPathsOnlyReferencedByDeletedMessages() {
         val deletedMessages = listOf(
             message("source", "unique", "shared", "soft-deleted", "duplicate"),
             message("source", "duplicate", "deleted-session", deleted = true),
@@ -22,8 +22,14 @@ class SessionAttachmentsTest {
             ),
         )
 
+        // 已软删除消息不再显示为气泡，其附件也不再视为被引用。
         assertEquals(
-            setOf("attachments/unique.jpg", "attachments/duplicate.jpg", "attachments/deleted-session.jpg"),
+            setOf(
+                "attachments/unique.jpg",
+                "attachments/duplicate.jpg",
+                "attachments/deleted-session.jpg",
+                "attachments/soft-deleted.jpg",
+            ),
             unusedSessionAttachmentPaths(deletedMessages, remaining),
         )
     }

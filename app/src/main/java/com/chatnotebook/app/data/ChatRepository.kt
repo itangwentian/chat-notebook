@@ -3,6 +3,7 @@ package com.chatnotebook.app.data
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
@@ -259,6 +260,8 @@ class PersistentChatRepository(
             }
             try {
                 open(uri)
+                runCatching { cleanupOrphanAttachments() }
+                    .onFailure { Log.w("ChatNotebook", "清理无引用附件失败", it) }
                 true
             } catch (error: Exception) {
                 Log.w("ChatNotebook", "恢复记录目录失败：$saved", error)
@@ -277,6 +280,20 @@ class PersistentChatRepository(
 
     override suspend fun renameSession(id: String, title: String) = withContext(io) {
         chat().rename(id, title)
+    }
+
+    /** 启动恢复目录后清理历史上不再被任何未删除气泡引用的附件文件。 */
+    private suspend fun cleanupOrphanAttachments() {
+        val store = attachmentStore ?: return
+        val repository = records ?: return
+        val referenced = referencedAttachmentPaths(repository.current())
+            .map(::attachmentFileName)
+            .toSet()
+        store.list().forEach { name ->
+            if (name == MediaStore.MEDIA_IGNORE_FILENAME || name in referenced) return@forEach
+            runCatching { store.delete(name) }
+                .onFailure { Log.w("ChatNotebook", "清理无引用附件失败：$name", it) }
+        }
     }
 
     override suspend fun deleteSession(id: String) = withContext(io) {
@@ -613,7 +630,12 @@ class PersistentChatRepository(
     }
 
     override suspend fun deleteMessages(messageIds: Set<String>) = withContext(io) {
-        chat().deleteMessages(messageIds)
+        lock.withLock {
+            chat().deleteMessages(messageIds) { name ->
+                val store = attachmentStore ?: throw IOException("记录目录不可用")
+                store.delete(name)
+            }
+        }
     }
 
     override suspend fun mergeMessages(sessionId: String, messageIds: Set<String>): String = withContext(io) {

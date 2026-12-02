@@ -272,7 +272,7 @@ class RecordRepositoryTest {
         val service = ChatSessionService(repository)
         service.markOpened("a")
         assertEquals(first.revisions, repository.startSyncTracking("phone-a").revisions)
-        service.deleteMessages(setOf("one"))
+        service.deleteMessages(setOf("one")) { }
         val softDeleted = repository.startSyncTracking("phone-a").revisions.getValue("a")
         assertEquals(mapOf(first.localDevice to 2L), softDeleted.versions)
         service.delete("a") { error("no attachments") }
@@ -451,7 +451,7 @@ class RecordRepositoryTest {
             }
 
             round()
-            ChatSessionService(repository).deleteMessages(setOf("one"))
+            ChatSessionService(repository).deleteMessages(setOf("one")) { }
             ChatSessionService(second).edit("two", "乙改")
             round()
 

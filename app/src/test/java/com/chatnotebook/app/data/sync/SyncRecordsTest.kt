@@ -1,10 +1,12 @@
 package com.chatnotebook.app.data.sync
 
 import com.chatnotebook.app.data.AiResultRecord
+import com.chatnotebook.app.data.EditRecord
 import com.chatnotebook.app.data.LinkCardRecord
 import com.chatnotebook.app.data.LlmConfigRecord
 import com.chatnotebook.app.data.MessageAttachment
 import com.chatnotebook.app.data.MessageRecord
+import com.chatnotebook.app.data.QuoteRecord
 import com.chatnotebook.app.data.RecordPayload
 import com.chatnotebook.app.data.ReminderRecord
 import com.chatnotebook.app.data.SessionDocumentRecord
@@ -108,6 +110,41 @@ class SyncRecordsTest {
         assertEquals(ordered.reminders, ordered.toSession { error("no attachments") }.reminders)
         assertEquals(message.id, ordered.reminders.single { it.id == "r1" }.messageId)
         assertNull(ordered.reminders.single { it.id == "r2" }.messageId)
+    }
+
+    @Test fun deletedMessagesSyncOnlyTombstones() {
+        val attachment = MessageAttachment("image-id", "image", "attachments/a.png", "image/png", 3, createdAt = 2)
+        val deleted = message.copy(
+            id = "deleted",
+            rawContent = "要删除的正文",
+            currentContent = "要删除的现文",
+            isDeleted = true,
+            attachments = listOf(attachment),
+            linkCard = LinkCardRecord("https://example.com", "标题", "example.com"),
+        )
+        val payload = RecordPayload(
+            sessions = listOf(session),
+            messages = listOf(
+                message,
+                deleted,
+                message.copy(id = "reply", rawContent = "收到", currentContent = "收到"),
+            ),
+            quotes = listOf(QuoteRecord("reply", "deleted", "要删除的正文")),
+            editHistory = listOf(EditRecord("deleted", 1, 2, "要删除的旧文", "要删除的现文", 3)),
+        )
+
+        // 已删除消息的附件不再读取或上传。
+        val wire = project(payload) { error("deleted attachments must not be read") }
+
+        val tombstone = wire.messages.single { it.id == "deleted" }
+        assertTrue(tombstone.isDeleted)
+        assertEquals("", tombstone.rawContent)
+        assertEquals("", tombstone.currentContent)
+        assertTrue(tombstone.attachments.isEmpty())
+        assertNull(tombstone.linkCard)
+        assertTrue(wire.editHistory.isEmpty())
+        assertEquals("", wire.quotes.single().preview)
+        assertFalse(syncJson.encodeToString(wire).contains("要删除的"))
     }
 
     @Test fun syncProtocolRejectsLegacyVersion() {

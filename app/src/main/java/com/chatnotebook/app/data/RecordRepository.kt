@@ -210,7 +210,8 @@ class RecordRepository(
 
     private fun activeAttachmentPaths(records: RecordPayload): Set<String> {
         val active = records.sessions.filterNot { it.isDeleted }.map { it.id }.toSet()
-        return records.messages.asSequence().filter { it.sessionId in active }
+        return records.messages.asSequence()
+            .filter { !it.isDeleted && it.sessionId in active }
             .flatMap { it.attachments.asSequence() }.map { it.relativePath }.toSet()
     }
 
@@ -332,14 +333,34 @@ class RecordRepository(
                     it.isDeleted == remote.isDeleted
             }
         }.associateBy { it.id }
+        // 同步时已删除消息只传删除标记，接收端保留本地已有的正文、格式、附件与编辑历史。
+        val redactedDeletedIds = messages.asSequence()
+            .filter { it.isDeleted && it.rawContent.isEmpty() && it.currentContent.isEmpty() }
+            .map { it.id }
+            .toSet()
         return copy(
             session = session.copy(lastOpenedAt = old.session.lastOpenedAt),
             messages = messages.map { message ->
-                val local = unchanged[message.id]
-                if (local == null) message else message.copy(
-                    processingStatus = local.processingStatus, aiRequestId = local.aiRequestId,
-                )
+                val local = oldMessages[message.id]
+                when {
+                    message.id in redactedDeletedIds && local != null -> message.copy(
+                        rawContent = local.rawContent,
+                        currentContent = local.currentContent,
+                        formatSegments = local.formatSegments,
+                        attachments = local.attachments,
+                        linkCard = local.linkCard,
+                        processingStatus = local.processingStatus,
+                        aiRequestId = local.aiRequestId,
+                    )
+                    unchanged[message.id] != null -> message.copy(
+                        processingStatus = unchanged.getValue(message.id).processingStatus,
+                        aiRequestId = unchanged.getValue(message.id).aiRequestId,
+                    )
+                    else -> message
+                }
             },
+            editHistory = (editHistory + old.editHistory.filter { it.messageId in redactedDeletedIds })
+                .distinctBy { Triple(it.messageId, it.fromVersion, it.toVersion) },
             aiResults = old.aiResults.filter { it.messageId in unchanged },
             organizationState = old.organizationState.takeIf { old.sessionDocument == sessionDocument },
         )

@@ -221,13 +221,16 @@ class ChatSessionService(
         }
     }
 
-    suspend fun deleteMessages(messageIds: Set<String>) {
+    /** 软删除消息，并清理不再被任何未删除气泡引用的附件。 */
+    suspend fun deleteMessages(messageIds: Set<String>, deleteAttachment: (String) -> Unit) {
         if (messageIds.isEmpty()) return
-        records.update { before ->
+        var removedMessages = emptyList<MessageRecord>()
+        val remaining = records.update { before ->
             val deleted = messageIds.filter { id ->
                 before.messages.any { it.id == id && !it.isDeleted }
             }.toSet()
             if (deleted.isEmpty()) return@update before
+            removedMessages = before.messages.filter { it.id in deleted }
             val time = now()
             val touchedSessions = before.messages.filter { it.id in deleted }.map { it.sessionId }.toSet()
             before.copy(
@@ -252,6 +255,19 @@ class ChatSessionService(
                     }
                 },
             )
+        }
+        val failures = mutableMapOf<String, Exception>()
+        unusedSessionAttachmentPaths(removedMessages, remaining).forEach { path ->
+            try {
+                deleteAttachment(attachmentFileName(path))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                failures[path] = error
+            }
+        }
+        if (failures.isNotEmpty()) {
+            throw SessionAttachmentCleanupException(failures, "消息已删除，${failures.size} 个附件清理失败")
         }
     }
 

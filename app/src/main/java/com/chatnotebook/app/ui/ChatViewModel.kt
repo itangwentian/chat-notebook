@@ -1000,7 +1000,12 @@ class ChatViewModel(
     fun confirmDeleteMessages() {
         val ids = _uiState.value.pendingDeleteMessages ?: return
         runAction {
-            repository.deleteMessages(ids)
+            try {
+                repository.deleteMessages(ids)
+            } catch (error: SessionAttachmentCleanupException) {
+                _uiState.update { it.copy(pendingDeleteMessages = null) }
+                throw error
+            }
             _uiState.update {
                 it.copy(
                     reminderSuggestions = it.reminderSuggestions - ids,

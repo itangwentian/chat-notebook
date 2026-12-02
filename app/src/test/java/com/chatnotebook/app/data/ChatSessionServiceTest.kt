@@ -108,7 +108,7 @@ class ChatSessionServiceTest {
         database.close()
     }
 
-    @Test fun deletionCleansOnlyUnusedAttachmentsAfterRemovingSessionFile() = runBlocking {
+    @Test fun deletingMessageCleansItsUnusedAttachmentImmediately() = runBlocking {
         val store = MemorySnapshotStore()
         withDatabase { database ->
             val records = RecordRepository(store, database)
@@ -119,15 +119,18 @@ class ChatSessionServiceTest {
             val shared = service.send(source, "", listOf(image("shared")))!!
             val unique = service.send(source, "", listOf(image("unique")))!!
             service.forwardMessages(source, setOf(shared), target)
-            service.deleteMessages(setOf(unique))
-            val attachmentFiles = mutableSetOf("shared.jpg", "unique.jpg")
-
+            val removedByMessageDelete = mutableSetOf<String>()
+            service.deleteMessages(setOf(unique)) { removedByMessageDelete.add(it) }
+            // 删除消息时立即清理只被该气泡引用的附件；共享附件仍被其他会话引用。
+            assertEquals(setOf("unique.jpg"), removedByMessageDelete)
+            val cleanedOnSessionDelete = mutableSetOf<String>()
             service.delete(source) { name ->
                 assertTrue(store.list().none { it.startsWith("session-$source-") })
-                assertTrue(attachmentFiles.remove(name))
+                cleanedOnSessionDelete.add(name)
             }
 
-            assertEquals(setOf("shared.jpg"), attachmentFiles)
+            // 会话删除时已删过的附件可能被再次幂等删除，共享附件必须保留。
+            assertEquals(setOf("unique.jpg"), cleanedOnSessionDelete)
             val restored = RecordRepository(store, database).restore()
             assertEquals(listOf(target), restored.sessions.map { it.id })
             assertEquals(listOf(image("shared")), restored.messages.single().attachments)
@@ -253,7 +256,7 @@ class ChatSessionServiceTest {
         service.updateLinkCard(messageId, replacement)
         assertEquals(card, repository.current().messages.single { it.id == messageId }.linkCard)
 
-        service.deleteMessages(setOf(messageId))
+        service.deleteMessages(setOf(messageId)) { }
         service.updateLinkCard(messageId, replacement)
         val deleted = repository.current().messages.single { it.id == messageId }
         assertTrue(deleted.isDeleted)

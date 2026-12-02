@@ -25,6 +25,9 @@ interface AttachmentStore {
     fun delete(name: String)
     fun uri(name: String): Uri?
 
+    /** 列出附件目录中的文件名；实现无法列出时返回空列表。 */
+    fun list(): List<String> = emptyList()
+
     /** 返回附件指纹；实现无法廉价提供时返回 null，调用方会退回读取内容。 */
     fun metadata(name: String): AttachmentMetadata? = null
 }
@@ -149,6 +152,10 @@ class SafAttachmentStore(
 
     override fun uri(name: String): Uri? =
         runCatching { directory().findFile(name)?.uri }.getOrNull()
+
+    override fun list(): List<String> = runCatching {
+        directory().listFiles().filter { it.isFile }.mapNotNull { it.name }
+    }.getOrDefault(emptyList())
 
     override fun metadata(name: String): AttachmentMetadata? = runCatching {
         val file = directory().findFile(name) ?: return@runCatching null

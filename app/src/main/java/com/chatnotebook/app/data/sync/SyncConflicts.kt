@@ -112,10 +112,23 @@ private fun <T, K> mergeUnion(primary: List<T>, secondary: List<T>, key: (T) -> 
  * 消息合并以删除为准：任一端已删除的消息不会被另一端的旧副本恢复，
  * 也不再比较设备时间，避免时间较快的设备把已删消息并集回来。
  */
-private fun mergedMessage(mine: SyncMessage, other: SyncMessage): SyncMessage =
-    if (mine.isDeleted != other.isDeleted) {
-        if (mine.isDeleted) mine else other
-    } else newerMessage(mine, other)
+private fun mergedMessage(mine: SyncMessage, other: SyncMessage): SyncMessage {
+    if (mine.isDeleted == other.isDeleted) return newerMessage(mine, other)
+    val deleted = if (mine.isDeleted) mine else other
+    val alive = if (mine.isDeleted) other else mine
+    // 同步时已删除消息只带墓碑；合并仍以删除为准，但保留未删除一方的正文与附件。
+    return if (deleted.rawContent.isEmpty() && deleted.currentContent.isEmpty()) {
+        deleted.copy(
+            rawContent = alive.rawContent,
+            currentContent = alive.currentContent,
+            formatSegments = alive.formatSegments,
+            attachments = alive.attachments,
+            linkCard = alive.linkCard,
+        )
+    } else {
+        deleted
+    }
+}
 
 private fun newerMessage(mine: SyncMessage, other: SyncMessage): SyncMessage = when {
     mine.updatedAt != other.updatedAt -> if (mine.updatedAt > other.updatedAt) mine else other

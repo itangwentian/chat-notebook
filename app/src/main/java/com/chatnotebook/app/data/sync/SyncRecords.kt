@@ -140,37 +140,60 @@ internal data class SyncConversation(
 
 internal fun SessionFilePayload.toSyncConversation(
     attachmentContent: (MessageAttachment) -> AttachmentContent,
-): SyncConversation = SyncConversation(
+): SyncConversation {
+    // 已删除消息只同步删除标记，正文、格式、附件元数据和编辑历史不再上传到云端或对端。
+    val deletedIds = messages.asSequence()
+        .filter { it.isDeleted }
+        .map { it.id }
+        .toSet()
+    return SyncConversation(
     id = session.id,
     title = session.title,
     createdAt = session.createdAt,
     updatedAt = session.updatedAt,
     messages = messages.map { message ->
-        SyncMessage(
-            message.id, message.role, message.rawContent, message.currentContent, message.contentVersion,
-            message.createdAt, message.updatedAt, message.isDeleted, message.formatSegments,
-            message.attachments.map {
-                SyncAttachment(
-                    it.id,
-                    it.kind,
-                    it.mimeType,
-                    it.durationMs,
-                    it.createdAt,
-                    attachmentContent(it),
-                    it.fileName,
-                )
-            },
-            linkCard = message.linkCard,
-        )
+        if (message.isDeleted) {
+            SyncMessage(
+                id = message.id,
+                role = message.role,
+                rawContent = "",
+                currentContent = "",
+                contentVersion = message.contentVersion,
+                createdAt = message.createdAt,
+                updatedAt = message.updatedAt,
+                isDeleted = true,
+                formatSegments = emptyList(),
+                attachments = emptyList(),
+                linkCard = null,
+            )
+        } else {
+            SyncMessage(
+                message.id, message.role, message.rawContent, message.currentContent, message.contentVersion,
+                message.createdAt, message.updatedAt, message.isDeleted, message.formatSegments,
+                message.attachments.map {
+                    SyncAttachment(
+                        it.id,
+                        it.kind,
+                        it.mimeType,
+                        it.durationMs,
+                        it.createdAt,
+                        attachmentContent(it),
+                        it.fileName,
+                    )
+                },
+                linkCard = message.linkCard,
+            )
+        }
     },
-    editHistory = editHistory,
-    quotes = quotes,
+    editHistory = editHistory.filterNot { it.messageId in deletedIds },
+    quotes = quotes.map { if (it.quotedMessageId in deletedIds) it.copy(preview = "") else it },
     reactions = reactions,
     mergeRelations = mergeRelations,
     messageMerges = messageMerges,
     document = sessionDocument,
     reminders = reminders,
-).canonical()
+    ).canonical()
+}
 
 @Serializable
 internal data class SyncManifest(

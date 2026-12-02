@@ -55,7 +55,7 @@ class MessageInteractionTest {
     @Test fun deletingQuotedSourceShowsPlaceholderAndKeepsReply() = runBlocking {
         val reply = chat.send(sessionId, "收到", quotedMessageId = messageId)!!
 
-        chat.deleteMessages(setOf(messageId))
+        chat.deleteMessages(setOf(messageId)) { }
 
         assertEquals(listOf(reply), database.records().observeMessages(sessionId).first().map { it.id })
         assertEquals("", database.records().observeQuotes(sessionId).first().single().preview)
@@ -110,7 +110,7 @@ class MessageInteractionTest {
         val second = chat.send(sessionId, "第二条")!!
         val third = chat.send(sessionId, "第三条")!!
 
-        chat.deleteMessages(setOf(messageId, third))
+        chat.deleteMessages(setOf(messageId, third)) { }
 
         assertEquals(listOf(second), database.records().observeMessages(sessionId).first().map { it.id })
     }
@@ -120,7 +120,7 @@ class MessageInteractionTest {
 
         store.failWrites = true
         assertThrows(IOException::class.java) {
-            runBlocking { chat.deleteMessages(setOf(messageId, second)) }
+            runBlocking { chat.deleteMessages(setOf(messageId, second)) { } }
         }
 
         assertEquals(2, database.records().observeMessages(sessionId).first().size)

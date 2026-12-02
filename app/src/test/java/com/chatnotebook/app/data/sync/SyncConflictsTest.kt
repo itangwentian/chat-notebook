@@ -74,6 +74,19 @@ class SyncConflictsTest {
         assertTrue(merged.messages.single { it.id == "shared" }.isDeleted)
     }
 
+    @Test fun tombstoneWithoutContentKeepsBodyWhenDeletionWins() {
+        val tombstone = message("shared", "", createdAt = 5, updatedAt = 10, isDeleted = true)
+            .copy(currentContent = "")
+        val alive = message("shared", "原文", createdAt = 5, updatedAt = 8)
+        val a = revision("a", "甲的编辑", 2, extraMessages = listOf(tombstone))
+        val b = revision("b", "乙的编辑", 1, extraMessages = listOf(alive))
+
+        val merged = requireNotNull(resolveConflict(a, b).conversation)
+        val shared = merged.messages.single { it.id == "shared" }
+        assertTrue(shared.isDeleted)
+        assertEquals("原文", shared.rawContent)
+    }
+
     @Test fun mergedConversationRoundTripsAndIsAcceptedByTheOtherSide() {
         val a = revision("a", "甲的编辑", 500, extraMessages = listOf(message("a-only", "甲新增", createdAt = 2)))
         val b = revision("b", "乙的编辑", 1)
