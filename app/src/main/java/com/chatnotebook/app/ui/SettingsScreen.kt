@@ -51,9 +51,10 @@ fun SettingsRoute(repository: ChatRepository, onBack: () -> Unit, onPickDirector
         },
         syncContent = {
             if (LanSyncEntryEnabled) {
-                (repository as? PersistentChatRepository)?.let { LanSyncPanel(it.lanSync, onPickDirectory) }
+                (repository as? PersistentChatRepository)?.let { LanSyncPanel(it.lanSync) }
             }
         },
+        storageContent = { StorageSection(onPickDirectory) },
         updateContent = { UpdatePanel() },
         onBack = onBack,
     )
@@ -64,6 +65,7 @@ fun SettingsRoute(repository: ChatRepository, onBack: () -> Unit, onPickDirector
 fun SettingsScreen(
     cloudContent: @Composable () -> Unit = {},
     syncContent: @Composable () -> Unit = {},
+    storageContent: @Composable () -> Unit = {},
     updateContent: @Composable () -> Unit = {},
     onBack: () -> Unit = {},
 ) {
@@ -92,11 +94,25 @@ fun SettingsScreen(
         ) {
             cloudContent()
             syncContent()
+            storageContent()
             updateContent()
             AboutSection(
                 onOpenPrivacy = { legalDocument = LegalDocument.PrivacyPolicy },
                 onOpenAgreement = { legalDocument = LegalDocument.UserAgreement },
             )
+        }
+    }
+}
+
+@Composable
+internal fun StorageSection(onPickDirectory: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("记录目录", style = MaterialTheme.typography.titleMedium)
+            Text("笔记与附件保存在本机选择的文件夹。")
+            TextButton(onClick = onPickDirectory, modifier = Modifier.testTag("pick_directory")) {
+                Text("更换记录目录")
+            }
         }
     }
 }

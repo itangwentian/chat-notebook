@@ -28,7 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import com.chatnotebook.app.data.sync.CLOUD_SYNC_SERVER
+
 import com.chatnotebook.app.data.sync.CloudAccountInfo
 import com.chatnotebook.app.data.sync.CloudDeviceSummary
 import com.chatnotebook.app.data.sync.CloudSessionSummary
@@ -433,7 +433,7 @@ internal fun CloudSyncSection(
 
 @Composable
 private fun CloudNotice(onAccept: () -> Unit) {
-    Text("云端同步把笔记文字保存到 $CLOUD_SYNC_SERVER，用于多设备同步。只同步文字，不上传图片与语音。开启后随保存自动同步，并每分钟校正一次。")
+    Text("云端同步把笔记文字保存到服务器，用于多设备同步。只同步文字，不上传图片与语音。开启后随保存自动同步，并每分钟校正一次。")
     Text("账户由本机生成的密钥标识，没有邮箱和密码；私钥只保存在本机。12 个助记词与私钥丢失后无法找回云端账户，但不影响本机笔记与附件。本地数据安全由你自行负责。")
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = onAccept, modifier = Modifier.testTag("cloud_accept_notice")) {
@@ -463,7 +463,6 @@ private fun CloudLoggedOut(
     onViewMnemonic: () -> Unit,
     onForget: () -> Unit,
 ) {
-    Text("账户 ${maskAccountId(state.accountId)}", Modifier.testTag("cloud_account_id"))
     Text("已创建身份，尚未登录云端。登录后才能同步笔记。")
     MnemonicNotice(state.hasMnemonic)
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -504,8 +503,6 @@ private fun CloudLoggedIn(
     onDelete: () -> Unit,
 ) {
     val groups = groupSessionsByDevice(state.sessions)
-    Text("账户 ${state.account?.accountId ?: maskAccountId(state.accountId)}", Modifier.testTag("cloud_account_id"))
-    Text("服务器 $CLOUD_SYNC_SERVER")
     Text(cloudStatusLine(state.status), Modifier.testTag("cloud_status"))
     state.status.lastSuccessAt?.let {
         Text("最近成功同步 ${formatDate(it)}", Modifier.testTag("cloud_last_success"))
@@ -717,11 +714,6 @@ internal fun groupSessionsByDevice(sessions: List<CloudSessionSummary>): List<De
             sessions = members.sortedByDescending { it.lastActiveAt },
         )
     }
-}
-
-internal fun maskAccountId(accountId: String?): String {
-    if (accountId.isNullOrBlank()) return "—"
-    return if (accountId.length <= 16) "…" else "${accountId.take(8)}…${accountId.takeLast(8)}"
 }
 
 private fun cloudStatusLine(status: CloudSyncStatus): String = when (status.phase) {

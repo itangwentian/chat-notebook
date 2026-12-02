@@ -351,7 +351,6 @@ class CloudSyncSettingsTest {
             recorder,
         )
 
-        compose.onNodeWithText("账户 abcdef12…34567890").assertIsDisplayed()
         compose.onNodeWithText("云端用量 1.0 KB / 1.0 MB").assertIsDisplayed()
         compose.onNodeWithText("这台手机（当前设备）").assertIsDisplayed()
         compose.onNodeWithText("平板").assertIsDisplayed()
@@ -468,7 +467,6 @@ class CloudSyncSettingsTest {
             recorder,
         )
 
-        compose.onNodeWithText("账户 abcdef12…34567890").assertIsDisplayed()
         compose.onNodeWithTag("cloud_login").performClick()
         assertTrue(recorder.loggedIn)
 

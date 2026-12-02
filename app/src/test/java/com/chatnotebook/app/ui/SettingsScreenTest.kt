@@ -12,7 +12,6 @@ import androidx.compose.ui.test.performScrollTo
 import com.chatnotebook.app.data.sync.LanPeerView
 import com.chatnotebook.app.data.sync.LanSyncStatus
 import com.chatnotebook.app.update.AppUpdate
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -29,10 +28,9 @@ class SettingsScreenTest {
     val compose = createComposeRule()
 
     @Test
-    fun lanSyncSettingsShowPeersStatusAndLastSuccess() {
+    fun lanSyncSettingsShowStatusAndActions() {
         val sync = mutableStateOf(LanSyncStatus(identityReady = true, discoveryReady = true))
         var refreshed = false
-        var pickedDirectory = false
         compose.setContent {
             MaterialTheme {
                 SettingsScreen(syncContent = {
@@ -40,7 +38,6 @@ class SettingsScreenTest {
                         sync.value,
                         onRefresh = { refreshed = true },
                         onPause = { sync.value = sync.value.copy(paused = it) },
-                        onPickDirectory = { pickedDirectory = true },
                     )
                 })
             }
@@ -54,20 +51,16 @@ class SettingsScreenTest {
                 message = "目录写入失败",
             )
         }
-        compose.onNodeWithText("自己的设备 · 另一台设备").assertIsDisplayed()
+        compose.onNodeWithText("已连接 1 台设备").assertIsDisplayed()
         compose.onNodeWithText("立即同步").performClick()
         assertTrue(refreshed)
-        compose.onNodeWithText("更换记录目录").performScrollTo().performClick()
-        assertTrue(pickedDirectory)
-        compose.onNodeWithTag("lan_status").assertExists()
-        compose.onNodeWithTag("lan_last_success").assertExists()
         compose.onNodeWithText("暂停同步").performScrollTo().performClick()
+        compose.onNodeWithText("同步已暂停").assertIsDisplayed()
         compose.onNodeWithText("继续同步").performScrollTo().performClick()
 
         compose.runOnIdle {
             sync.value = sync.value.copy(lastSuccessAt = null, message = "记录目录已切换")
         }
-        compose.onNodeWithText("自己的设备 · 另一台设备").assertExists()
         compose.onNodeWithTag("lan_status").assertTextContains("记录目录已切换")
     }
 
@@ -80,7 +73,6 @@ class SettingsScreenTest {
                         LanSyncStatus(),
                         onRefresh = {},
                         onPause = {},
-                        onPickDirectory = {},
                     )
                 })
             }
@@ -90,14 +82,19 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun duplicatePeerNamesGetDeviceIdSuffix() {
-        val first = LanPeerView("1".repeat(64), "Pixel 6")
-        val second = LanPeerView("2".repeat(64), "Pixel 6")
-        val peers = listOf(first, second)
+    fun storageSectionOffersDirectoryChange() {
+        var pickedDirectory = false
+        compose.setContent {
+            MaterialTheme {
+                SettingsScreen(storageContent = {
+                    StorageSection { pickedDirectory = true }
+                })
+            }
+        }
 
-        assertEquals("Pixel 6 · 1111", first.displayName(peers))
-        assertEquals("Pixel 6 · 2222", second.displayName(peers))
-        assertEquals("Pixel 6", LanPeerView("3".repeat(64), "Pixel 6").displayName(listOf(first)))
+        compose.onNodeWithText("记录目录").assertIsDisplayed()
+        compose.onNodeWithText("更换记录目录").performScrollTo().performClick()
+        assertTrue(pickedDirectory)
     }
 
     @Test
