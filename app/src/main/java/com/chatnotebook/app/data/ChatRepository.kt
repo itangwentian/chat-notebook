@@ -136,6 +136,8 @@ interface ChatRepository {
     // ------------------------------------------------------------------ 分享链接
 
     suspend fun shareStatus(sessionId: String): ShareLinkStatus
+    /** 已开启分享的会话 id 集合；未登录或请求失败时由调用方处理异常。 */
+    suspend fun sharedSessionIds(): Set<String>
     suspend fun createShareLink(sessionId: String): ShareLinkStatus
     suspend fun setShareEnabled(sessionId: String, enabled: Boolean): ShareLinkStatus
     suspend fun regenerateShareLink(sessionId: String): ShareLinkStatus
@@ -757,6 +759,9 @@ class PersistentChatRepository(
 
     override suspend fun shareStatus(sessionId: String): ShareLinkStatus =
         cloudSync.shareStatus(sessionId)
+
+    override suspend fun sharedSessionIds(): Set<String> =
+        cloudSync.shareLinks().filter { it.enabled }.map { it.sessionId }.toSet()
 
     override suspend fun createShareLink(sessionId: String): ShareLinkStatus =
         cloudSync.createShareLink(sessionId)

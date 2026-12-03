@@ -98,6 +98,8 @@ class CloudSyncImportTest {
 
         override suspend fun shareStatus(accessToken: String, sessionId: String): ShareLinkStatus = error("unused")
 
+        override suspend fun shareLinks(accessToken: String): List<ShareSummary> = error("unused")
+
         override suspend fun createShareLink(accessToken: String, sessionId: String): ShareLinkStatus = error("unused")
 
         override suspend fun setShareEnabled(accessToken: String, sessionId: String, enabled: Boolean): ShareLinkStatus =

@@ -119,6 +119,9 @@ internal class CloudSyncManager(
     suspend fun shareStatus(sessionId: String): ShareLinkStatus =
         authorized { token -> api.shareStatus(token, sessionId) }
 
+    suspend fun shareLinks(): List<ShareSummary> =
+        authorized { token -> api.shareLinks(token) }
+
     suspend fun createShareLink(sessionId: String): ShareLinkStatus =
         authorized { token -> api.createShareLink(token, sessionId) }
 
@@ -132,9 +135,9 @@ internal class CloudSyncManager(
      * 拉取服务端已同步版本的消息（访客可见内容）；未添加身份或云端无该会话时返回 null。
      * 分享预览不读取附件字节，附件路径使用占位值。
      */
-    suspend fun fetchSyncedMessages(sessionId: String): List<MessageRecord>? {
-        if (!identity.hasIdentity) return null
-        return runCatching {
+    suspend fun fetchSyncedMessages(sessionId: String): List<MessageRecord>? = withContext(Dispatchers.IO) {
+        if (!identity.hasIdentity) return@withContext null
+        runCatching {
             authorized { token -> api.peer(token).note(sessionId) }
         }.getOrElse { error ->
             if (error is SyncPeerException) null else throw error

@@ -420,9 +420,13 @@ class CloudSyncManagerTest {
             )
         }
 
+        override suspend fun shareLinks(accessToken: String): List<ShareSummary> {
+            accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
+            return shareLinks.map { (sessionId, link) -> ShareSummary(sessionId, link.second) }
+        }
+
         override suspend fun createShareLink(accessToken: String, sessionId: String): ShareLinkStatus {
             accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
-            if (notes[sessionId]?.second == null) throw CloudApiException(409, "not_synced", "需先成功同步到云端")
             if (sessionId in shareLinks) throw CloudApiException(409, "share_exists", "该对话已有分享链接")
             shareLinks[sessionId] = "token-$sessionId" to true
             return shareStatus(accessToken, sessionId)

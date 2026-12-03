@@ -36,6 +36,12 @@ export interface ShareStatus {
   sessionSynced: boolean;
 }
 
+/** 账户下的现行分享项，用于客户端在对话列表标记已分享会话。 */
+export interface ShareSummary {
+  sessionId: string;
+  enabled: boolean;
+}
+
 interface SyncObject {
   [key: string]: unknown;
 }
@@ -62,11 +68,18 @@ export class ShareService {
     };
   }
 
+  /** 当前账户全部未撤销的分享；换链后旧记录已撤销，不会重复出现。 */
+  list(accountId: string): ShareSummary[] {
+    const rows = this.db
+      .prepare(
+        'SELECT session_id, enabled FROM share_links WHERE account_id = ? AND revoked = 0 ORDER BY created_at DESC',
+      )
+      .all(accountId) as Array<{ session_id: string; enabled: number }>;
+    return rows.map((row) => ({ sessionId: row.session_id, enabled: row.enabled === 1 }));
+  }
+
   create(accountId: string, sessionId: string, baseUrl: string): ShareStatus {
     this.assertSessionId(sessionId);
-    if (!this.sessionSynced(accountId, sessionId)) {
-      throw new ApiError(409, 'not_synced', '需先成功同步到云端');
-    }
     const now = this.clock();
     const result = this.db.transaction(() => {
       if (this.currentRow(accountId, sessionId)) {
@@ -85,7 +98,7 @@ export class ShareService {
       token: result,
       url: this.linkUrl(result, baseUrl),
       enabled: true,
-      sessionSynced: true,
+      sessionSynced: this.sessionSynced(accountId, sessionId),
     };
   }
 
@@ -95,9 +108,6 @@ export class ShareService {
     this.db.transaction(() => {
       const row = this.currentRow(accountId, sessionId);
       if (!row) throw new ApiError(404, 'not_found', '该对话尚未分享');
-      if (enabled && !this.sessionSynced(accountId, sessionId)) {
-        throw new ApiError(409, 'not_synced', '需先成功同步到云端');
-      }
       this.db
         .prepare('UPDATE share_links SET enabled = ?, updated_at = ? WHERE token = ?')
         .run(enabled ? 1 : 0, now, row.token);
@@ -107,9 +117,6 @@ export class ShareService {
 
   regenerate(accountId: string, sessionId: string, baseUrl: string): ShareStatus {
     this.assertSessionId(sessionId);
-    if (!this.sessionSynced(accountId, sessionId)) {
-      throw new ApiError(409, 'not_synced', '需先成功同步到云端');
-    }
     const now = this.clock();
     const token = this.db.transaction(() => {
       const row = this.currentRow(accountId, sessionId);

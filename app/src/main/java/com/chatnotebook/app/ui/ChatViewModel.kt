@@ -70,6 +70,8 @@ data class ChatUiState(
     /** 启动时正在恢复已保存的记录目录；此时不展示目录提示，避免闪现。 */
     val restoringDirectory: Boolean = false,
     val sessions: List<SessionRecord> = emptyList(),
+    /** 已开启分享的会话 id，用于在对话列表标记链接图标；以服务端状态为准。 */
+    val sharedSessionIds: Set<String> = emptySet(),
     val sessionSortOrder: SessionSortOrder = SessionSortOrder.Created,
     val activeSessionId: String? = null,
     val activeTitle: String = DEFAULT_CHAT_TITLE,
@@ -139,11 +141,11 @@ private fun ShareLinkStatus.toSharePage(): SharePageState = when {
     else -> SharePageState.Stopped(url.orEmpty())
 }
 
+private fun Set<String>.withShare(sessionId: String, enabled: Boolean): Set<String> =
+    if (enabled) this + sessionId else this - sessionId
+
 private fun shareFailureText(error: Exception): String = when (error) {
-    is CloudApiException -> when (error.code) {
-        "not_synced" -> "需先成功同步到云端后才能开启分享"
-        else -> error.message ?: "分享操作失败，请重试"
-    }
+    is CloudApiException -> error.message ?: "分享操作失败，请重试"
     is SyncAuthException -> "请先登录云端后再操作分享"
     else -> error.message ?: "分享操作失败，请重试"
 }
@@ -650,6 +652,14 @@ class ChatViewModel(
 
     // ------------------------------------------------------------------ 分享链接
 
+    /** 从服务端刷新对话列表的已分享标记；未登录或请求失败时保留现有标记。 */
+    fun refreshShareLinks() {
+        viewModelScope.launch {
+            val ids = runCatching { repository.sharedSessionIds() }.getOrNull() ?: return@launch
+            _uiState.update { it.copy(sharedSessionIds = ids) }
+        }
+    }
+
     /** 打开分享预览：只展示本地内容并后台读取服务端状态，不自动开启分享。 */
     fun openSharePreview(sessionId: String) {
         val session = _uiState.value.sessions.firstOrNull { it.id == sessionId } ?: return
@@ -694,19 +704,24 @@ class ChatViewModel(
     }
 
     private suspend fun refreshShareState(sessionId: String) {
-        try {
-            val status = repository.shareStatus(sessionId)
-            _uiState.update { it.copy(sharePage = status.toSharePage()) }
-            if (status.token != null) {
-                // 已分享：预览以访客能看到的最新已同步版本为准。
-                repository.fetchSyncedMessages(sessionId)?.let { synced ->
-                    _uiState.update { it.copy(shareMessages = synced) }
-                }
-            }
+        val status = try {
+            repository.shareStatus(sessionId)
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             // 状态查询失败：保留本地预览并标注尚未发布。
             _uiState.update { it.copy(sharePage = SharePageState.NeverShared(synced = false)) }
+            return
+        }
+        _uiState.update { it.copy(sharePage = status.toSharePage(), sharedSessionIds = it.sharedSessionIds.withShare(sessionId, status.enabled)) }
+        if (status.token != null) {
+            // 已分享：预览以访客能看到的最新已同步版本为准；获取失败时保留本地内容与分享状态。
+            try {
+                repository.fetchSyncedMessages(sessionId)?.let { synced ->
+                    _uiState.update { it.copy(shareMessages = synced) }
+                }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+            }
         }
     }
 
@@ -764,7 +779,13 @@ class ChatViewModel(
         viewModelScope.launch {
             try {
                 val status = operation(sessionId)
-                _uiState.update { it.copy(sharePage = status.toSharePage(), shareBusy = false) }
+                _uiState.update {
+                    it.copy(
+                        sharePage = status.toSharePage(),
+                        shareBusy = false,
+                        sharedSessionIds = it.sharedSessionIds.withShare(sessionId, status.enabled),
+                    )
+                }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 _uiState.update {

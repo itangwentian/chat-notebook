@@ -222,6 +222,8 @@ internal class CloudSyncScheduler(
 
     suspend fun shareStatus(sessionId: String): ShareLinkStatus = manager().shareStatus(sessionId)
 
+    suspend fun shareLinks(): List<ShareSummary> = manager().shareLinks()
+
     suspend fun createShareLink(sessionId: String): ShareLinkStatus = manager().createShareLink(sessionId)
 
     suspend fun setShareEnabled(sessionId: String, enabled: Boolean): ShareLinkStatus =

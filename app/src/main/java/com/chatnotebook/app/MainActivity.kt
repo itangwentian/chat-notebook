@@ -477,6 +477,7 @@ class MainActivity : FragmentActivity() {
                             onConfirmShareTarget = model::confirmShareTarget,
                             onOpenOrganizationResults = model::openOrganizationResults,
                             onOpenSharePreview = model::openSharePreview,
+                            onRefreshShareLinks = model::refreshShareLinks,
                             onRequestMergeMessages = model::requestMergeMessages,
                             onCancelMergeMessages = model::cancelMergeMessages,
                             onConfirmMergeMessages = model::confirmMergeMessages,

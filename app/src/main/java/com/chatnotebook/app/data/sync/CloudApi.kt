@@ -44,6 +44,9 @@ internal interface CloudApi {
 
     suspend fun shareStatus(accessToken: String, sessionId: String): ShareLinkStatus
 
+    /** 当前账户的现行分享项，用于对话列表标记已分享会话。 */
+    suspend fun shareLinks(accessToken: String): List<ShareSummary>
+
     suspend fun createShareLink(accessToken: String, sessionId: String): ShareLinkStatus
 
     suspend fun setShareEnabled(accessToken: String, sessionId: String, enabled: Boolean): ShareLinkStatus
@@ -63,6 +66,16 @@ data class ShareLinkStatus(
     val enabled: Boolean = false,
     val sessionSynced: Boolean = false,
 )
+
+/** 账户下的一条现行分享记录。 */
+@Serializable
+data class ShareSummary(
+    val sessionId: String,
+    val enabled: Boolean = false,
+)
+
+@Serializable
+internal data class SharesResponse(val shares: List<ShareSummary> = emptyList())
 
 @Serializable
 internal data class RegisterResponse(val accountId: String, val created: Boolean)
@@ -199,6 +212,9 @@ internal class HttpCloudApi(
 
     override suspend fun shareStatus(accessToken: String, sessionId: String): ShareLinkStatus =
         get("v1", "share", sessionId, accessToken = accessToken)
+
+    override suspend fun shareLinks(accessToken: String): List<ShareSummary> =
+        get<SharesResponse>("v1", "shares", accessToken = accessToken).shares
 
     override suspend fun createShareLink(accessToken: String, sessionId: String): ShareLinkStatus =
         post("v1", "share", sessionId, accessToken = accessToken)

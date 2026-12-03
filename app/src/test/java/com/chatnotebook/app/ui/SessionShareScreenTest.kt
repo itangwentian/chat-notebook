@@ -111,7 +111,7 @@ class SessionShareScreenTest {
         // 附件与链接卡片不渲染；正文按消息条数呈现。
         compose.onNodeWithTag("share_message_m3").assertExists()
         compose.onNodeWithText("尚未发布").assertExists()
-        compose.onNodeWithText("需先成功同步到云端后才能开启分享").assertExists()
+        compose.onNodeWithText("开启分享会立即生成链接；对话首次同步成功后，访客即可查看最新同步的内容。").assertExists()
     }
 
     @Test

@@ -442,6 +442,28 @@ class ChatScreenTest {
     }
 
     @Test
+    fun drawerShowsLinkIconForSharedSession() {
+        compose.setContent {
+            MaterialTheme { ChatScreen(state.copy(sharedSessionIds = setOf("s1")), ChatActions()) }
+        }
+
+        compose.onNodeWithTag("open_drawer").performClick()
+
+        compose.onNodeWithTag("shared_session_s1", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun drawerHidesLinkIconForUnsharedSession() {
+        compose.setContent {
+            MaterialTheme { ChatScreen(state, ChatActions()) }
+        }
+
+        compose.onNodeWithTag("open_drawer").performClick()
+
+        compose.onNodeWithTag("shared_session_s1", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
     fun multiSelectShowsForwardAction() {
         var forwardRequested = false
         compose.setContent {

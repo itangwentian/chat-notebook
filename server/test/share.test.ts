@@ -37,7 +37,7 @@ async function putNote(
   token: string,
   id: string,
   payload: Record<string, unknown>,
-  options: { createOnly?: boolean } = { createOnly: true },
+  options: { createOnly?: boolean; baseDigest?: string | null } = { createOnly: true },
 ) {
   const { raw, digest } = serialized(payload);
   const response = await ctx.app.inject({
@@ -46,7 +46,7 @@ async function putNote(
     headers: noteHeaders({
       token,
       digest,
-      ...(options.createOnly ? { createOnly: true } : { baseDigest: null }),
+      ...(options.createOnly ? { createOnly: true } : { baseDigest: options.baseDigest ?? null }),
     }),
     payload: raw,
   });
@@ -76,14 +76,71 @@ describe('分享链接生命周期', () => {
     expect(page.body).toContain('你好');
   });
 
-  it('未成功同步时开启分享返回 409 且不创建链接', async () => {
+  it('远端尚无内容时也可开启分享，首次同步后自动可访问最新版本', async () => {
     const { ctx, token } = await ready();
-    const response = await ctx.app.inject({ method: 'POST', url: '/v1/share/missing', headers: authHeaders(token) });
-    expect(response.statusCode).toBe(409);
-    expect(response.json()).toMatchObject({ code: 'not_synced' });
+    const created = await ctx.app.inject({ method: 'POST', url: '/v1/share/pending-note', headers: authHeaders(token) });
+    expect(created.statusCode, created.body).toBe(200);
+    const link = created.json() as { token: string; enabled: boolean; sessionSynced: boolean };
+    expect(link.enabled).toBe(true);
+    // 尚未同步时链接已存在，但访客页暂无内容。
+    expect(link.sessionSynced).toBe(false);
+    const emptyPage = await ctx.app.inject({ method: 'GET', url: `/share/${link.token}` });
+    expect(emptyPage.statusCode).toBe(404);
 
-    const status = await ctx.app.inject({ method: 'GET', url: '/v1/share/missing', headers: authHeaders(token) });
-    expect(status.json()).toEqual({ token: null, url: null, enabled: false, sessionSynced: false });
+    await putNote(ctx, token, 'pending-note', conversation('pending-note', { title: '稍后同步' }));
+    const page = await ctx.app.inject({ method: 'GET', url: `/share/${link.token}` });
+    expect(page.statusCode, page.body).toBe(200);
+    expect(page.body).toContain('稍后同步');
+    expect(page.body).toContain('你好');
+  });
+
+  it('同步新版本后访客页直接展示服务器最新内容', async () => {
+    const { ctx, token } = await ready();
+    const firstDigest = await putNote(ctx, token, 'note-live', conversation('note-live', { title: '旧标题' }));
+    const created = await ctx.app.inject({ method: 'POST', url: '/v1/share/note-live', headers: authHeaders(token) });
+    const link = created.json() as { token: string };
+
+    const updated = conversation('note-live', { title: '新标题' });
+    (updated.messages as Array<Record<string, unknown>>)[0].currentContent = '更新后的内容';
+    await putNote(ctx, token, 'note-live', updated, { createOnly: false, baseDigest: firstDigest });
+
+    const page = await ctx.app.inject({ method: 'GET', url: `/share/${link.token}` });
+    expect(page.statusCode, page.body).toBe(200);
+    expect(page.body).toContain('新标题');
+    expect(page.body).toContain('更新后的内容');
+  });
+
+  it('分享列表只返回现行链接及其开关状态', async () => {
+    const { ctx, token } = await ready();
+    await putNote(ctx, token, 'note-a', conversation('note-a'));
+    await putNote(ctx, token, 'note-b', conversation('note-b'));
+    await putNote(ctx, token, 'note-c', conversation('note-c'));
+
+    const empty = await ctx.app.inject({ method: 'GET', url: '/v1/shares', headers: authHeaders(token) });
+    expect(empty.statusCode, empty.body).toBe(200);
+    expect(empty.json()).toEqual({ shares: [] });
+
+    await ctx.app.inject({ method: 'POST', url: '/v1/share/note-a', headers: authHeaders(token) });
+    await ctx.app.inject({ method: 'POST', url: '/v1/share/note-b', headers: authHeaders(token) });
+    await ctx.app.inject({
+      method: 'POST',
+      url: '/v1/share/note-b/enable',
+      headers: authHeaders(token),
+      payload: { enabled: false },
+    });
+
+    const listed = await ctx.app.inject({ method: 'GET', url: '/v1/shares', headers: authHeaders(token) });
+    expect(listed.statusCode, listed.body).toBe(200);
+    const shares = (listed.json() as { shares: Array<{ sessionId: string; enabled: boolean }> }).shares;
+    expect(new Map(shares.map((item) => [item.sessionId, item.enabled]))).toEqual(
+      new Map([
+        ['note-a', true],
+        ['note-b', false],
+      ]),
+    );
+
+    const anonymous = await ctx.app.inject({ method: 'GET', url: '/v1/shares' });
+    expect(anonymous.statusCode).toBe(401);
   });
 
   it('停止后链接不可访问，重新开启恢复同一链接', async () => {

@@ -549,6 +549,11 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   const shareBaseUrl = (request: FastifyRequest): string =>
     config.publicBaseUrl ?? `${request.protocol}://${request.host}`;
 
+  app.get('/v1/shares', async (request) => {
+    const context = await requireAuth(request);
+    return { shares: shares.list(context.accountId) };
+  });
+
   app.get('/v1/share/:sessionId', async (request) => {
     const context = await requireAuth(request);
     const params = request.params as { sessionId?: string };

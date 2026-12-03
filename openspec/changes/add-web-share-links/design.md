@@ -46,10 +46,11 @@ CREATE INDEX idx_share_links_session ON share_links(account_id, session_id);
 
 鉴权端点（复用 `requireAuth` 与写入限流）：
 
-- `GET /v1/share/:sessionId` → `{ token, url, enabled, sessionSynced }`；`token`/`url` 为 null 表示从未分享，`sessionSynced` 表示服务端当前存在该会话的有效投影。
-- `POST /v1/share/:sessionId` → 创建首个链接；无有效投影时返回 409 `not_synced`。
+- `GET /v1/share/:sessionId` → `{ token, url, enabled, sessionSynced }`；`token`/`url` 为 null 表示从未分享，`sessionSynced` 仅表示服务端当前存在该会话的同步投影，不构成任何操作门槛。
+- `POST /v1/share/:sessionId` → 创建首个链接；不要求该会话已有同步版本，访客页在首次同步成功后自动可访问。
 - `POST /v1/share/:sessionId/enable` body `{enabled: boolean}` → 停止/重新开启现行链接；无现行链接返回 404。
-- `POST /v1/share/:sessionId/regenerate` → 换链；无有效投影返回 409 `not_synced`。
+- `POST /v1/share/:sessionId/regenerate` → 换链；不要求已有同步版本。
+- `GET /v1/shares` → 当前账户所有未撤销链接的 `{ sessionId, enabled }` 列表，供客户端会话列表批量标记已分享对话。
 
 响应中的 `url` 由服务端拼接：配置了 `PUBLIC_BASE_URL` 时用 `${PUBLIC_BASE_URL}/share/${token}`，否则用请求的 origin。客户端直接展示服务端返回的 URL，不自行拼接，避免公开地址与 API 地址不一致。
 

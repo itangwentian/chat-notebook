@@ -8,9 +8,11 @@
 
 ## 2. 服务端路由与配置
 
-- [x] 2.1 在 `server/src/app.ts` 增加鉴权端点 `GET/POST /v1/share/:sessionId`、`POST /v1/share/:sessionId/enable`、`POST /v1/share/:sessionId/regenerate`（复用 requireAuth 与写入限流），未同步时返回 409 `not_synced`；用 `npx vitest run test/share.test.ts` 验证各状态迁移与鉴权
+- [x] 2.1 在 `server/src/app.ts` 增加鉴权端点 `GET/POST /v1/share/:sessionId`、`POST /v1/share/:sessionId/enable`、`POST /v1/share/:sessionId/regenerate`（复用 requireAuth 与写入限流）；用 `npx vitest run test/share.test.ts` 验证各状态迁移与鉴权
 - [x] 2.2 增加公开端点 `GET /share/:token`（校验 enabled/revoked/账户 active/会话未删除，按 IP 限流），URL 优先用 `PUBLIC_BASE_URL` 否则用请求 origin；用 `npx vitest run test/share.test.ts` 验证 404 与页面内容
 - [x] 2.3 在 `server/src/config.ts` 增加 `RATE_SHARE_READ_IP_MINUTE`（默认 120）并接入公开端点限流；用 `npm run build && npm test` 验证构建与全量测试通过
+- [x] 2.4 增加鉴权端点 `GET /v1/shares` 返回当前账户未撤销的分享列表（`sessionId` + `enabled`）；用 `npx vitest run test/share.test.ts` 验证列表只包含现行链接
+- [x] 2.5 取消同步版本门槛：远端暂无内容时也允许开启、重新开启与重新生成链接，访客页按请求读取服务器最新同步版本；用 `npx vitest run test/share.test.ts` 验证未同步可开启、首次同步后自动可访问、更新同步后访客看到最新内容
 
 ## 3. 客户端数据层
 
@@ -24,10 +26,12 @@
 - [x] 4.2 新建 `SessionShareScreen`：标题 + 返回、状态说明区（尚未发布/分享中/已停止）、日期分组消息列表（复用并提升 `buildSegmentsText` 为 internal 共享函数）、底部按状态显示操作按钮；新增 Compose 测试验证渲染规则（格式、换行、不去重、无导出按钮、无附件）
 - [x] 4.3 `ChatViewModel` 增加分享状态机与操作（openSharePreview/startShare/stopShare/reopenShare/regenerateShare/copyShareLink），打开预览不发起开启操作、已开启时拉取已同步版本、失败保留原状态；新增 `ChatViewModelTest` 覆盖状态迁移与失败路径
 - [x] 4.4 `MainActivity` 增加分享预览页路由与确认对话框（停止提示语、换链提示语），复制链接写入系统剪贴板；用 `:app:testDebugUnitTest` 与 `:app:lintDebug` 验证全部通过
+- [x] 4.5 对话列表在已开启分享的对话右侧显示超链接图标（testTag `shared_session_<id>`），抽屉打开与分享操作后按服务端状态刷新；用 `:app:testDebugUnitTest` 验证
+- [x] 4.6 分享预览页不以同步状态禁用「开启分享」；未同步时提示「首次同步成功后访客可访问」；用 `:app:testDebugUnitTest` 验证
 
 ## 5. 集成校验
 
-- [ ] 5.1 运行 `:app:testDebugUnitTest`、`:app:lintDebug`、server 侧 `npm test`，确认无回归；按验收清单在模拟器/真机与浏览器复核：链接 A 开启→停止→重新开启仍为 A；分享中 A→B 后 B 可读、A 永久失效；停止后 B→C 则 C 仍不可读直到重新开启
+- [x] 5.1 运行 `:app:testDebugUnitTest`、`:app:lintDebug`、server 侧 `npm test`，确认无回归；按验收清单在模拟器/真机与浏览器复核：链接 A 开启→停止→重新开启仍为 A；分享中 A→B 后 B 可读、A 永久失效；停止后 B→C 则 C 仍不可读直到重新开启
 - [x] 5.2 验证删除保护：删除对话后旧链接 404 且重新同步不复活；删除云端账户后链接不可访问
 
 ## Workflow follow-up

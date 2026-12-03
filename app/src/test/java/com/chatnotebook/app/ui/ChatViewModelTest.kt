@@ -361,26 +361,49 @@ class ChatViewModelTest {
         assertTrue(repository.shareState.isEmpty())
     }
 
-    @Test fun startShareRequiresSyncedVersionThenCreatesLink() = runTest {
+    @Test fun startShareCreatesLinkWithoutSyncedVersion() = runTest {
         model.createSession()
         val id = model.uiState.value.activeSessionId!!
 
         model.openSharePreview(id)
         advanceUntilIdle()
-        model.startShare()
-        advanceUntilIdle()
-
         assertEquals(SharePageState.NeverShared(synced = false), model.uiState.value.sharePage)
-        assertEquals("需先成功同步到云端后才能开启分享", model.uiState.value.shareNotice)
-        assertTrue(repository.shareState.isEmpty())
 
-        repository.syncedMessages[id] = model.uiState.value.messages
         model.startShare()
         advanceUntilIdle()
 
-        val shared = model.uiState.value.sharePage as SharePageState.Shared
-        assertEquals("https://share.example/token-$id", shared.url)
-        assertNull(model.uiState.value.shareNotice)
+        assertEquals(SharePageState.Shared("https://share.example/token-$id"), model.uiState.value.sharePage)
+        assertEquals("https://share.example/token-$id", repository.shareState.getValue(id).url)
+    }
+
+    @Test fun refreshShareLinksMarksOnlyEnabledSessions() = runTest {
+        model.createSession()
+        val enabled = model.uiState.value.activeSessionId!!
+        model.createSession()
+        val stopped = model.uiState.value.activeSessionId!!
+        repository.shareState[enabled] = ShareLinkStatus("t1", "https://share.example/t1", enabled = true, sessionSynced = true)
+        repository.shareState[stopped] = ShareLinkStatus("t2", "https://share.example/t2", enabled = false, sessionSynced = true)
+
+        model.refreshShareLinks()
+        advanceUntilIdle()
+
+        assertEquals(setOf(enabled), model.uiState.value.sharedSessionIds)
+    }
+
+    @Test fun shareActionsUpdateListMark() = runTest {
+        model.createSession()
+        val id = model.uiState.value.activeSessionId!!
+        repository.syncedMessages[id] = model.uiState.value.messages
+        model.openSharePreview(id)
+        advanceUntilIdle()
+
+        model.startShare()
+        advanceUntilIdle()
+        assertEquals(setOf(id), model.uiState.value.sharedSessionIds)
+
+        model.stopShare()
+        advanceUntilIdle()
+        assertTrue(model.uiState.value.sharedSessionIds.isEmpty())
     }
 
     @Test fun stopAndReopenKeepTheSameLink() = runTest {
@@ -443,6 +466,25 @@ class ChatViewModelTest {
 
         assertEquals(original, model.uiState.value.sharePage)
         assertEquals("服务器内部错误", model.uiState.value.shareNotice)
+    }
+
+    @Test fun sharePreviewKeepsSharedStateWhenSyncedContentFails() = runTest {
+        model.createSession()
+        val id = model.uiState.value.activeSessionId!!
+        repository.syncedMessages[id] = model.uiState.value.messages
+        model.openSharePreview(id)
+        advanceUntilIdle()
+        model.startShare()
+        advanceUntilIdle()
+        val shared = model.uiState.value.sharePage
+        assertTrue(shared is SharePageState.Shared)
+
+        repository.syncedFailure = IOException("offline")
+        model.closeSharePreview()
+        model.openSharePreview(id)
+        advanceUntilIdle()
+
+        assertEquals(shared, model.uiState.value.sharePage)
     }
 
     @Test fun sendingWithoutSessionCreatesOne() = runTest {
@@ -1526,15 +1568,23 @@ private class FakeChatRepository : ChatRepository {
 
     val shareState = mutableMapOf<String, ShareLinkStatus>()
     var shareFailure: Exception? = null
+    var syncedFailure: Exception? = null
     val syncedMessages = mutableMapOf<String, List<MessageRecord>>()
 
     override suspend fun shareStatus(sessionId: String): ShareLinkStatus =
         shareFailure?.let { throw it } ?: shareState[sessionId] ?: ShareLinkStatus(sessionSynced = syncedMessages.containsKey(sessionId))
 
+    override suspend fun sharedSessionIds(): Set<String> =
+        shareState.filterValues { it.enabled }.keys
+
     override suspend fun createShareLink(sessionId: String): ShareLinkStatus {
         shareFailure?.let { throw it }
-        if (!syncedMessages.containsKey(sessionId)) throw CloudApiException(409, "not_synced", "需先成功同步到云端")
-        val created = ShareLinkStatus("token-$sessionId", "https://share.example/token-$sessionId", enabled = true, sessionSynced = true)
+        val created = ShareLinkStatus(
+            "token-$sessionId",
+            "https://share.example/token-$sessionId",
+            enabled = true,
+            sessionSynced = syncedMessages.containsKey(sessionId),
+        )
         shareState[sessionId] = created
         return created
     }
@@ -1559,7 +1609,7 @@ private class FakeChatRepository : ChatRepository {
     }
 
     override suspend fun fetchSyncedMessages(sessionId: String): List<MessageRecord>? =
-        shareFailure?.let { throw it } ?: syncedMessages[sessionId]
+        (syncedFailure ?: shareFailure)?.let { throw it } ?: syncedMessages[sessionId]
 
     override suspend fun editMessage(messageId: String, text: String) {
         messageState.update { messages ->

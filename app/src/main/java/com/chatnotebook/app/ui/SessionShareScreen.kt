@@ -174,15 +174,14 @@ private fun ShareStatusSection(page: SharePageState, url: String?, notice: Strin
             is SharePageState.Loading -> Text("正在获取分享状态…")
             is SharePageState.NeverShared -> {
                 Text("尚未发布", style = MaterialTheme.typography.titleSmall)
-                if (page.synced) {
-                    Text("开启分享后生成公开链接，任何持有链接的人无需登录即可查看最新同步的文字内容。")
-                } else {
-                    Text(
-                        text = "需先成功同步到云端后才能开启分享",
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
+                Text(
+                    text = if (page.synced) {
+                        "开启分享后生成公开链接，任何持有链接的人无需登录即可查看最新同步的文字内容。"
+                    } else {
+                        "开启分享会立即生成链接；对话首次同步成功后，访客即可查看最新同步的内容。"
+                    },
+                    modifier = Modifier.padding(top = 4.dp).testTag("share_sync_hint"),
+                )
             }
             is SharePageState.Shared -> {
                 Text("分享中", style = MaterialTheme.typography.titleSmall)
@@ -240,7 +239,7 @@ private fun ShareActionsRow(
             is SharePageState.Loading -> Unit
             is SharePageState.NeverShared -> TextButton(
                 onClick = onStartShare,
-                enabled = page.synced && !busy,
+                enabled = !busy,
                 modifier = Modifier.testTag("share_start"),
             ) { Text("开启分享") }
             is SharePageState.Shared -> {

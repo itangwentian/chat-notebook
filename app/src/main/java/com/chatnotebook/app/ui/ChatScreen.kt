@@ -220,6 +220,8 @@ data class ChatActions(
     val onToggleSessionSort: () -> Unit = {},
     val onOpenOrganizationResults: (String) -> Unit = {},
     val onOpenSharePreview: (String) -> Unit = {},
+    /** 抽屉打开时刷新已分享会话标记。 */
+    val onRefreshShareLinks: () -> Unit = {},
     val onRequestMergeMessages: () -> Unit = {},
     val onCancelMergeMessages: () -> Unit = {},
     val onConfirmMergeMessages: () -> Unit = {},
@@ -247,6 +249,10 @@ data class ChatActions(
 fun ChatScreen(state: ChatUiState, actions: ChatActions) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    // 打开抽屉时按服务端刷新已分享标记，其他设备的状态变化也能及时反映。
+    LaunchedEffect(drawerState.isOpen) {
+        if (drawerState.isOpen) actions.onRefreshShareLinks()
+    }
     val snackbar = remember { SnackbarHostState() }
     val clipboard = LocalClipboardManager.current
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
@@ -2403,7 +2409,12 @@ private fun ChatDrawer(state: ChatUiState, actions: ChatActions, onCloseDrawer: 
                                 .padding(horizontal = 16.dp, vertical = 12.dp)
                                 .testTag("session_${session.id}"),
                         ) {
-                            Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                session.title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
                             if (session.id in state.unreadOrganizationSessions) {
                                 Text(
                                     "●",
@@ -2414,6 +2425,16 @@ private fun ChatDrawer(state: ChatUiState, actions: ChatActions, onCloseDrawer: 
                                             onCloseDrawer()
                                             actions.onOpenOrganizationResults(session.id)
                                         },
+                                )
+                            }
+                            if (session.id in state.sharedSessionIds) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_link),
+                                    contentDescription = "已开启分享",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 12.dp)
+                                        .size(16.dp)
+                                        .testTag("shared_session_${session.id}"),
                                 )
                             }
                         }
