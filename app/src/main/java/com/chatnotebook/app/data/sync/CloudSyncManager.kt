@@ -56,8 +56,6 @@ internal class CloudSyncManager(
     /** 手动退出登录后抑制自动登录，避免把用户主动退出立即撤销。 */
     private val autoLoginBlocked: () -> Boolean = { false },
 ) {
-    private val refreshMutex = Mutex()
-
     fun hasSession(): Boolean = identity.tokens() != null
 
     suspend fun logIn(): CloudIdentity = withContext(Dispatchers.IO) {
@@ -359,10 +357,12 @@ internal class CloudSyncManager(
         checkNotNull(identity.tokens()) { "登录未返回令牌" }
     }
 
-    /** 访问令牌过期在测试假实现中表现为 [SyncAuthException]，真实 HTTP 则是 401 [CloudApiException]。 */
+    /** 访问令牌失效在测试假实现中表现为 [SyncAuthException]，真实 HTTP 则是任意 401。 */
     private fun Throwable.isExpiredAccessToken(): Boolean = when (this) {
         is SyncAuthException -> true
-        is CloudApiException -> status == 401 && (code == "token_expired" || code == "token_invalid")
+        // 服务端对过期、已吊销或未知的访问令牌都返回 401（code 可能是 token_expired 或 unauthorized），
+        // 统一走刷新或重新登录，避免把可恢复的会话问题当成立即失败。
+        is CloudApiException -> status == 401
         else -> false
     }
 
@@ -391,5 +391,11 @@ internal class CloudSyncManager(
 
     private companion object {
         const val MAX_ROUNDS = 5
+
+        /**
+         * 调度与设置页会各自创建 [CloudSyncManager]，刷新令牌必须跨实例串行，
+         * 否则并发刷新会让服务端判定令牌重放并吊销整个会话族。
+         */
+        val refreshMutex = Mutex()
     }
 }

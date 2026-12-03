@@ -153,6 +153,20 @@ class CloudSyncManagerTest {
         assertNotNull(store.tokens())
     }
 
+    @Test fun revokedAccessTokenIsRecoveredByRefresh() = runBlocking {
+        val store = device("revoked-access")
+        store.create()
+        val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A")
+        manager.logIn()
+        val originalAccess = requireNotNull(store.tokens()).accessToken
+        server.revokeAccessToken(originalAccess)
+
+        manager.sync()
+
+        assertEquals(1, server.refreshCount)
+        assertTrue(requireNotNull(store.tokens()).accessToken != originalAccess)
+    }
+
     @Test fun rejectedRefreshLogsInAgain() = runBlocking {
         val store = device("rejected-refresh")
         store.create()
@@ -299,6 +313,7 @@ class CloudSyncManagerTest {
         private val accessTokens = mutableMapOf<String, String>()
         private val refreshTokens = mutableMapOf<String, String>()
         private val expired = mutableSetOf<String>()
+        private val revoked = mutableSetOf<String>()
         val notes = mutableMapOf<String, Pair<SyncManifestEntry, SyncConversation?>>()
         private var sequence = 0
         var registerCount = 0
@@ -447,6 +462,10 @@ class CloudSyncManagerTest {
         }
 
         override fun peer(accessToken: String): SyncPeer {
+            if (accessToken in revoked) {
+                // 真实服务端对已吊销或未知令牌返回 unauthorized。
+                throw CloudApiException(401, "unauthorized", "缺少或无效的访问令牌")
+            }
             if (accessToken in expired || accessToken !in accessTokens) {
                 throw CloudApiException(401, "token_expired", "访问令牌已过期")
             }
@@ -455,6 +474,11 @@ class CloudSyncManagerTest {
 
         fun expireAccessToken(token: String) {
             expired += token
+        }
+
+        fun revokeAccessToken(token: String) {
+            accessTokens.remove(token)
+            revoked += token
         }
 
         fun invalidateRefreshTokens() {
