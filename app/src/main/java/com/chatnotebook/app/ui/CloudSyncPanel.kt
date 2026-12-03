@@ -105,6 +105,18 @@ internal fun CloudSyncPanel(
             busy = false
         }
     }
+    // 自动登录在后台完成，同步状态变化时同步面板的登录态。
+    LaunchedEffect(status.phase) {
+        val session = scheduler.hasSession()
+        if (!session && loggedIn) {
+            loggedIn = false
+            account = null
+            sessions = emptyList()
+            devices = emptyList()
+        } else if (session && !loggedIn && status.phase != CloudSyncPhase.NeedsLogin) {
+            loggedIn = true
+        }
+    }
     LaunchedEffect(loggedIn) { refresh() }
     // 面板可见期间定时刷新设备列表；另一台设备退出登录或超时后无需手动刷新即可看到离线。
     LaunchedEffect(loggedIn) {

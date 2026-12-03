@@ -60,7 +60,7 @@ internal fun cloudBackoffMillis(attempt: Int): Long =
     (30_000L shl (attempt - 1).coerceIn(0, 5)).coerceAtMost(15 * 60_000L)
 
 /**
- * 云端自动同步调度：仅在前台且已登录时运行，本地保存后防抖触发，
+ * 云端自动同步调度：仅在前台且本机有身份时运行（令牌缺失会自动登录），本地保存后防抖触发，
  * 每分钟再做一次校正同步；失败按指数退避重试，网络恢复或新的本地保存会立即唤醒等待。
  */
 internal class CloudSyncScheduler(
@@ -88,6 +88,8 @@ internal class CloudSyncScheduler(
     private var workspace: CloudWorkspace? = null
     private var foreground = false
     private var paused = prefs.getBoolean(KEY_PAUSED, false)
+    /** 仅存在于本次进程：用户主动退出后不再自动登录，下次启动恢复。 */
+    private var manualLogOut = false
     private var attempt = 0
     private var syncJob: Job? = null
     private var pending = false
@@ -169,10 +171,14 @@ internal class CloudSyncScheduler(
     }
 
     fun createIdentity(): CreatedCloudIdentity =
-        identity.create().also { publish("已创建云端身份，请抄写并离线保存 12 个助记词", CloudSyncPhase.NeedsLogin) }
+        identity.create().also {
+            manualLogOut = false
+            publish("已创建云端身份，请抄写并离线保存 12 个助记词", CloudSyncPhase.NeedsLogin)
+        }
 
     fun importIdentity(mnemonic: String): CloudIdentity =
         identity.importMnemonic(mnemonic).also {
+            manualLogOut = false
             publish("已恢复云端身份，正在登录", CloudSyncPhase.NeedsLogin)
         }
 
@@ -236,17 +242,22 @@ internal class CloudSyncScheduler(
         } catch (_: Exception) {
             // 本地退出优先，忽略远端吊销失败。
         }
+        manualLogOut = true
         syncJob?.cancel()
         publish("已退出云端登录", CloudSyncPhase.NeedsLogin)
     }
 
     suspend fun logIn(): CloudIdentity =
-        manager().logIn().also { requestNow() }
+        manager().logIn().also {
+            manualLogOut = false
+            requestNow()
+        }
 
-    private fun manager() = CloudSyncManager(workspace, identity, api, device, deviceName)
+    private fun manager() = CloudSyncManager(workspace, identity, api, device, deviceName) { manualLogOut }
 
     /** 退出登录：清除令牌并停止重试，本机身份与数据保留。 */
     fun logOut() {
+        manualLogOut = true
         identity.clearTokens()
         syncJob?.cancel()
         publish("已退出云端登录", CloudSyncPhase.NeedsLogin)
@@ -291,7 +302,7 @@ internal class CloudSyncScheduler(
             statusFlow.value = statusFlow.value.copy(phase = CloudSyncPhase.Syncing, message = "正在同步…", retryAt = null)
             try {
                 val active = workspace ?: throw IllegalStateException("记录目录未就绪")
-                CloudSyncManager(active, identity, api, device, deviceName).sync()
+                CloudSyncManager(active, identity, api, device, deviceName) { manualLogOut }.sync()
                 attempt = 0
                 val successAt = now()
                 prefs.edit().putLong(KEY_LAST_SUCCESS, successAt).apply()
@@ -323,7 +334,7 @@ internal class CloudSyncScheduler(
     }
 
     private fun canRun(): Boolean =
-        foreground && !paused && workspace != null && identity.hasIdentity && identity.tokens() != null
+        foreground && !paused && workspace != null && identity.hasIdentity && !manualLogOut
 
     private fun publishInactive() {
         when {
@@ -331,6 +342,7 @@ internal class CloudSyncScheduler(
             workspace == null -> publish("记录目录未就绪")
             paused -> publish("已暂停云端同步", CloudSyncPhase.Paused)
             !foreground -> publish("回到前台后继续同步")
+            manualLogOut -> publish("已退出云端登录", CloudSyncPhase.NeedsLogin)
             else -> publish("请先登录云端账户", CloudSyncPhase.NeedsLogin)
         }
     }

@@ -140,17 +140,20 @@ class CloudSyncManagerTest {
         assertTrue(requireNotNull(store.tokens()).accessToken != originalAccess)
     }
 
-    @Test fun exhaustedRefreshedTokenClearsSession(): Unit = runBlocking {
-        val store = device("bad-refresh")
+    @Test fun missingSessionLogsInAutomatically() = runBlocking {
+        val store = device("auto-login")
         store.create()
         val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A")
         manager.logIn()
         store.clearTokens()
 
-        assertThrows(SyncAuthException::class.java) { runBlocking { manager.sync() } }
+        manager.sync()
+
+        assertEquals(2, server.loginCount)
+        assertNotNull(store.tokens())
     }
 
-    @Test fun rejectedRefreshClearsSession() = runBlocking {
+    @Test fun rejectedRefreshLogsInAgain() = runBlocking {
         val store = device("rejected-refresh")
         store.create()
         val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A")
@@ -158,6 +161,26 @@ class CloudSyncManagerTest {
         val originalAccess = requireNotNull(store.tokens()).accessToken
         server.expireAccessToken(originalAccess)
         server.invalidateRefreshTokens()
+
+        manager.sync()
+
+        assertEquals(2, server.loginCount)
+        assertEquals(1, server.refreshCount)
+        assertNotNull(store.tokens())
+    }
+
+    @Test fun manualLogOutSuppressesAutomaticLogin() = runBlocking {
+        val store = device("manual-logout")
+        store.create()
+        val manager = CloudSyncManager(
+            FakeWorkspace("device-a"),
+            store,
+            server,
+            "device-a",
+            "手机A",
+            autoLoginBlocked = { true },
+        )
+        store.clearTokens()
 
         assertThrows(SyncAuthException::class.java) { runBlocking { manager.sync() } }
         assertNull(store.tokens())
@@ -167,9 +190,9 @@ class CloudSyncManagerTest {
         val store = device("share-fetch")
         store.create()
         val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A")
-        // 未登录时不发起请求，返回 null。
+        // 已保存身份但未登录时自动登录；云端还没有该会话，返回 null。
         assertNull(manager.fetchSyncedMessages("conv"))
-        manager.logIn()
+        assertEquals(1, server.loginCount)
 
         val remote = conversation("conv", "first").copy(
             messages = listOf(

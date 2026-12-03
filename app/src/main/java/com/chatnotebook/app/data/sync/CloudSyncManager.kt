@@ -51,6 +51,8 @@ internal class CloudSyncManager(
     private val api: CloudApi,
     private val device: String,
     private val deviceName: String,
+    /** 手动退出登录后抑制自动登录，避免把用户主动退出立即撤销。 */
+    private val autoLoginBlocked: () -> Boolean = { false },
 ) {
     private val refreshMutex = Mutex()
 
@@ -127,11 +129,11 @@ internal class CloudSyncManager(
         authorized { token -> api.regenerateShareLink(token, sessionId) }
 
     /**
-     * 拉取服务端已同步版本的消息（访客可见内容）；未登录或云端无该会话时返回 null。
+     * 拉取服务端已同步版本的消息（访客可见内容）；未添加身份或云端无该会话时返回 null。
      * 分享预览不读取附件字节，附件路径使用占位值。
      */
     suspend fun fetchSyncedMessages(sessionId: String): List<MessageRecord>? {
-        if (identity.tokens() == null) return null
+        if (!identity.hasIdentity) return null
         return runCatching {
             authorized { token -> api.peer(token).note(sessionId) }
         }.getOrElse { error ->
@@ -316,22 +318,34 @@ internal class CloudSyncManager(
     }
 
     private suspend fun <T> authorized(block: suspend (String) -> T): T {
-        val tokens = identity.tokens() ?: throw SyncAuthException("尚未登录")
+        val tokens = identity.tokens() ?: return block(reauthenticate().accessToken)
         return try {
             block(tokens.accessToken)
         } catch (error: Exception) {
             if (!error.isExpiredAccessToken()) throw error
-            val refreshed = refreshedAccessToken(tokens.accessToken)
+            val refreshed = try {
+                refreshedAccessToken(tokens.accessToken)
+            } catch (_: SyncAuthException) {
+                // 刷新令牌也失效时不再要求用户手动登录，直接用本机身份重新挑战签名。
+                reauthenticate()
+            }
             try {
                 block(refreshed.accessToken)
             } catch (retry: Exception) {
-                if (retry.isExpiredAccessToken()) {
-                    identity.clearTokens()
-                    throw SyncAuthException("登录已失效，请重新登录")
-                }
-                throw retry
+                if (!retry.isExpiredAccessToken()) throw retry
+                identity.clearTokens()
+                block(reauthenticate().accessToken)
             }
         }
+    }
+
+    /** 本机身份仍在时用挑战签名重新登录；手动退出登录后由调度器的标记阻止。 */
+    private suspend fun reauthenticate(): CloudTokens = refreshMutex.withLock {
+        identity.tokens()?.let { return@withLock it }
+        if (!identity.hasIdentity) throw SyncAuthException("尚未登录")
+        if (autoLoginBlocked()) throw SyncAuthException("登录已失效，请重新登录")
+        logIn()
+        checkNotNull(identity.tokens()) { "登录未返回令牌" }
     }
 
     /** 访问令牌过期在测试假实现中表现为 [SyncAuthException]，真实 HTTP 则是 401 [CloudApiException]。 */
