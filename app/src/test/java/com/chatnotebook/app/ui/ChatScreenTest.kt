@@ -94,6 +94,25 @@ class ChatScreenTest {
     }
 
     @Test
+    fun composerWarnsWhenActiveSessionIsShared() {
+        compose.setContent {
+            MaterialTheme { ChatScreen(state.copy(sharedSessionIds = setOf("s1")), ChatActions()) }
+        }
+
+        compose.onNodeWithText("当前对话内容正在被共享，注意保护个人隐私！").assertIsDisplayed()
+        compose.onNodeWithText("记录此刻的想法…").assertDoesNotExist()
+    }
+
+    @Test
+    fun composerKeepsDefaultHintWhenActiveSessionIsNotShared() {
+        compose.setContent {
+            MaterialTheme { ChatScreen(state.copy(sharedSessionIds = setOf("s2")), ChatActions()) }
+        }
+
+        compose.onNodeWithText("记录此刻的想法…").assertIsDisplayed()
+    }
+
+    @Test
     fun renamingFocusesTitleAsSoonAsDialogOpens() {
         val renaming = mutableStateOf<SessionRecord?>(null)
         compose.setContent {
