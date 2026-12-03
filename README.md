@@ -57,7 +57,7 @@
 - 访客页保留粗体、斜体、删除线、颜色与换行；被引用的消息附带引用块，引用内容超过两行时截断，被引用消息已删除时显示「原消息已删除」。
 - 停止分享后链接立即失效但服务端保留，重新开启可恢复同一链接；重新生成会使旧链接永久失效。删除对话或云端账户后链接永久不可用。
 - 已开启分享的状态缓存在本地，启动时先恢复列表的超链接图标，再静默向服务端校准。
-- 开启分享的对话在输入框为空时提示「当前对话内容正在被共享，注意保护个人隐私！」，其他对话保持原文案。
+- 开启分享的对话在输入框为空时提示「当前对话内容共享中，注意保护个人隐私！」，其他对话保持原文案。
 
 ### 局域网同步
 
@@ -95,7 +95,7 @@
 
 ## 技术栈
 
-Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.3.16（versionCode 41）。
+Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.3.17（versionCode 42）。
 
 云同步服务端位于 `server/`，使用 Node.js 22、TypeScript、Fastify、better-sqlite3 与 zod，可独立构建和测试，不参与 Android 构建。需求与变更由 OpenSpec 管理。
 
@@ -166,7 +166,7 @@ git push
 
 ## 更新记录
 
-- r38 · 2026-12-03：开启分享的对话在输入框为空时提示「当前对话内容正在被共享，注意保护个人隐私！」，其他对话保持「记录此刻的想法…」。
+- r38 · 2026-12-03：开启分享的对话在输入框为空时提示「当前对话内容共享中，注意保护个人隐私！」，其他对话保持「记录此刻的想法…」。
 - r37 · 2026-12-03：公开分享页为被引用消息显示引用块并按两行截断；分享开启状态缓存到本地并在启动时校准，重启应用后列表仍显示分享图标；服务端维测接口可拉取账户的最近活跃时间、IP、App 版本与设备型号，需配置 `ADMIN_TOKEN` 才能访问。
 - r36 · 2026-12-01：整理页面不再显示「本地整理」标识，原有整理与导出功能保持不变。
 - r35 · 2026-12-01：Gitee 更新源查询分支列表时取满一页，避免版本累积后漏检最新版本。

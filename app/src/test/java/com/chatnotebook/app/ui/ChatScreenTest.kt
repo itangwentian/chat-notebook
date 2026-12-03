@@ -99,7 +99,7 @@ class ChatScreenTest {
             MaterialTheme { ChatScreen(state.copy(sharedSessionIds = setOf("s1")), ChatActions()) }
         }
 
-        compose.onNodeWithText("当前对话内容正在被共享，注意保护个人隐私！").assertIsDisplayed()
+        compose.onNodeWithText("当前对话内容共享中，注意保护个人隐私！").assertIsDisplayed()
         compose.onNodeWithText("记录此刻的想法…").assertDoesNotExist()
     }
 

@@ -54,7 +54,7 @@
     <string name="empty_chat">选择记录目录后，即可开始记录。</string>
     <string name="no_messages">还没有消息，写下第一条记录。</string>
     <string name="input_hint">记录此刻的想法…</string>
-    <string name="input_hint_shared">当前对话内容正在被共享，注意保护个人隐私！</string>
+    <string name="input_hint_shared">当前对话内容共享中，注意保护个人隐私！</string>
     <string name="send">发送</string>
     <string name="voice">语音</string>
     <string name="image">图片</string>

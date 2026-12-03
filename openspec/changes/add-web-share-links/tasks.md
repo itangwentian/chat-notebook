@@ -39,7 +39,7 @@
 - [x] 6.1 访客页为带引用的消息渲染引用块：`share.ts` 收集 `quotes` 的 `messageId`/`preview`，payload 增加引用列；引用块沿用正文转义与格式渲染、两行截断，空预览显示「原消息已删除」；用 `npx vitest run test/share.test.ts` 验证
 - [x] 6.2 在 `PersistentChatRepository` 用 SharedPreferences 缓存已开启分享的对话 id，`ChatRepository` 增加读取入口；用 `:app:testDebugUnitTest` 验证
 - [x] 6.3 `ChatViewModel` 初始状态先用本地缓存恢复分享标记，启动末尾静默调用 `refreshShareLinks()` 向服务端校准；分享操作成功后回写缓存；新增 `restoreShareMarkUsesLocalCacheBeforeRefresh` 用例
-- [x] 6.4 当前对话已分享时输入框占位提示改为「当前对话内容正在被共享，注意保护个人隐私！」，其他对话保持原文案；`ChatScreenTest` 增加分享/未分享两个用例
+- [x] 6.4 当前对话已分享时输入框占位提示改为「当前对话内容共享中，注意保护个人隐私！」，其他对话保持原文案；`ChatScreenTest` 增加分享/未分享两个用例
 - [x] 6.5 模拟器验证：覆盖安装 1.3.15 后打开已分享对话显示隐私提示，未分享对话显示原文案；`force-stop` 重启后仍显示隐私提示，列表分享图标恢复
 
 ## Workflow follow-up
