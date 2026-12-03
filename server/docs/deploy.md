@@ -305,3 +305,23 @@ sudo systemctl start chat-notebook-server
 - 删除账户后链接失效
 
 仍未完成：客户端分享功能的模拟器/真机与浏览器人工复核（OpenSpec 任务 5.1）。
+## 16. 维测与分享页引用部署验证记录（2026-12-03）
+
+目标服务器：`182.255.89.21`，公网入口 `https://sync.cazdjbbx.cn:10443`，部署目录 `/opt/chat-notebook-server`。
+
+部署步骤：
+
+- 部署前使用 `scripts/backup.sh` 备份生产数据库，产物 `chat-notebook-20261203T111422Z.sqlite.gz`
+- 原代码备份到 `/root/chat-notebook-server-before-diag-20261203T111422Z.tar.gz`，上传新源码后执行 `npm ci && npm run build`
+- 服务器端 `vitest run`：11 个测试文件、71 个用例全部通过；`systemctl restart chat-notebook-server` 后服务为 `active`
+- 迁移 v5、v6 已应用：`schema_migrations` 为 1–6，`sessions` 新增 `last_ip`、`app_version`、`device_model`
+- `/etc/chat-notebook/server.env` 新增 `ADMIN_TOKEN`（64 位十六进制，仅保存在服务器，勿提交到仓库）
+
+公网验收：
+
+- `/v1/admin/diagnostics`：未带令牌与错误令牌均返回 401，正确令牌返回 200 且带 `cache-control: no-store`
+- 诊断响应按账户返回最近活跃时间、IP、App 版本与设备型号；历史会话因旧客户端未上报，版本与型号暂为空，1.3.15 客户端上线后写入
+- `/share/:token` 返回 200，页面包含引用块样式 `-webkit-line-clamp: 2` 与 `.quote` DOM 渲染逻辑
+- 明文 HTTP 访问仍返回 400，`/healthz` 200
+
+访问方式说明：当前网络直连 22 端口被过滤，部署经本地代理连接 117.55.225.216 跳板机后转发到生产服务器完成；跳板机上的临时私钥与源码包已删除。
