@@ -14,6 +14,7 @@ import com.chatnotebook.app.data.sync.CloudSyncScheduler
 import com.chatnotebook.app.data.sync.GzipRequestInterceptor
 import com.chatnotebook.app.data.sync.HttpCloudApi
 import com.chatnotebook.app.data.sync.LanSyncManager
+import com.chatnotebook.app.data.sync.ShareLinkStatus
 import com.chatnotebook.app.data.sync.deviceId
 import com.chatnotebook.app.data.sync.deviceNameOf
 import com.chatnotebook.app.reminder.LocalReminderParser
@@ -131,6 +132,15 @@ interface ChatRepository {
     suspend fun detectReminder(messageId: String): LocalReminderSuggestion?
     suspend fun organizeSession(sessionId: String): Result<Boolean>
     suspend fun markOrganizationViewed(sessionId: String)
+
+    // ------------------------------------------------------------------ 分享链接
+
+    suspend fun shareStatus(sessionId: String): ShareLinkStatus
+    suspend fun createShareLink(sessionId: String): ShareLinkStatus
+    suspend fun setShareEnabled(sessionId: String, enabled: Boolean): ShareLinkStatus
+    suspend fun regenerateShareLink(sessionId: String): ShareLinkStatus
+    /** 服务端已同步版本的消息（访客可见内容）；未登录或云端无该会话时返回 null。 */
+    suspend fun fetchSyncedMessages(sessionId: String): List<MessageRecord>?
 }
 
 class PersistentChatRepository(
@@ -744,6 +754,21 @@ class PersistentChatRepository(
             publishUnread(updated)
         }
     }
+
+    override suspend fun shareStatus(sessionId: String): ShareLinkStatus =
+        cloudSync.shareStatus(sessionId)
+
+    override suspend fun createShareLink(sessionId: String): ShareLinkStatus =
+        cloudSync.createShareLink(sessionId)
+
+    override suspend fun setShareEnabled(sessionId: String, enabled: Boolean): ShareLinkStatus =
+        cloudSync.setShareEnabled(sessionId, enabled)
+
+    override suspend fun regenerateShareLink(sessionId: String): ShareLinkStatus =
+        cloudSync.regenerateShareLink(sessionId)
+
+    override suspend fun fetchSyncedMessages(sessionId: String): List<MessageRecord>? =
+        cloudSync.fetchSyncedMessages(sessionId)
 
     private fun publishUnread(payload: RecordPayload) {
         _unreadOrganizationSessions.value = payload.organizationStates.filter {

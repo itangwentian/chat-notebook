@@ -17,7 +17,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.FragmentActivity
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.core.view.WindowCompat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,6 +56,8 @@ import com.chatnotebook.app.ui.PrivacyConsentScreen
 import com.chatnotebook.app.ui.ReminderPermission
 import com.chatnotebook.app.ui.SettingsRoute
 import com.chatnotebook.app.ui.OrganizationResultsScreen
+import com.chatnotebook.app.ui.SessionShareScreen
+import com.chatnotebook.app.ui.SharePageState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -316,6 +321,8 @@ class MainActivity : FragmentActivity() {
                     resultOpen = state.resultSessionId != null,
                     onCloseSettings = model::closeSettings,
                     onCloseResults = model::closeOrganizationResults,
+                    shareOpen = state.shareSessionId != null,
+                    onCloseShare = model::closeSharePreview,
                 )
                 if (state.settingsOpen) {
                     SettingsRoute(
@@ -357,6 +364,59 @@ class MainActivity : FragmentActivity() {
                             }
                         },
                     )
+                } else if (state.shareSessionId != null) {
+                    SessionShareScreen(
+                        title = state.shareTitle,
+                        messages = state.shareMessages,
+                        page = state.sharePage ?: SharePageState.Loading,
+                        busy = state.shareBusy,
+                        notice = state.shareNotice,
+                        onBack = model::closeSharePreview,
+                        onStartShare = model::requestStartShare,
+                        onCopyLink = model::shareCopied,
+                        onStopShare = model::requestStopShare,
+                        onReopenShare = model::reopenShare,
+                        onRegenerateShare = model::requestRegenerateShare,
+                    )
+                    if (state.pendingShareStart) {
+                        AlertDialog(
+                            onDismissRequest = model::cancelStartShare,
+                            title = { Text(getString(R.string.share_start_title)) },
+                            text = { Text(getString(R.string.share_start_hint)) },
+                            confirmButton = {
+                                TextButton(onClick = model::startShare) { Text(getString(R.string.confirm)) }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = model::cancelStartShare) { Text(getString(R.string.cancel)) }
+                            },
+                        )
+                    }
+                    if (state.pendingShareStop) {
+                        AlertDialog(
+                            onDismissRequest = model::cancelStopShare,
+                            title = { Text(getString(R.string.share_stop_title)) },
+                            text = { Text(getString(R.string.share_stop_hint)) },
+                            confirmButton = {
+                                TextButton(onClick = model::stopShare) { Text(getString(R.string.confirm)) }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = model::cancelStopShare) { Text(getString(R.string.cancel)) }
+                            },
+                        )
+                    }
+                    if (state.pendingShareRegenerate) {
+                        AlertDialog(
+                            onDismissRequest = model::cancelRegenerateShare,
+                            title = { Text(getString(R.string.share_regenerate_title)) },
+                            text = { Text(getString(R.string.share_regenerate_hint)) },
+                            confirmButton = {
+                                TextButton(onClick = model::regenerateShare) { Text(getString(R.string.confirm)) }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = model::cancelRegenerateShare) { Text(getString(R.string.cancel)) }
+                            },
+                        )
+                    }
                 } else {
                     ChatScreen(
                         state = state,
@@ -416,6 +476,7 @@ class MainActivity : FragmentActivity() {
                             onCancelShare = model::cancelShareDraft,
                             onConfirmShareTarget = model::confirmShareTarget,
                             onOpenOrganizationResults = model::openOrganizationResults,
+                            onOpenSharePreview = model::openSharePreview,
                             onRequestMergeMessages = model::requestMergeMessages,
                             onCancelMergeMessages = model::cancelMergeMessages,
                             onConfirmMergeMessages = model::confirmMergeMessages,

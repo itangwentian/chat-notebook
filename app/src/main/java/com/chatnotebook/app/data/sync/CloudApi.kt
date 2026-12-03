@@ -42,10 +42,27 @@ internal interface CloudApi {
 
     suspend fun deleteAccount(accessToken: String, challengeId: String, signature: String)
 
+    suspend fun shareStatus(accessToken: String, sessionId: String): ShareLinkStatus
+
+    suspend fun createShareLink(accessToken: String, sessionId: String): ShareLinkStatus
+
+    suspend fun setShareEnabled(accessToken: String, sessionId: String, enabled: Boolean): ShareLinkStatus
+
+    suspend fun regenerateShareLink(accessToken: String, sessionId: String): ShareLinkStatus
+
     fun peer(accessToken: String): SyncPeer
 }
 
 internal class CloudApiException(val status: Int, val code: String, message: String) : SyncPeerException(message)
+
+/** 分享链接状态；[token]/[url] 为 null 表示从未分享。 */
+@Serializable
+data class ShareLinkStatus(
+    val token: String? = null,
+    val url: String? = null,
+    val enabled: Boolean = false,
+    val sessionSynced: Boolean = false,
+)
 
 @Serializable
 internal data class RegisterResponse(val accountId: String, val created: Boolean)
@@ -180,6 +197,22 @@ internal class HttpCloudApi(
         )
     }
 
+    override suspend fun shareStatus(accessToken: String, sessionId: String): ShareLinkStatus =
+        get("v1", "share", sessionId, accessToken = accessToken)
+
+    override suspend fun createShareLink(accessToken: String, sessionId: String): ShareLinkStatus =
+        post("v1", "share", sessionId, accessToken = accessToken)
+
+    override suspend fun setShareEnabled(accessToken: String, sessionId: String, enabled: Boolean): ShareLinkStatus =
+        post(
+            "v1", "share", sessionId, "enable",
+            body = buildJsonObject { put("enabled", enabled) }.toString(),
+            accessToken = accessToken,
+        )
+
+    override suspend fun regenerateShareLink(accessToken: String, sessionId: String): ShareLinkStatus =
+        post("v1", "share", sessionId, "regenerate", accessToken = accessToken)
+
     override fun peer(accessToken: String): SyncPeer {
         // 同一令牌期间的多次同步复用 ETag 缓存；令牌轮换后自然失效，且限制缓存条目数。
         if (manifestCaches.size > MAX_MANIFEST_CACHES) manifestCaches.clear()
@@ -209,6 +242,19 @@ internal class HttpCloudApi(
 
     private suspend inline fun <reified T> post(vararg segments: String, body: String): T =
         responseJson.decodeFromString(execute(postRequest(*segments, body = body)))
+
+    private suspend inline fun <reified T> post(
+        vararg segments: String,
+        body: String = "{}",
+        accessToken: String,
+    ): T = responseJson.decodeFromString(
+        execute(
+            builder(*segments)
+                .post(body.toRequestBody(JSON))
+                .header("authorization", "Bearer $accessToken")
+                .build(),
+        ),
+    )
 
     private suspend fun postUnit(vararg segments: String, body: String, accessToken: String) {
         execute(

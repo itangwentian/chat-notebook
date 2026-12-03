@@ -676,6 +676,44 @@ class ChatScreenTest {
     }
 
     @Test
+    fun drawerShareEntrySitsBetweenDeleteAndExportAndAlwaysExists() {
+        var shared: String? = null
+        val twoSessions = state.copy(
+            sessions = state.sessions + SessionRecord("s2", "生活", createdAt = 2, updatedAt = 2),
+        )
+        compose.setContent {
+            MaterialTheme {
+                ChatScreen(twoSessions, ChatActions(onOpenSharePreview = { shared = it }))
+            }
+        }
+        compose.onNodeWithTag("open_drawer").performClick()
+        compose.onNodeWithTag("session_s1").performTouchInput { longClick() }
+
+        // 顺序：删除 → 分享 → 导出（按菜单项在屏幕上的纵向位置比较）。
+        val deleteTop = compose.onNodeWithTag("delete_session_s1").fetchSemanticsNode().boundsInRoot.top
+        val shareTop = compose.onNodeWithTag("share_session_s1").fetchSemanticsNode().boundsInRoot.top
+        val exportTop = compose.onNodeWithTag("export_session_s1").fetchSemanticsNode().boundsInRoot.top
+        assertTrue(shareTop > deleteTop)
+        assertTrue(shareTop < exportTop)
+
+        compose.onNodeWithTag("share_session_s1").performClick()
+        assertEquals("s1", shared)
+    }
+
+    @Test
+    fun drawerShareEntryExistsForSingleSession() {
+        compose.setContent {
+            MaterialTheme { ChatScreen(state, ChatActions()) }
+        }
+        compose.onNodeWithTag("open_drawer").performClick()
+        compose.onNodeWithTag("session_s1").performTouchInput { longClick() }
+
+        // 只有一个对话时没有删除项，但分享入口始终存在。
+        compose.onNodeWithTag("delete_session_s1").assertDoesNotExist()
+        compose.onNodeWithTag("share_session_s1").assertExists()
+    }
+
+    @Test
     fun organizationResultsRenderDocumentAndExports() {
         var exported: DocumentExportFormat? = null
         val document = SessionDocumentRecord(

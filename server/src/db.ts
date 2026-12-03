@@ -113,6 +113,22 @@ const MIGRATIONS: Migration[] = [
       ALTER TABLE conversations ADD COLUMN projection_origin_versions_json TEXT;
     `,
   },
+  {
+    version: 4,
+    sql: `
+      CREATE TABLE share_links (
+        token       TEXT PRIMARY KEY,
+        account_id  TEXT NOT NULL,
+        session_id  TEXT NOT NULL,
+        enabled     INTEGER NOT NULL DEFAULT 0,
+        revoked     INTEGER NOT NULL DEFAULT 0,
+        created_at  INTEGER NOT NULL,
+        updated_at  INTEGER NOT NULL,
+        FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+      );
+      CREATE INDEX idx_share_links_session ON share_links(account_id, session_id);
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string, fileName = 'chat-notebook.sqlite'): Db {

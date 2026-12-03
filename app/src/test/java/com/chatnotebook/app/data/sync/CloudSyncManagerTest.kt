@@ -163,6 +163,28 @@ class CloudSyncManagerTest {
         assertNull(store.tokens())
     }
 
+    @Test fun fetchSyncedMessagesFiltersDeletedAndSortsByTime() = runBlocking {
+        val store = device("share-fetch")
+        store.create()
+        val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A")
+        // 未登录时不发起请求，返回 null。
+        assertNull(manager.fetchSyncedMessages("conv"))
+        manager.logIn()
+
+        val remote = conversation("conv", "first").copy(
+            messages = listOf(
+                conversation("conv", "first").messages.single().copy(createdAt = 3),
+                conversation("conv", "second").messages.single().copy(createdAt = 1, isDeleted = true),
+                conversation("conv", "third").messages.single().copy(createdAt = 2),
+            ),
+        )
+        server.notes["conv"] = SyncManifestEntry("conv", remote.digest(), mapOf("device-a" to 1L), "device-a") to remote
+
+        val fetched = requireNotNull(manager.fetchSyncedMessages("conv"))
+
+        assertEquals(listOf("third", "first"), fetched.map { it.rawContent })
+    }
+
     private fun device(name: String) = CloudIdentityStore(
         RuntimeEnvironment.getApplication(),
         AesSecretBox(KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()),
@@ -359,6 +381,42 @@ class CloudSyncManagerTest {
         override suspend fun deleteAccount(accessToken: String, challengeId: String, signature: String) {
             accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
             notes.clear()
+        }
+
+        // 分享链接状态，键为 sessionId；value 为 (token, enabled)。
+        val shareLinks = mutableMapOf<String, Pair<String, Boolean>>()
+
+        override suspend fun shareStatus(accessToken: String, sessionId: String): ShareLinkStatus {
+            accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
+            val link = shareLinks[sessionId]
+            return ShareLinkStatus(
+                token = link?.first,
+                url = link?.first?.let { "https://sync.example/share/$it" },
+                enabled = link?.second ?: false,
+                sessionSynced = notes[sessionId]?.second != null,
+            )
+        }
+
+        override suspend fun createShareLink(accessToken: String, sessionId: String): ShareLinkStatus {
+            accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
+            if (notes[sessionId]?.second == null) throw CloudApiException(409, "not_synced", "需先成功同步到云端")
+            if (sessionId in shareLinks) throw CloudApiException(409, "share_exists", "该对话已有分享链接")
+            shareLinks[sessionId] = "token-$sessionId" to true
+            return shareStatus(accessToken, sessionId)
+        }
+
+        override suspend fun setShareEnabled(accessToken: String, sessionId: String, enabled: Boolean): ShareLinkStatus {
+            accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
+            val link = shareLinks[sessionId] ?: throw CloudApiException(404, "not_found", "该对话尚未分享")
+            shareLinks[sessionId] = link.first to enabled
+            return shareStatus(accessToken, sessionId)
+        }
+
+        override suspend fun regenerateShareLink(accessToken: String, sessionId: String): ShareLinkStatus {
+            accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
+            val link = shareLinks[sessionId] ?: throw CloudApiException(404, "not_found", "该对话尚未分享")
+            shareLinks[sessionId] = "token-$sessionId-${++sequence}" to link.second
+            return shareStatus(accessToken, sessionId)
         }
 
         override fun peer(accessToken: String): SyncPeer {

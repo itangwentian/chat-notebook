@@ -13,6 +13,7 @@ import { ApiError } from './errors';
 import { ByteRateLimiter, SlidingWindowLimiter, enforceLimit } from './rateLimit';
 import { diskFreeBytes as defaultDiskFreeBytes } from './disk';
 import { MAX_BATCH_ITEMS, SyncService } from './sync';
+import { ShareService } from './share';
 import { maskAccountId, sha256Hex } from './security/tokens';
 
 declare module 'fastify' {
@@ -96,6 +97,12 @@ const batchNotesSchema = z
   })
   .strict();
 
+const shareEnableSchema = z
+  .object({
+    enabled: z.boolean(),
+  })
+  .strict();
+
 /** 支持 W/ 前缀与逗号分隔的 ETag 列表。 */
 function etagMatches(header: string | undefined, etag: string): boolean {
   if (!header) return false;
@@ -174,9 +181,11 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
 
   const auth = new AuthService({ db, config, clock });
   const sync = new SyncService({ db, config, clock, diskFreeBytes: diskFree });
+  const shares = new ShareService({ db, config, clock });
 
   const writeRequests = new SlidingWindowLimiter(config.rateLimits.writeRequestsMinute, 60_000);
   const writeBytes = new ByteRateLimiter(config.rateLimits.writeBytesMinute, 60_000);
+  const shareReads = new SlidingWindowLimiter(config.rateLimits.shareReadIpMinute, 60_000);
 
   app.removeContentTypeParser('application/json');
   app.removeContentTypeParser('text/plain');
@@ -533,6 +542,53 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       author,
     });
     return { entry };
+  });
+
+  // ------------------------------------------------------------------ 分享
+
+  const shareBaseUrl = (request: FastifyRequest): string =>
+    config.publicBaseUrl ?? `${request.protocol}://${request.host}`;
+
+  app.get('/v1/share/:sessionId', async (request) => {
+    const context = await requireAuth(request);
+    const params = request.params as { sessionId?: string };
+    if (!params.sessionId) throw new ApiError(404, 'not_found', '云端不存在该会话');
+    return shares.status(context.accountId, params.sessionId, shareBaseUrl(request));
+  });
+
+  app.post('/v1/share/:sessionId', async (request) => {
+    const context = await requireAuth(request);
+    const params = request.params as { sessionId?: string };
+    if (!params.sessionId) throw new ApiError(400, 'invalid_payload', '缺少会话 ID');
+    enforceLimit(writeRequests.consume(`write:${context.accountId}`, clock()));
+    return shares.create(context.accountId, params.sessionId, shareBaseUrl(request));
+  });
+
+  app.post('/v1/share/:sessionId/enable', async (request) => {
+    const context = await requireAuth(request);
+    const params = request.params as { sessionId?: string };
+    if (!params.sessionId) throw new ApiError(400, 'invalid_payload', '缺少会话 ID');
+    const body = parseBody(shareEnableSchema, request.body);
+    enforceLimit(writeRequests.consume(`write:${context.accountId}`, clock()));
+    return shares.setEnabled(context.accountId, params.sessionId, body.enabled, shareBaseUrl(request));
+  });
+
+  app.post('/v1/share/:sessionId/regenerate', async (request) => {
+    const context = await requireAuth(request);
+    const params = request.params as { sessionId?: string };
+    if (!params.sessionId) throw new ApiError(400, 'invalid_payload', '缺少会话 ID');
+    enforceLimit(writeRequests.consume(`write:${context.accountId}`, clock()));
+    return shares.regenerate(context.accountId, params.sessionId, shareBaseUrl(request));
+  });
+
+  // 公开访客页：免登录只读，仅展示最新成功同步版本的文字内容。
+  app.get('/share/:token', async (request, reply) => {
+    const params = request.params as { token?: string };
+    enforceLimit(shareReads.consume(`share:${request.ip}`, clock()));
+    const html = params.token ? shares.renderPublicPage(params.token) : null;
+    if (html === null) throw new ApiError(404, 'not_found', '资源不存在');
+    reply.header('content-type', 'text/html; charset=utf-8');
+    return reply.send(html);
   });
 
   return app;

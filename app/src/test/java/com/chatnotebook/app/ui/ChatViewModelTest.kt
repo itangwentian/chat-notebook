@@ -17,6 +17,8 @@ import com.chatnotebook.app.data.ReminderSaveOutcome
 import com.chatnotebook.app.data.SessionAttachmentCleanupException
 import com.chatnotebook.app.data.SessionDocumentRecord
 import com.chatnotebook.app.data.SessionRecord
+import com.chatnotebook.app.data.sync.CloudApiException
+import com.chatnotebook.app.data.sync.ShareLinkStatus
 import com.chatnotebook.app.reminder.LocalReminderSuggestion
 import com.chatnotebook.app.share.LinkPreview
 import java.io.File
@@ -341,6 +343,106 @@ class ChatViewModelTest {
 
         assertEquals(1, repository.organizeCalls)
         assertEquals(id, model.uiState.value.resultSessionId)
+    }
+
+    @Test fun openingSharePreviewShowsLocalContentWithoutCreatingLink() = runTest {
+        model.createSession()
+        val id = model.uiState.value.activeSessionId!!
+        model.updateInput("本地内容")
+        model.send()
+        repository.syncedMessages[id] = model.uiState.value.messages
+
+        model.openSharePreview(id)
+        advanceUntilIdle()
+
+        assertEquals(id, model.uiState.value.shareSessionId)
+        assertEquals(SharePageState.NeverShared(synced = true), model.uiState.value.sharePage)
+        assertEquals(listOf("本地内容"), model.uiState.value.shareMessages.map { it.currentContent })
+        assertTrue(repository.shareState.isEmpty())
+    }
+
+    @Test fun startShareRequiresSyncedVersionThenCreatesLink() = runTest {
+        model.createSession()
+        val id = model.uiState.value.activeSessionId!!
+
+        model.openSharePreview(id)
+        advanceUntilIdle()
+        model.startShare()
+        advanceUntilIdle()
+
+        assertEquals(SharePageState.NeverShared(synced = false), model.uiState.value.sharePage)
+        assertEquals("需先成功同步到云端后才能开启分享", model.uiState.value.shareNotice)
+        assertTrue(repository.shareState.isEmpty())
+
+        repository.syncedMessages[id] = model.uiState.value.messages
+        model.startShare()
+        advanceUntilIdle()
+
+        val shared = model.uiState.value.sharePage as SharePageState.Shared
+        assertEquals("https://share.example/token-$id", shared.url)
+        assertNull(model.uiState.value.shareNotice)
+    }
+
+    @Test fun stopAndReopenKeepTheSameLink() = runTest {
+        model.createSession()
+        val id = model.uiState.value.activeSessionId!!
+        repository.syncedMessages[id] = model.uiState.value.messages
+        model.openSharePreview(id)
+        advanceUntilIdle()
+        model.startShare()
+        advanceUntilIdle()
+        val original = (model.uiState.value.sharePage as SharePageState.Shared).url
+
+        model.stopShare()
+        advanceUntilIdle()
+        val stopped = model.uiState.value.sharePage as SharePageState.Stopped
+        assertEquals(original, stopped.url)
+
+        model.reopenShare()
+        advanceUntilIdle()
+        assertEquals(original, (model.uiState.value.sharePage as SharePageState.Shared).url)
+    }
+
+    @Test fun regenerateChangesLinkButKeepsSwitchState() = runTest {
+        model.createSession()
+        val id = model.uiState.value.activeSessionId!!
+        repository.syncedMessages[id] = model.uiState.value.messages
+        model.openSharePreview(id)
+        advanceUntilIdle()
+        model.startShare()
+        advanceUntilIdle()
+        val original = (model.uiState.value.sharePage as SharePageState.Shared).url
+
+        model.regenerateShare()
+        advanceUntilIdle()
+        val replaced = (model.uiState.value.sharePage as SharePageState.Shared).url
+        assertTrue(replaced != original)
+
+        // 已停止时换链：新链接保持不可访问状态。
+        model.stopShare()
+        advanceUntilIdle()
+        model.regenerateShare()
+        advanceUntilIdle()
+        val stopped = model.uiState.value.sharePage as SharePageState.Stopped
+        assertTrue(stopped.url != replaced)
+    }
+
+    @Test fun shareOperationFailureKeepsStateAndShowsNotice() = runTest {
+        model.createSession()
+        val id = model.uiState.value.activeSessionId!!
+        repository.syncedMessages[id] = model.uiState.value.messages
+        model.openSharePreview(id)
+        advanceUntilIdle()
+        model.startShare()
+        advanceUntilIdle()
+        val original = model.uiState.value.sharePage
+
+        repository.shareFailure = CloudApiException(500, "internal_error", "服务器内部错误")
+        model.stopShare()
+        advanceUntilIdle()
+
+        assertEquals(original, model.uiState.value.sharePage)
+        assertEquals("服务器内部错误", model.uiState.value.shareNotice)
     }
 
     @Test fun sendingWithoutSessionCreatesOne() = runTest {
@@ -1419,6 +1521,45 @@ private class FakeChatRepository : ChatRepository {
     override suspend fun markOrganizationViewed(sessionId: String) {
         unreadOrganizationSessions.value = unreadOrganizationSessions.value - sessionId
     }
+
+    // ------------------------------------------------------------------ 分享链接
+
+    val shareState = mutableMapOf<String, ShareLinkStatus>()
+    var shareFailure: Exception? = null
+    val syncedMessages = mutableMapOf<String, List<MessageRecord>>()
+
+    override suspend fun shareStatus(sessionId: String): ShareLinkStatus =
+        shareFailure?.let { throw it } ?: shareState[sessionId] ?: ShareLinkStatus(sessionSynced = syncedMessages.containsKey(sessionId))
+
+    override suspend fun createShareLink(sessionId: String): ShareLinkStatus {
+        shareFailure?.let { throw it }
+        if (!syncedMessages.containsKey(sessionId)) throw CloudApiException(409, "not_synced", "需先成功同步到云端")
+        val created = ShareLinkStatus("token-$sessionId", "https://share.example/token-$sessionId", enabled = true, sessionSynced = true)
+        shareState[sessionId] = created
+        return created
+    }
+
+    override suspend fun setShareEnabled(sessionId: String, enabled: Boolean): ShareLinkStatus {
+        shareFailure?.let { throw it }
+        val current = shareState[sessionId] ?: throw CloudApiException(404, "not_found", "该对话尚未分享")
+        val updated = current.copy(enabled = enabled)
+        shareState[sessionId] = updated
+        return updated
+    }
+
+    override suspend fun regenerateShareLink(sessionId: String): ShareLinkStatus {
+        shareFailure?.let { throw it }
+        val current = shareState[sessionId] ?: throw CloudApiException(404, "not_found", "该对话尚未分享")
+        val updated = current.copy(
+            token = "${current.token}-new",
+            url = "${current.url}-new",
+        )
+        shareState[sessionId] = updated
+        return updated
+    }
+
+    override suspend fun fetchSyncedMessages(sessionId: String): List<MessageRecord>? =
+        shareFailure?.let { throw it } ?: syncedMessages[sessionId]
 
     override suspend fun editMessage(messageId: String, text: String) {
         messageState.update { messages ->

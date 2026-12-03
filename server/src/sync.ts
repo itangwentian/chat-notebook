@@ -2,6 +2,7 @@ import type { AppConfig } from './config';
 import type { Db } from './db';
 import { ApiError } from './errors';
 import { sha256Hex } from './security/tokens';
+import { ShareService } from './share';
 
 /** 与客户端 LAN_SYNC_VERSION 保持一致。 */
 export const SYNC_PROTOCOL = 4;
@@ -156,7 +157,10 @@ export class SyncService {
     this.config = options.config;
     this.clock = options.clock ?? (() => Date.now());
     this.diskFree = options.diskFreeBytes ?? (() => Number.MAX_SAFE_INTEGER);
+    this.shares = new ShareService({ db: options.db, config: options.config, clock: this.clock });
   }
+
+  private readonly shares: ShareService;
 
   manifest(accountId: string, viewerSessionId?: string): SyncManifest {
     const rows = this.db
@@ -452,6 +456,8 @@ export class SyncService {
            WHERE account_id = ? AND session_id = ?
         `)
         .run(JSON.stringify(versions), input.author, now, input.accountId, input.conversationId);
+      // 删除会话即永久撤销其分享链接，之后不得因恢复或重新同步而复活。
+      this.shares.revokeForSession(input.accountId, input.conversationId, now);
       this.db.prepare('UPDATE accounts SET usage_bytes = ?, updated_at = ? WHERE id = ?').run(nextUsage, now, input.accountId);
       return {
         id: input.conversationId,

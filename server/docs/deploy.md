@@ -284,3 +284,24 @@ sudo systemctl start chat-notebook-server
 - 结论：2 GB 内存服务器可容纳该负载，内存主要占用来自 Node 运行时与 SQLite 页缓存
 
 仍未完成：归档 `add-cloud-note-sync` 变更。
+
+## 15. 对话分享功能部署验证记录（2026-12-03）
+
+目标服务器：`182.255.89.21`，公网入口 `https://sync.cazdjbbx.cn:10443`，部署目录 `/opt/chat-notebook-server`。
+
+部署步骤：
+
+- 部署前使用 `scripts/backup.sh` 备份生产数据库，产物 `chat-notebook-20261203T045901Z.sqlite.gz`
+- 备份原代码至 `/root/chat-notebook-server-before-share-20261203.tar.gz`，上传新源码后执行 `npm ci && npm run build`
+- 服务器端 `vitest run`：10 个测试文件、66 个用例全部通过；`systemctl restart chat-notebook-server` 后服务为 `active`
+- 迁移 v4 已应用：`schema_migrations` 为 1–4，`share_links` 表存在
+
+公网验收（临时 P-256 账户，验收后已通过接口删除，`share_links` 计数归零）：
+
+- `/healthz` 200；未授权的 `/v1/share/*` 返回 401；不存在的公开链接返回 404；明文 HTTP 返回 400
+- 开启分享返回的链接以 `PUBLIC_BASE_URL` 为前缀；访客页可读取标题与正文
+- 停止分享后链接 404，保留原 token；重新开启恢复同一链接
+- 换链后新链接可访问、旧链接永久失效，开关保持开启
+- 删除账户后链接失效
+
+仍未完成：客户端分享功能的模拟器/真机与浏览器人工复核（OpenSpec 任务 5.1）。

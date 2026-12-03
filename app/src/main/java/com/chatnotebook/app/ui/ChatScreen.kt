@@ -219,6 +219,7 @@ data class ChatActions(
     val onGoToQuotedMessage: (String) -> Unit = {},
     val onToggleSessionSort: () -> Unit = {},
     val onOpenOrganizationResults: (String) -> Unit = {},
+    val onOpenSharePreview: (String) -> Unit = {},
     val onRequestMergeMessages: () -> Unit = {},
     val onCancelMergeMessages: () -> Unit = {},
     val onConfirmMergeMessages: () -> Unit = {},
@@ -1545,7 +1546,7 @@ private fun formatDuration(durationMs: Long): String {
 }
 
 @Composable
-private fun buildSegmentsText(segments: List<MessageFormatSegment>): AnnotatedString =
+internal fun buildSegmentsText(segments: List<MessageFormatSegment>): AnnotatedString =
     buildAnnotatedString {
         segments.forEachIndexed { index, segment ->
             if (index > 0) append('\n')
@@ -2444,6 +2445,15 @@ private fun ChatDrawer(state: ChatUiState, actions: ChatActions, onCloseDrawer: 
                                         modifier = Modifier.testTag("delete_session_${session.id}"),
                                     )
                                 }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.share)) },
+                                    onClick = {
+                                        menuSessionId = null
+                                        onCloseDrawer()
+                                        actions.onOpenSharePreview(session.id)
+                                    },
+                                    modifier = Modifier.testTag("share_session_${session.id}"),
+                                )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.export)) },
                                     onClick = {

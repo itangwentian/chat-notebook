@@ -1,5 +1,6 @@
 package com.chatnotebook.app.data.sync
 
+import com.chatnotebook.app.data.MessageRecord
 import com.chatnotebook.app.data.RecordRepository
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -109,6 +110,35 @@ internal class CloudSyncManager(
         val signature = identity.sign("chat-notebook-delete-account-v1:${challenge.challengeId}:${challenge.nonce}")
         authorized { token -> api.deleteAccount(token, challenge.challengeId, signature) }
         identity.clearIdentity()
+    }
+
+    // ------------------------------------------------------------------ 分享链接
+
+    suspend fun shareStatus(sessionId: String): ShareLinkStatus =
+        authorized { token -> api.shareStatus(token, sessionId) }
+
+    suspend fun createShareLink(sessionId: String): ShareLinkStatus =
+        authorized { token -> api.createShareLink(token, sessionId) }
+
+    suspend fun setShareEnabled(sessionId: String, enabled: Boolean): ShareLinkStatus =
+        authorized { token -> api.setShareEnabled(token, sessionId, enabled) }
+
+    suspend fun regenerateShareLink(sessionId: String): ShareLinkStatus =
+        authorized { token -> api.regenerateShareLink(token, sessionId) }
+
+    /**
+     * 拉取服务端已同步版本的消息（访客可见内容）；未登录或云端无该会话时返回 null。
+     * 分享预览不读取附件字节，附件路径使用占位值。
+     */
+    suspend fun fetchSyncedMessages(sessionId: String): List<MessageRecord>? {
+        if (identity.tokens() == null) return null
+        return runCatching {
+            authorized { token -> api.peer(token).note(sessionId) }
+        }.getOrElse { error ->
+            if (error is SyncPeerException) null else throw error
+        }?.toSession { "share/${it.sha256}" }?.messages
+            ?.filterNot { it.isDeleted }
+            ?.sortedWith(compareBy<MessageRecord> { it.createdAt }.thenBy { it.id })
     }
 
     suspend fun sync(): CloudSyncResult = withContext(Dispatchers.IO) {

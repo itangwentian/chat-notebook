@@ -30,8 +30,16 @@
     <string name="empty_history">还没有历史对话</string>
     <string name="rename">重命名</string>
     <string name="delete">删除</string>
+    <string name="share">分享</string>
     <string name="export">导出</string>
+    <string name="share_start_title">开启分享？</string>
+    <string name="share_start_hint">开启后生成公开链接，任何持有链接的人无需登录即可查看最新同步的文字内容。</string>
+    <string name="share_stop_title">停止分享？</string>
+    <string name="share_stop_hint">重新开启后，之前持有当前链接的人可以再次访问。</string>
+    <string name="share_regenerate_title">重新生成链接？</string>
+    <string name="share_regenerate_hint">将生成全新链接，旧链接将永久失效且无法恢复。</string>
     <string name="cancel">取消</string>
+    <string name="confirm">确认</string>
     <string name="save">保存</string>
     <string name="rename_title">重命名对话</string>
     <string name="delete_title">删除对话？</string>

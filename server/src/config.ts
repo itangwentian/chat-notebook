@@ -39,6 +39,7 @@ const envSchema = z.object({
   RATE_LOGIN_IP_MINUTE: integer(30, 1),
   RATE_WRITE_REQUESTS_MINUTE: integer(120, 1),
   RATE_WRITE_BYTES_MINUTE: integer(10_485_760, 1024),
+  RATE_SHARE_READ_IP_MINUTE: integer(120, 1),
 
   LOGIN_MAX_FAILURES: integer(5, 1),
   LOGIN_LOCKOUT_SECONDS: integer(900, 1),
@@ -79,6 +80,7 @@ export interface AppConfig {
     loginIpMinute: number;
     writeRequestsMinute: number;
     writeBytesMinute: number;
+    shareReadIpMinute: number;
   };
   auth: {
     maxFailures: number;
@@ -126,6 +128,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
       loginIpMinute: env.RATE_LOGIN_IP_MINUTE,
       writeRequestsMinute: env.RATE_WRITE_REQUESTS_MINUTE,
       writeBytesMinute: env.RATE_WRITE_BYTES_MINUTE,
+      shareReadIpMinute: env.RATE_SHARE_READ_IP_MINUTE,
     },
     auth: {
       maxFailures: env.LOGIN_MAX_FAILURES,

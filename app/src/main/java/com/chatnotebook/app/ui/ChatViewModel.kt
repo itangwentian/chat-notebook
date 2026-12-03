@@ -18,11 +18,15 @@ import com.chatnotebook.app.data.ReminderSaveOutcome
 import com.chatnotebook.app.data.SessionAttachmentCleanupException
 import com.chatnotebook.app.data.SessionDocumentRecord
 import com.chatnotebook.app.data.SessionRecord
+import com.chatnotebook.app.data.sync.CloudApiException
+import com.chatnotebook.app.data.sync.ShareLinkStatus
+import com.chatnotebook.app.data.sync.SyncAuthException
 import com.chatnotebook.app.reminder.LocalReminderSuggestion
 import com.chatnotebook.app.share.LinkPreview
 import com.chatnotebook.app.share.LinkPreviewFetcher
 import com.chatnotebook.app.share.SharedContent
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -97,6 +101,16 @@ data class ChatUiState(
     val forwardPickerVisible: Boolean = false,
     /** 外部分享已接收，等待用户选择目标对话。 */
     val shareDraft: SharedContentDraft? = null,
+    /** 分享预览页状态；[sharePage] 为 null 表示页面未打开。 */
+    val shareSessionId: String? = null,
+    val shareTitle: String = "",
+    val shareMessages: List<MessageRecord> = emptyList(),
+    val sharePage: SharePageState? = null,
+    val shareBusy: Boolean = false,
+    val shareNotice: String? = null,
+    val pendingShareStart: Boolean = false,
+    val pendingShareStop: Boolean = false,
+    val pendingShareRegenerate: Boolean = false,
     val busy: Boolean = false,
     val settingsOpen: Boolean = false,
     val scrollSignal: Int = 0,
@@ -118,6 +132,21 @@ internal fun ChatUiState.selectedForwardMessages(): List<MessageRecord> =
     messages.filter {
         it.id in selectedMessages && it.sessionId == activeSessionId && !it.isDeleted
     }.sortedWith(compareBy<MessageRecord> { it.createdAt }.thenBy { it.id })
+
+private fun ShareLinkStatus.toSharePage(): SharePageState = when {
+    token == null -> SharePageState.NeverShared(sessionSynced)
+    enabled -> SharePageState.Shared(url.orEmpty())
+    else -> SharePageState.Stopped(url.orEmpty())
+}
+
+private fun shareFailureText(error: Exception): String = when (error) {
+    is CloudApiException -> when (error.code) {
+        "not_synced" -> "需先成功同步到云端后才能开启分享"
+        else -> error.message ?: "分享操作失败，请重试"
+    }
+    is SyncAuthException -> "请先登录云端后再操作分享"
+    else -> error.message ?: "分享操作失败，请重试"
+}
 
 private fun ChatUiState.switchToSession(id: String?, title: String = DEFAULT_CHAT_TITLE): ChatUiState {
     if (activeSessionId == id) return copy(activeTitle = title)
@@ -616,6 +645,132 @@ class ChatViewModel(
                 sessionSortOrder = next,
                 sessions = sortSessions(state.sessions, next),
             )
+        }
+    }
+
+    // ------------------------------------------------------------------ 分享链接
+
+    /** 打开分享预览：只展示本地内容并后台读取服务端状态，不自动开启分享。 */
+    fun openSharePreview(sessionId: String) {
+        val session = _uiState.value.sessions.firstOrNull { it.id == sessionId } ?: return
+        _uiState.update {
+            it.copy(
+                shareSessionId = sessionId,
+                shareTitle = session.title,
+                shareMessages = emptyList(),
+                sharePage = SharePageState.Loading,
+                shareBusy = false,
+                shareNotice = null,
+                pendingShareStart = false,
+                pendingShareStop = false,
+                pendingShareRegenerate = false,
+            )
+        }
+        viewModelScope.launch {
+            runCatching { repository.messages(sessionId).first() }
+                .onSuccess { local ->
+                    val visible = local.filterNot { it.isDeleted }
+                        .sortedWith(compareBy<MessageRecord> { it.createdAt }.thenBy { it.id })
+                    _uiState.update { it.copy(shareMessages = visible) }
+                }
+            refreshShareState(sessionId)
+        }
+    }
+
+    fun closeSharePreview() {
+        _uiState.update {
+            it.copy(
+                shareSessionId = null,
+                shareTitle = "",
+                shareMessages = emptyList(),
+                sharePage = null,
+                shareBusy = false,
+                shareNotice = null,
+                pendingShareStart = false,
+                pendingShareStop = false,
+                pendingShareRegenerate = false,
+            )
+        }
+    }
+
+    private suspend fun refreshShareState(sessionId: String) {
+        try {
+            val status = repository.shareStatus(sessionId)
+            _uiState.update { it.copy(sharePage = status.toSharePage()) }
+            if (status.token != null) {
+                // 已分享：预览以访客能看到的最新已同步版本为准。
+                repository.fetchSyncedMessages(sessionId)?.let { synced ->
+                    _uiState.update { it.copy(shareMessages = synced) }
+                }
+            }
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            // 状态查询失败：保留本地预览并标注尚未发布。
+            _uiState.update { it.copy(sharePage = SharePageState.NeverShared(synced = false)) }
+        }
+    }
+
+    fun startShare() {
+        _uiState.update { it.copy(pendingShareStart = false) }
+        shareAction { repository.createShareLink(it) }
+    }
+
+    fun requestStartShare() {
+        _uiState.update { it.copy(pendingShareStart = true) }
+    }
+
+    fun cancelStartShare() {
+        _uiState.update { it.copy(pendingShareStart = false) }
+    }
+
+    fun stopShare() {
+        _uiState.update { it.copy(pendingShareStop = false) }
+        shareAction { repository.setShareEnabled(it, enabled = false) }
+    }
+
+    fun reopenShare() {
+        shareAction { repository.setShareEnabled(it, enabled = true) }
+    }
+
+    fun regenerateShare() {
+        _uiState.update { it.copy(pendingShareRegenerate = false) }
+        shareAction { repository.regenerateShareLink(it) }
+    }
+
+    fun requestStopShare() {
+        _uiState.update { it.copy(pendingShareStop = true) }
+    }
+
+    fun cancelStopShare() {
+        _uiState.update { it.copy(pendingShareStop = false) }
+    }
+
+    fun requestRegenerateShare() {
+        _uiState.update { it.copy(pendingShareRegenerate = true) }
+    }
+
+    fun cancelRegenerateShare() {
+        _uiState.update { it.copy(pendingShareRegenerate = false) }
+    }
+
+    /** 复制链接后提示；实际写入剪贴板由界面完成。 */
+    fun shareCopied() {
+        _uiState.update { it.copy(shareNotice = "已复制分享链接") }
+    }
+
+    private fun shareAction(operation: suspend (String) -> ShareLinkStatus) {
+        val sessionId = _uiState.value.shareSessionId ?: return
+        _uiState.update { it.copy(shareBusy = true, shareNotice = null) }
+        viewModelScope.launch {
+            try {
+                val status = operation(sessionId)
+                _uiState.update { it.copy(sharePage = status.toSharePage(), shareBusy = false) }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                _uiState.update {
+                    it.copy(shareBusy = false, shareNotice = shareFailureText(error))
+                }
+            }
         }
     }
 

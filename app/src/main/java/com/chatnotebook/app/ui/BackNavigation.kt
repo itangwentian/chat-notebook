@@ -13,7 +13,10 @@ fun AppBackHandler(
     resultOpen: Boolean,
     onCloseSettings: () -> Unit,
     onCloseResults: () -> Unit,
+    shareOpen: Boolean = false,
+    onCloseShare: () -> Unit = {},
 ) {
     BackHandler(enabled = settingsOpen, onBack = onCloseSettings)
     BackHandler(enabled = !settingsOpen && resultOpen, onBack = onCloseResults)
+    BackHandler(enabled = !settingsOpen && !resultOpen && shareOpen, onBack = onCloseShare)
 }

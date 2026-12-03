@@ -96,6 +96,16 @@ class CloudSyncImportTest {
         override suspend fun deleteAccount(accessToken: String, challengeId: String, signature: String) =
             error("unused")
 
+        override suspend fun shareStatus(accessToken: String, sessionId: String): ShareLinkStatus = error("unused")
+
+        override suspend fun createShareLink(accessToken: String, sessionId: String): ShareLinkStatus = error("unused")
+
+        override suspend fun setShareEnabled(accessToken: String, sessionId: String, enabled: Boolean): ShareLinkStatus =
+            error("unused")
+
+        override suspend fun regenerateShareLink(accessToken: String, sessionId: String): ShareLinkStatus =
+            error("unused")
+
         override fun peer(accessToken: String): SyncPeer = error("unused")
     }
 }

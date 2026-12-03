@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import com.chatnotebook.app.data.AttachmentStore
+import com.chatnotebook.app.data.MessageRecord
 import com.chatnotebook.app.data.RecordRepository
 import java.io.File
 import java.io.IOException
@@ -210,6 +211,21 @@ internal class CloudSyncScheduler(
         syncJob?.cancel()
         publish("云端账户已删除，本机笔记保留", CloudSyncPhase.NeedsLogin)
     }
+
+    // ------------------------------------------------------------------ 分享链接
+
+    suspend fun shareStatus(sessionId: String): ShareLinkStatus = manager().shareStatus(sessionId)
+
+    suspend fun createShareLink(sessionId: String): ShareLinkStatus = manager().createShareLink(sessionId)
+
+    suspend fun setShareEnabled(sessionId: String, enabled: Boolean): ShareLinkStatus =
+        manager().setShareEnabled(sessionId, enabled)
+
+    suspend fun regenerateShareLink(sessionId: String): ShareLinkStatus =
+        manager().regenerateShareLink(sessionId)
+
+    suspend fun fetchSyncedMessages(sessionId: String): List<MessageRecord>? =
+        manager().fetchSyncedMessages(sessionId)
 
     /** 退出登录并吊销当前服务端会话；网络不可用时仍完成本地退出。 */
     suspend fun logOutAndRevoke() {
