@@ -8,6 +8,8 @@ import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.room.Room
+import com.chatnotebook.app.BuildConfig
+import com.chatnotebook.app.data.sync.ClientInfoInterceptor
 import com.chatnotebook.app.data.sync.CLOUD_SYNC_SERVER
 import com.chatnotebook.app.data.sync.CloudIdentityStore
 import com.chatnotebook.app.data.sync.CloudSyncScheduler
@@ -65,6 +67,12 @@ internal fun sharedFileType(displayName: String, resolverMime: String?): SharedF
         ?: GENERIC_MIME
     return SharedFileType(mime, extension)
 }
+
+/** 服务端已同步版本的可分享内容：访客可见消息与其气泡格式。 */
+data class SyncedShareContent(
+    val messages: List<MessageRecord>,
+    val formats: Map<String, BubbleFormat> = emptyMap(),
+)
 
 /** Domain-facing access used by the chat screen; all writes must reach the long-term file first. */
 interface ChatRepository {
@@ -136,13 +144,15 @@ interface ChatRepository {
     // ------------------------------------------------------------------ 分享链接
 
     suspend fun shareStatus(sessionId: String): ShareLinkStatus
+    /** 本地缓存的已开启分享会话 id；App 启动时用于立即恢复列表分享图标。 */
+    fun cachedSharedSessionIds(): Set<String> = emptySet()
     /** 已开启分享的会话 id 集合；未登录或请求失败时由调用方处理异常。 */
     suspend fun sharedSessionIds(): Set<String>
     suspend fun createShareLink(sessionId: String): ShareLinkStatus
     suspend fun setShareEnabled(sessionId: String, enabled: Boolean): ShareLinkStatus
     suspend fun regenerateShareLink(sessionId: String): ShareLinkStatus
-    /** 服务端已同步版本的消息（访客可见内容）；未登录或云端无该会话时返回 null。 */
-    suspend fun fetchSyncedMessages(sessionId: String): List<MessageRecord>?
+    /** 服务端已同步版本的内容（访客可见文字与格式）；未登录或云端无该会话时返回 null。 */
+    suspend fun fetchSyncedMessages(sessionId: String): SyncedShareContent?
 }
 
 class PersistentChatRepository(
@@ -158,7 +168,10 @@ class PersistentChatRepository(
             mutations = lock,
             identity = cloudIdentity,
             api = HttpCloudApi(
-                OkHttpClient.Builder().addInterceptor(GzipRequestInterceptor()).build(),
+                OkHttpClient.Builder()
+                    .addInterceptor(ClientInfoInterceptor(BuildConfig.VERSION_NAME, android.os.Build.MODEL))
+                    .addInterceptor(GzipRequestInterceptor())
+                    .build(),
                 CLOUD_SYNC_SERVER,
             ),
             device = deviceId(appContext),
@@ -758,21 +771,38 @@ class PersistentChatRepository(
     }
 
     override suspend fun shareStatus(sessionId: String): ShareLinkStatus =
-        cloudSync.shareStatus(sessionId)
+        cloudSync.shareStatus(sessionId).also { cacheShareState(sessionId, it.enabled) }
 
-    override suspend fun sharedSessionIds(): Set<String> =
-        cloudSync.shareLinks().filter { it.enabled }.map { it.sessionId }.toSet()
+    override fun cachedSharedSessionIds(): Set<String> =
+        prefs.getStringSet(KEY_SHARED_SESSION_IDS, emptySet())?.toSet() ?: emptySet()
+
+    override suspend fun sharedSessionIds(): Set<String> {
+        val ids = cloudSync.shareLinks().filter { it.enabled }.map { it.sessionId }.toSet()
+        writeSharedSessionIds(ids)
+        return ids
+    }
 
     override suspend fun createShareLink(sessionId: String): ShareLinkStatus =
-        cloudSync.createShareLink(sessionId)
+        cloudSync.createShareLink(sessionId).also { cacheShareState(sessionId, it.enabled) }
 
     override suspend fun setShareEnabled(sessionId: String, enabled: Boolean): ShareLinkStatus =
-        cloudSync.setShareEnabled(sessionId, enabled)
+        cloudSync.setShareEnabled(sessionId, enabled).also { cacheShareState(sessionId, it.enabled) }
 
     override suspend fun regenerateShareLink(sessionId: String): ShareLinkStatus =
-        cloudSync.regenerateShareLink(sessionId)
+        cloudSync.regenerateShareLink(sessionId).also { cacheShareState(sessionId, it.enabled) }
 
-    override suspend fun fetchSyncedMessages(sessionId: String): List<MessageRecord>? =
+    /** 分享状态变更后同步更新本地缓存，保证重启后列表图标与服务端一致。 */
+    private fun cacheShareState(sessionId: String, enabled: Boolean) {
+        writeSharedSessionIds(
+            if (enabled) cachedSharedSessionIds() + sessionId else cachedSharedSessionIds() - sessionId,
+        )
+    }
+
+    private fun writeSharedSessionIds(ids: Set<String>) {
+        prefs.edit().putStringSet(KEY_SHARED_SESSION_IDS, ids).apply()
+    }
+
+    override suspend fun fetchSyncedMessages(sessionId: String): SyncedShareContent? =
         cloudSync.fetchSyncedMessages(sessionId)
 
     private fun publishUnread(payload: RecordPayload) {
@@ -823,6 +853,7 @@ class PersistentChatRepository(
     companion object {
         private const val PREFS = "record_environment"
         private const val KEY_TREE_URI = "tree_uri"
+        private const val KEY_SHARED_SESSION_IDS = "shared_session_ids"
         private const val DATABASE_NAME = "record-index.db"
 
         @Volatile

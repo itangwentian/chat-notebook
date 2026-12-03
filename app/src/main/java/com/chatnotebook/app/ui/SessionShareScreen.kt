@@ -23,6 +23,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.chatnotebook.app.data.BubbleFormat
+import com.chatnotebook.app.data.MessageFormatSegment
 import com.chatnotebook.app.data.MessageRecord
 import java.time.Instant
 import java.time.ZoneId
@@ -69,6 +71,8 @@ internal fun shareDayGroups(messages: List<MessageRecord>, zone: ZoneId): List<S
 fun SessionShareScreen(
     title: String,
     messages: List<MessageRecord>,
+    /** 每条消息的气泡格式；与访客页对同一同步版本保持一致。 */
+    formats: Map<String, BubbleFormat>,
     page: SharePageState,
     busy: Boolean,
     notice: String?,
@@ -118,7 +122,7 @@ fun SessionShareScreen(
                             )
                         }
                         items(day.messages, key = { it.id }) { message ->
-                            ShareMessageRow(message, timeFormat)
+                            ShareMessageRow(message, formats[message.id], timeFormat)
                         }
                     }
                 }
@@ -142,7 +146,7 @@ fun SessionShareScreen(
 }
 
 @Composable
-private fun ShareMessageRow(message: MessageRecord, timeFormat: DateTimeFormatter) {
+private fun ShareMessageRow(message: MessageRecord, format: BubbleFormat?, timeFormat: DateTimeFormatter) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -154,10 +158,11 @@ private fun ShareMessageRow(message: MessageRecord, timeFormat: DateTimeFormatte
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        val text = if (message.formatSegments.isEmpty()) {
-            AnnotatedString(message.currentContent)
-        } else {
-            buildSegmentsText(message.formatSegments)
+        val text = when {
+            message.formatSegments.isNotEmpty() -> buildSegmentsText(message.formatSegments)
+            // 普通气泡的格式保存在消息级表情记录中，整段正文按同一格式渲染。
+            format != null -> buildSegmentsText(listOf(MessageFormatSegment(message.currentContent, format.id)))
+            else -> AnnotatedString(message.currentContent)
         }
         Text(
             text = text,

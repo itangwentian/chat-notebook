@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.chatnotebook.app.data.BubbleFormat
 import com.chatnotebook.app.data.MessageAttachment
 import com.chatnotebook.app.data.MessageFormatSegment
 import com.chatnotebook.app.data.MessageRecord
@@ -48,6 +49,7 @@ class SessionShareScreenTest {
                 SessionShareScreen(
                     title = "工作",
                     messages = listOf(message("m1", "第一条", createdAt = 1)),
+                    formats = emptyMap(),
                     page = SharePageState.NeverShared(synced = true),
                     busy = false,
                     notice = null,
@@ -92,6 +94,7 @@ class SessionShareScreenTest {
                 SessionShareScreen(
                     title = "工作",
                     messages = messages,
+                    formats = mapOf("m2" to BubbleFormat.fromId("bold")!!),
                     page = SharePageState.NeverShared(synced = false),
                     busy = false,
                     notice = null,
@@ -124,6 +127,7 @@ class SessionShareScreenTest {
                 SessionShareScreen(
                     title = "工作",
                     messages = listOf(message("m1", "内容", createdAt = 1)),
+                    formats = emptyMap(),
                     page = SharePageState.Shared("https://sync.example/share/token"),
                     busy = false,
                     notice = null,
@@ -155,6 +159,7 @@ class SessionShareScreenTest {
                 SessionShareScreen(
                     title = "工作",
                     messages = listOf(message("m1", "内容", createdAt = 1)),
+                    formats = emptyMap(),
                     page = SharePageState.Stopped("https://sync.example/share/token"),
                     busy = false,
                     notice = null,

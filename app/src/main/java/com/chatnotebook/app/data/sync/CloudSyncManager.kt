@@ -1,7 +1,9 @@
 package com.chatnotebook.app.data.sync
 
+import com.chatnotebook.app.data.BubbleFormat
 import com.chatnotebook.app.data.MessageRecord
 import com.chatnotebook.app.data.RecordRepository
+import com.chatnotebook.app.data.SyncedShareContent
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -132,18 +134,24 @@ internal class CloudSyncManager(
         authorized { token -> api.regenerateShareLink(token, sessionId) }
 
     /**
-     * 拉取服务端已同步版本的消息（访客可见内容）；未添加身份或云端无该会话时返回 null。
+     * 拉取服务端已同步版本的内容（访客可见文字与格式）；未添加身份或云端无该会话时返回 null。
      * 分享预览不读取附件字节，附件路径使用占位值。
      */
-    suspend fun fetchSyncedMessages(sessionId: String): List<MessageRecord>? = withContext(Dispatchers.IO) {
+    suspend fun fetchSyncedMessages(sessionId: String): SyncedShareContent? = withContext(Dispatchers.IO) {
         if (!identity.hasIdentity) return@withContext null
-        runCatching {
+        val conversation = runCatching {
             authorized { token -> api.peer(token).note(sessionId) }
         }.getOrElse { error ->
             if (error is SyncPeerException) null else throw error
-        }?.toSession { "share/${it.sha256}" }?.messages
-            ?.filterNot { it.isDeleted }
-            ?.sortedWith(compareBy<MessageRecord> { it.createdAt }.thenBy { it.id })
+        } ?: return@withContext null
+        val messages = conversation.toSession { "share/${it.sha256}" }.messages
+            .filterNot { it.isDeleted }
+            .sortedWith(compareBy<MessageRecord> { it.createdAt }.thenBy { it.id })
+        // 气泡格式以表情记录（emoji 即格式 ID）保存，与客户端本地读取规则一致。
+        val formats = conversation.reactions
+            .mapNotNull { reaction -> BubbleFormat.fromId(reaction.emoji)?.let { reaction.messageId to it } }
+            .toMap()
+        SyncedShareContent(messages = messages, formats = formats)
     }
 
     suspend fun sync(): CloudSyncResult = withContext(Dispatchers.IO) {

@@ -22,6 +22,9 @@
     <string name="update_download_failed">下载更新失败，请重试</string>
     <string name="update_install_permission">请允许安装未知来源应用后重试</string>
     <string name="update_install_failed">无法启动安装，请重试</string>
+    <string name="sync_upgrade_title">需要更新应用</string>
+    <string name="sync_upgrade_message">云端数据格式已不兼容，当前版本无法继续同步。请前往设置界面更新到最新版本。</string>
+    <string name="sync_upgrade_action">前往设置</string>
     <string name="app_name">聊天笔记</string>
     <string name="open_drawer">打开功能栏</string>
     <string name="settings">设置</string>

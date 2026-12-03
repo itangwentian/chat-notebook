@@ -5,6 +5,7 @@ import Fastify, {
 } from 'fastify';
 import { Transform } from 'node:stream';
 import { createGunzip } from 'node:zlib';
+import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { AuthService, type AuthContext } from './auth';
 import type { AppConfig } from './config';
@@ -13,7 +14,7 @@ import { ApiError } from './errors';
 import { ByteRateLimiter, SlidingWindowLimiter, enforceLimit } from './rateLimit';
 import { diskFreeBytes as defaultDiskFreeBytes } from './disk';
 import { MAX_BATCH_ITEMS, SyncService } from './sync';
-import { ShareService } from './share';
+import { ShareService, renderUnavailableSharePage } from './share';
 import { maskAccountId, sha256Hex } from './security/tokens';
 
 declare module 'fastify' {
@@ -122,6 +123,27 @@ function headerValue(request: FastifyRequest, name: string): string | undefined 
   const value = request.headers[name];
   if (Array.isArray(value)) return value[0];
   return value;
+}
+
+/** 客户端上报的 App 版本号；限制长度，避免异常头污染维测数据。 */
+function appVersionOf(request: FastifyRequest): string | undefined {
+  const raw = headerValue(request, 'x-app-version')?.trim();
+  return raw ? raw.slice(0, 64) : undefined;
+}
+
+/** 客户端上报的设备型号；限制长度，避免异常头污染维测数据。 */
+function deviceModelOf(request: FastifyRequest): string | undefined {
+  const raw = headerValue(request, 'x-device-model')?.trim();
+  return raw ? raw.slice(0, 64) : undefined;
+}
+
+/** 恒定时间比较管理员令牌，避免逐字符比较泄露前缀。 */
+function adminTokenMatches(expected: string, provided: string | undefined): boolean {
+  if (!provided) return false;
+  const expectedBytes = Buffer.from(expected, 'utf8');
+  const providedBytes = Buffer.from(provided, 'utf8');
+  if (providedBytes.length !== expectedBytes.length) return false;
+  return timingSafeEqual(providedBytes, expectedBytes);
 }
 
 function parseVersionsHeader(raw: string | undefined): Record<string, number> {
@@ -296,7 +318,13 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     }
     const token = header.slice('Bearer '.length).trim();
     if (!token) throw new ApiError(401, 'unauthorized', '缺少访问令牌');
-    return auth.authenticate(token);
+    const appVersion = appVersionOf(request);
+    const deviceModel = deviceModelOf(request);
+    return auth.authenticate(token, {
+      ip: request.ip,
+      ...(appVersion ? { appVersion } : {}),
+      ...(deviceModel ? { deviceModel } : {}),
+    });
   };
 
   const requireCaptcha = (request: FastifyRequest): void => {
@@ -310,6 +338,18 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   app.get('/healthz', async (_request, reply) => {
     reply.header('cache-control', 'no-store');
     return { status: 'ok' };
+  });
+
+  // ------------------------------------------------------------------ 维测
+
+  // 需要管理员令牌；未配置 ADMIN_TOKEN 时按不存在处理，避免暴露管理入口。
+  app.get('/v1/admin/diagnostics', async (request, reply) => {
+    if (!config.adminToken) throw new ApiError(404, 'not_found', '资源不存在');
+    if (!adminTokenMatches(config.adminToken, headerValue(request, 'x-admin-token'))) {
+      throw new ApiError(401, 'unauthorized', '管理员令牌无效');
+    }
+    reply.header('cache-control', 'no-store');
+    return auth.diagnostics();
   });
 
   // ------------------------------------------------------------------ 认证
@@ -337,18 +377,30 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   app.post('/v1/auth/login', async (request) => {
     requireCaptcha(request);
     const body = parseBody(loginSchema, request.body);
+    const appVersion = appVersionOf(request);
+    const deviceModel = deviceModelOf(request);
     return auth.login({
       challengeId: body.challengeId,
       signature: body.signature,
       ip: request.ip,
       ...(body.deviceName ? { deviceName: body.deviceName } : {}),
       ...(body.platform ? { platform: body.platform } : {}),
+      ...(appVersion ? { appVersion } : {}),
+      ...(deviceModel ? { deviceModel } : {}),
     });
   });
 
   app.post('/v1/auth/refresh', async (request) => {
     const body = parseBody(refreshSchema, request.body);
-    return auth.refresh({ refreshToken: body.refreshToken, signature: body.signature, ip: request.ip });
+    const appVersion = appVersionOf(request);
+    const deviceModel = deviceModelOf(request);
+    return auth.refresh({
+      refreshToken: body.refreshToken,
+      signature: body.signature,
+      ip: request.ip,
+      ...(appVersion ? { appVersion } : {}),
+      ...(deviceModel ? { deviceModel } : {}),
+    });
   });
 
   app.post('/v1/auth/logout', async (request, reply) => {
@@ -590,10 +642,15 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   app.get('/share/:token', async (request, reply) => {
     const params = request.params as { token?: string };
     enforceLimit(shareReads.consume(`share:${request.ip}`, clock()));
-    const html = params.token ? shares.renderPublicPage(params.token) : null;
-    if (html === null) throw new ApiError(404, 'not_found', '资源不存在');
-    reply.header('content-type', 'text/html; charset=utf-8');
-    return reply.send(html);
+    const page = params.token ? shares.renderPublicPage(params.token) : { kind: 'missing' as const };
+    if (page.kind === 'ok') {
+      reply.header('content-type', 'text/html; charset=utf-8');
+      return reply.send(page.html);
+    }
+    if (page.kind === 'missing') throw new ApiError(404, 'not_found', '资源不存在');
+    // 停止分享或链接已失效时给出友好的 HTML 提示，而不是原始 JSON 错误。
+    reply.code(404).header('content-type', 'text/html; charset=utf-8');
+    return reply.send(renderUnavailableSharePage(page.kind));
   });
 
   return app;

@@ -160,6 +160,8 @@ describe('分享链接生命周期', () => {
 
     const page = await ctx.app.inject({ method: 'GET', url: `/share/${link.token}` });
     expect(page.statusCode).toBe(404);
+    expect(page.headers['content-type']).toContain('text/html');
+    expect(page.body).toContain('对方已停止分享该内容');
 
     const reopened = await ctx.app.inject({
       method: 'POST',
@@ -191,7 +193,9 @@ describe('分享链接生命周期', () => {
     expect(newLink.enabled).toBe(true);
 
     expect((await ctx.app.inject({ method: 'GET', url: `/share/${newLink.token}` })).statusCode).toBe(200);
-    expect((await ctx.app.inject({ method: 'GET', url: `/share/${oldLink.token}` })).statusCode).toBe(404);
+    const expiredPage = await ctx.app.inject({ method: 'GET', url: `/share/${oldLink.token}` });
+    expect(expiredPage.statusCode).toBe(404);
+    expect(expiredPage.body).toContain('该分享链接已失效');
 
     // 停止再恢复新链接，不影响旧链接的永久失效。
     await ctx.app.inject({
@@ -339,6 +343,25 @@ describe('访客页渲染', () => {
           formatSegments: [],
           attachments: [],
         },
+        {
+          id: 'note-5-m6',
+          role: 'user',
+          rawContent: '整段格式',
+          currentContent: '整段格式',
+          contentVersion: 1,
+          createdAt: 1_700_000_000_005,
+          updatedAt: 1_700_000_000_005,
+          isDeleted: false,
+          formatSegments: [],
+          attachments: [],
+        },
+      ],
+      // 普通气泡格式保存在表情记录中，访客页需要按同样规则渲染。
+      reactions: [{ messageId: 'note-5-m6', emoji: 'bold+red' }],
+      // 引用预览同样需要展示，并对超长内容做两行截断；空预览表示原消息已删除。
+      quotes: [
+        { messageId: 'note-5-m6', quotedMessageId: 'note-5-m1', preview: '<引用>内容' },
+        { messageId: 'note-5-m3', quotedMessageId: 'note-5-m4', preview: '' },
       ],
     });
     await putNote(ctx, token, 'note-5', payload);
@@ -352,10 +375,18 @@ describe('访客页渲染', () => {
     expect(page.body).toContain('\\u003cstrong>加粗\\u003c/strong>');
     expect(page.body).toContain('color:#C62828');
     expect(page.body).toContain('\\u003cs>\\u003cem>划掉\\u003c/em>\\u003c/s>');
+    expect(page.body).toContain(
+      '\\u003cspan style=\\"color:#C62828\\">\\u003cstrong>整段格式\\u003c/strong>\\u003c/span>',
+    );
     expect(page.body).toContain('第一行\\n第二行');
     expect(page.body).not.toContain('已删除的消息');
     expect(page.body).not.toContain('a'.repeat(64));
     expect(page.body).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    // 引用内容按纯文本转义展示，并用 CSS 限制两行；原消息删除时有兜底文案。
+    expect(page.body).toContain('&lt;引用&gt;内容');
+    expect(page.body).toContain('原消息已删除');
+    expect(page.body).toContain('-webkit-line-clamp: 2');
+    expect(page.body).toContain('<div class="quote"></div>');
   });
 });
 

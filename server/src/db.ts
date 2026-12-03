@@ -129,6 +129,19 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_share_links_session ON share_links(account_id, session_id);
     `,
   },
+  {
+    version: 5,
+    sql: `
+      ALTER TABLE sessions ADD COLUMN last_ip TEXT;
+      ALTER TABLE sessions ADD COLUMN app_version TEXT;
+    `,
+  },
+  {
+    version: 6,
+    sql: `
+      ALTER TABLE sessions ADD COLUMN device_model TEXT;
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string, fileName = 'chat-notebook.sqlite'): Db {

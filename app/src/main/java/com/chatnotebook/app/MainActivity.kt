@@ -196,6 +196,12 @@ class MainActivity : FragmentActivity() {
                     factory = ChatViewModel.factory(repository, linkPreview),
                 )
                 val state by model.uiState.collectAsState()
+                val cloudStatus by repository.cloudSync.status.collectAsState()
+                // 格式不兼容属于不可恢复失败，进入升级提示后直到状态恢复前只提醒一次。
+                var upgradePromptDismissed by remember { mutableStateOf(false) }
+                LaunchedEffect(cloudStatus.upgradeRequired) {
+                    if (!cloudStatus.upgradeRequired) upgradePromptDismissed = false
+                }
                 val incomingRoute by notificationRoute.collectAsState()
                 val incomingShare by sharedPayload.collectAsState()
                 val notificationPermission = rememberLauncherForActivityResult(
@@ -324,6 +330,26 @@ class MainActivity : FragmentActivity() {
                     shareOpen = state.shareSessionId != null,
                     onCloseShare = model::closeSharePreview,
                 )
+                if (cloudStatus.upgradeRequired && !upgradePromptDismissed) {
+                    AlertDialog(
+                        onDismissRequest = { upgradePromptDismissed = true },
+                        title = { Text(getString(R.string.sync_upgrade_title)) },
+                        text = { Text(getString(R.string.sync_upgrade_message)) },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    upgradePromptDismissed = true
+                                    model.openSettings()
+                                },
+                            ) { Text(getString(R.string.sync_upgrade_action)) }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { upgradePromptDismissed = true }) {
+                                Text(getString(R.string.cancel))
+                            }
+                        },
+                    )
+                }
                 if (state.settingsOpen) {
                     SettingsRoute(
                         repository = repository,
@@ -368,6 +394,7 @@ class MainActivity : FragmentActivity() {
                     SessionShareScreen(
                         title = state.shareTitle,
                         messages = state.shareMessages,
+                        formats = state.shareFormats,
                         page = state.sharePage ?: SharePageState.Loading,
                         busy = state.shareBusy,
                         notice = state.shareNotice,

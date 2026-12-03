@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.chatnotebook.app.data.BubbleFormat
 import com.chatnotebook.app.data.ChatRepository
 import com.chatnotebook.app.data.EditRecord
 import com.chatnotebook.app.data.MessageAttachment
@@ -107,6 +108,8 @@ data class ChatUiState(
     val shareSessionId: String? = null,
     val shareTitle: String = "",
     val shareMessages: List<MessageRecord> = emptyList(),
+    /** 分享预览中每条消息的气泡格式，与访客页保持一致。 */
+    val shareFormats: Map<String, BubbleFormat> = emptyMap(),
     val sharePage: SharePageState? = null,
     val shareBusy: Boolean = false,
     val shareNotice: String? = null,
@@ -185,6 +188,7 @@ class ChatViewModel(
         ChatUiState(
             directoryReady = repository.directoryReady.value,
             restoringDirectory = repository.hasSavedDirectory(),
+            sharedSessionIds = repository.cachedSharedSessionIds(),
         ),
     )
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
@@ -388,6 +392,8 @@ class ChatViewModel(
                 flushPendingShare()
             }
         }
+        // 先用本地缓存恢复分享图标，再静默向服务端校准，避免重启后图标丢失。
+        refreshShareLinks()
     }
 
     fun selectDirectory(treeUri: String) = runAction {
@@ -668,6 +674,7 @@ class ChatViewModel(
                 shareSessionId = sessionId,
                 shareTitle = session.title,
                 shareMessages = emptyList(),
+                shareFormats = emptyMap(),
                 sharePage = SharePageState.Loading,
                 shareBusy = false,
                 shareNotice = null,
@@ -677,11 +684,14 @@ class ChatViewModel(
             )
         }
         viewModelScope.launch {
-            runCatching { repository.messages(sessionId).first() }
-                .onSuccess { local ->
+            runCatching { repository.messages(sessionId).first() to repository.reactions(sessionId).first() }
+                .onSuccess { (local, reactions) ->
                     val visible = local.filterNot { it.isDeleted }
                         .sortedWith(compareBy<MessageRecord> { it.createdAt }.thenBy { it.id })
-                    _uiState.update { it.copy(shareMessages = visible) }
+                    val formats = reactions.mapNotNull { (messageId, records) ->
+                        records.firstNotNullOfOrNull { BubbleFormat.fromId(it.emoji) }?.let { messageId to it }
+                    }.toMap()
+                    _uiState.update { it.copy(shareMessages = visible, shareFormats = formats) }
                 }
             refreshShareState(sessionId)
         }
@@ -693,6 +703,7 @@ class ChatViewModel(
                 shareSessionId = null,
                 shareTitle = "",
                 shareMessages = emptyList(),
+                shareFormats = emptyMap(),
                 sharePage = null,
                 shareBusy = false,
                 shareNotice = null,
@@ -717,7 +728,7 @@ class ChatViewModel(
             // 已分享：预览以访客能看到的最新已同步版本为准；获取失败时保留本地内容与分享状态。
             try {
                 repository.fetchSyncedMessages(sessionId)?.let { synced ->
-                    _uiState.update { it.copy(shareMessages = synced) }
+                    _uiState.update { it.copy(shareMessages = synced.messages, shareFormats = synced.formats) }
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error

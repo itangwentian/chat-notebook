@@ -48,6 +48,9 @@ const envSchema = z.object({
   TOMBSTONE_RETENTION_DAYS: integer(30, 0),
 
   CAPTCHA_ENABLED: boolean(false),
+
+  /** 维测端点的访问令牌；未配置时不开放该端点。 */
+  ADMIN_TOKEN: z.string().min(16).max(256).optional(),
 });
 
 export interface AppConfig {
@@ -93,6 +96,8 @@ export interface AppConfig {
     retentionMs: number;
   };
   captchaEnabled: boolean;
+  /** 未配置时维测端点不可用。 */
+  adminToken?: string;
 }
 
 export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -141,6 +146,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
       retentionMs: env.TOMBSTONE_RETENTION_DAYS * 24 * 60 * 60 * 1000,
     },
     captchaEnabled: env.CAPTCHA_ENABLED,
+    ...(env.ADMIN_TOKEN ? { adminToken: env.ADMIN_TOKEN } : {}),
   };
 
   if (config.env === 'production' && !config.publicBaseUrl) {

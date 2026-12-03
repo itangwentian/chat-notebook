@@ -27,7 +27,7 @@ describe('数据库迁移', () => {
     expect(names).not.toContain('email_tokens');
 
     const versions = db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get() as { count: number };
-    expect(versions.count).toBe(4);
+    expect(versions.count).toBe(6);
     const columns = (db.prepare('PRAGMA table_info(conversations)').all() as Array<{ name: string }>)
       .map((column) => column.name);
     expect(columns).toEqual(expect.arrayContaining(['projection_session_id', 'projection_origin_versions_json']));

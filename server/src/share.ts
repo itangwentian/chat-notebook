@@ -46,6 +46,13 @@ interface SyncObject {
   [key: string]: unknown;
 }
 
+/** 公开访客页的渲染结果：ok 为正常内容，其余为不可访问原因。 */
+export type PublicSharePage =
+  | { kind: 'ok'; html: string }
+  | { kind: 'stopped' }
+  | { kind: 'expired' }
+  | { kind: 'missing' };
+
 export class ShareService {
   private readonly db: Db;
   private readonly config: AppConfig;
@@ -145,9 +152,9 @@ export class ShareService {
       .run(now, accountId, sessionId);
   }
 
-  /** 公开访客页：不可访问时返回 null，不区分原因。 */
-  renderPublicPage(token: string): string | null {
-    if (!TOKEN_PATTERN.test(token)) return null;
+  /** 公开访客页：区分正常内容、已停止/已失效与不存在，便于访客看到友好提示。 */
+  renderPublicPage(token: string): PublicSharePage {
+    if (!TOKEN_PATTERN.test(token)) return { kind: 'missing' };
     const row = this.db
       .prepare(
         `SELECT sl.token, sl.account_id, sl.session_id, sl.enabled, sl.revoked, sl.created_at, sl.updated_at,
@@ -160,17 +167,20 @@ export class ShareService {
       .get(token) as
       | (ShareRow & { account_status: string; conversation_deleted: number | null; payload: string | null })
       | undefined;
-    if (!row) return null;
-    if (row.revoked === 1 || row.enabled !== 1 || row.account_status !== 'active') return null;
-    if (row.conversation_deleted !== 0 || row.payload === null) return null;
+    if (!row) return { kind: 'missing' };
+    // 账号停用与分享开关无关，保持资源不存在，避免误导访客。
+    if (row.account_status !== 'active') return { kind: 'missing' };
+    if (row.revoked === 1) return { kind: 'expired' };
+    if (row.enabled !== 1) return { kind: 'stopped' };
+    if (row.conversation_deleted !== 0 || row.payload === null) return { kind: 'missing' };
 
     let conversation: SyncObject;
     try {
       conversation = JSON.parse(row.payload) as SyncObject;
     } catch {
-      return null;
+      return { kind: 'missing' };
     }
-    return renderSharePage(conversation);
+    return { kind: 'ok', html: renderSharePage(conversation) };
   }
 
   private currentRow(accountId: string, sessionId: string): ShareRow | undefined {
@@ -211,23 +221,31 @@ interface MessageEntry {
   id: string;
   currentContent: string;
   formatSegments: Array<{ text: string; formatId: string | null }>;
+  /** 消息级气泡格式；客户端以表情记录保存，emoji 即格式 ID。 */
+  formatId: string | null;
+  /** 引用预览文本；为空字符串表示被引用消息已删除。 */
+  quote: string | null;
   isDeleted: boolean;
   createdAt: number;
 }
 
 function renderSharePage(conversation: SyncObject): string {
   const title = typeof conversation.title === 'string' ? conversation.title : '分享笔记';
+  const formats = collectFormats(conversation.reactions);
+  const quotes = collectQuotes(conversation.quotes);
   const messages = (Array.isArray(conversation.messages) ? conversation.messages : []) as unknown[];
   const entries = messages
-    .map((value) => pickMessage(value))
+    .map((value) => pickMessage(value, formats, quotes))
     .filter((message): message is MessageEntry => message !== null && !message.isDeleted)
     .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
-  const rendered: Array<[number, string]> = [];
+  const rendered: Array<[number, string, string | null]> = [];
   for (const message of entries) {
     const html = renderMessageText(message);
-    if (html === null) continue;
-    rendered.push([message.createdAt, html]);
+    if (html === null && message.quote === null) continue;
+    const quoteHtml =
+      message.quote === null ? null : escapeHtml(message.quote.length > 0 ? message.quote : '原消息已删除');
+    rendered.push([message.createdAt, html ?? '', quoteHtml]);
   }
   // 日期分组与「HH:mm」全部交给浏览器按访问者本地时区计算，
   // 保证与客户端预览（设备时区）对同一同步版本展示一致。
@@ -246,6 +264,8 @@ function renderSharePage(conversation: SyncObject): string {
   .day { margin: 20px 0 8px; color: #777; font-size: 13px; }
   .msg { background: #fff; border-radius: 10px; padding: 10px 12px; margin: 8px 0; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
   .time { color: #999; font-size: 12px; margin-bottom: 2px; }
+  .quote { margin: 0 0 6px; padding: 6px 8px; border-left: 3px solid #d8d8d4; border-radius: 4px; background: #f5f5f2; color: #666; font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .quote:empty { display: none; }
   .text { white-space: pre-wrap; overflow-wrap: break-word; }
 </style>
 </head>
@@ -269,7 +289,7 @@ function renderSharePage(conversation: SyncObject): string {
       currentDay = label;
       html += '<div class="day"></div>';
     }
-    html += '<div class="msg"><div class="time"></div><div class="text"></div></div>';
+    html += '<div class="msg"><div class="time"></div><div class="quote"></div><div class="text"></div></div>';
   });
   root.innerHTML = html;
   var dayNodes = root.querySelectorAll('.day');
@@ -283,6 +303,7 @@ function renderSharePage(conversation: SyncObject): string {
       dayNodes[dayIndex++].textContent = label;
     }
     msgNodes[i].querySelector('.time').textContent = hhmm(message[0]);
+    msgNodes[i].querySelector('.quote').innerHTML = message[2] || '';
     msgNodes[i].querySelector('.text').innerHTML = message[1];
   });
 })();
@@ -291,7 +312,75 @@ function renderSharePage(conversation: SyncObject): string {
 </html>`;
 }
 
-function pickMessage(value: unknown): MessageEntry | null {
+/** 不可访问时的友好提示页；停止分享与链接失效使用不同文案。 */
+export function renderUnavailableSharePage(kind: 'stopped' | 'expired'): string {
+  const title = kind === 'stopped' ? '分享已停止' : '分享链接已失效';
+  const message = kind === 'stopped' ? '对方已停止分享该内容' : '该分享链接已失效';
+  const hint =
+    kind === 'stopped'
+      ? '该链接已无法查看，如需继续查看请联系对方重新开启分享。'
+      : '该链接已无法访问，如需查看内容请联系对方获取新的分享链接。';
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+<style>
+  body { margin: 0; background: #f6f6f4; color: #222; font: 16px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .page { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .card { background: #fff; border-radius: 14px; padding: 32px 24px; max-width: 360px; text-align: center; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+  .icon { width: 48px; height: 48px; margin: 0 auto 16px; border-radius: 50%; background: #f1f1ef; color: #999; font-size: 24px; line-height: 48px; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  p { margin: 0; color: #777; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="card">
+    <div class="icon">!</div>
+    <h1>${message}</h1>
+    <p>${hint}</p>
+  </div>
+</div>
+</body>
+</html>`;
+}
+
+/** 从表情记录中提取每条消息的气泡格式；同一消息只采用首个有效格式。 */
+function collectFormats(reactions: unknown): Map<string, string> {
+  const formats = new Map<string, string>();
+  if (!Array.isArray(reactions)) return formats;
+  for (const value of reactions) {
+    if (typeof value !== 'object' || value === null) continue;
+    const reaction = value as Record<string, unknown>;
+    if (typeof reaction.messageId !== 'string' || typeof reaction.emoji !== 'string') continue;
+    if (formats.has(reaction.messageId)) continue;
+    if (parseFormat(reaction.emoji) === null) continue;
+    formats.set(reaction.messageId, reaction.emoji);
+  }
+  return formats;
+}
+
+/** 从引用记录中提取每条消息的引用预览；同一消息只采用首个有效引用。 */
+function collectQuotes(quotes: unknown): Map<string, string> {
+  const previews = new Map<string, string>();
+  if (!Array.isArray(quotes)) return previews;
+  for (const value of quotes) {
+    if (typeof value !== 'object' || value === null) continue;
+    const quote = value as Record<string, unknown>;
+    if (typeof quote.messageId !== 'string' || typeof quote.preview !== 'string') continue;
+    if (previews.has(quote.messageId)) continue;
+    previews.set(quote.messageId, quote.preview);
+  }
+  return previews;
+}
+
+function pickMessage(
+  value: unknown,
+  formats: Map<string, string>,
+  quotes: Map<string, string>,
+): MessageEntry | null {
   if (typeof value !== 'object' || value === null) return null;
   const raw = value as Record<string, unknown>;
   if (typeof raw.id !== 'string') return null;
@@ -315,6 +404,8 @@ function pickMessage(value: unknown): MessageEntry | null {
     id: raw.id,
     currentContent: raw.currentContent,
     formatSegments: segments,
+    formatId: formats.get(raw.id) ?? null,
+    quote: quotes.get(raw.id) ?? null,
     isDeleted: raw.isDeleted as boolean,
     createdAt: raw.createdAt as number,
   };
@@ -348,21 +439,25 @@ function parseFormat(formatId: string | null): { bold: boolean; italic: boolean;
 /** 单条消息正文的 HTML；返回 null 表示没有可展示的文字。 */
 function renderMessageText(message: MessageEntry): string | null {
   if (message.formatSegments.length > 0) {
-    const parts = message.formatSegments.map((segment) => {
-      const text = escapeHtml(segment.text);
-      const format = parseFormat(segment.formatId);
-      let html = text;
-      if (format?.bold) html = `<strong>${html}</strong>`;
-      if (format?.italic) html = `<em>${html}</em>`;
-      if (format?.strike) html = `<s>${html}</s>`;
-      if (format?.color) html = `<span style="color:${format.color}">${html}</span>`;
-      return html;
-    });
+    const parts = message.formatSegments.map((segment) => applyFormat(escapeHtml(segment.text), parseFormat(segment.formatId)));
     if (parts.every((part) => part === '')) return null;
     return parts.join('<br>');
   }
   if (message.currentContent.length === 0) return null;
-  return escapeHtml(message.currentContent);
+  return applyFormat(escapeHtml(message.currentContent), parseFormat(message.formatId));
+}
+
+function applyFormat(
+  html: string,
+  format: { bold: boolean; italic: boolean; strike: boolean; color: string | null } | null,
+): string {
+  if (!format) return html;
+  let styled = html;
+  if (format.bold) styled = `<strong>${styled}</strong>`;
+  if (format.italic) styled = `<em>${styled}</em>`;
+  if (format.strike) styled = `<s>${styled}</s>`;
+  if (format.color) styled = `<span style="color:${format.color}">${styled}</span>`;
+  return styled;
 }
 
 function escapeHtml(text: string): string {

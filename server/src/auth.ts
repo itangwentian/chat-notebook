@@ -70,6 +70,43 @@ export interface AccountSummary {
   activeSessions: number;
 }
 
+/** 请求上下文中的可观测信息：用于维测记录最近的 IP 与 App 版本。 */
+export interface RequestMeta {
+  ip?: string;
+  appVersion?: string;
+  deviceModel?: string;
+}
+
+export interface DiagnosticsSession {
+  sessionId: string;
+  deviceName: string | null;
+  platform: string | null;
+  deviceModel: string | null;
+  lastIp: string | null;
+  appVersion: string | null;
+  lastActiveAt: number;
+  createdAt: number;
+  revoked: boolean;
+}
+
+export interface DiagnosticsAccount {
+  accountId: string;
+  status: string;
+  createdAt: number;
+  /** 所有会话中最近一次活跃时间；无会话时为 null。 */
+  lastActiveAt: number | null;
+  /** 代表性会话（优先未吊销且最近活跃）记录的 IP。 */
+  lastIp: string | null;
+  appVersion: string | null;
+  deviceModel: string | null;
+  sessions: DiagnosticsSession[];
+}
+
+export interface DiagnosticsReport {
+  generatedAt: number;
+  accounts: DiagnosticsAccount[];
+}
+
 interface AccountRow {
   id: string;
   account_id: string;
@@ -100,6 +137,21 @@ interface SessionRow {
   last_active_at: number;
   revoked_at: number | null;
   created_at: number;
+}
+
+interface DiagnosticsRow {
+  account_id: string;
+  status: string;
+  created_at: number;
+  session_id: string | null;
+  device_name: string | null;
+  platform: string | null;
+  last_active_at: number | null;
+  last_ip: string | null;
+  app_version: string | null;
+  device_model: string | null;
+  revoked_at: number | null;
+  session_created_at: number | null;
 }
 
 interface RefreshTokenRow {
@@ -239,6 +291,8 @@ export class AuthService {
     ip: string;
     deviceName?: string;
     platform?: string;
+    appVersion?: string;
+    deviceModel?: string;
   }): IssuedSession {
     const now = this.clock();
     enforceLimit(this.loginIpMinute.consume(`ip:${input.ip}`, now));
@@ -279,10 +333,22 @@ export class AuthService {
       throw new ApiError(401, 'invalid_signature', '签名校验失败');
     }
     this.failures.delete(account.account_id);
-    return this.createSession(account, input.deviceName, input.platform);
+    return this.createSession(account, {
+      ...(input.deviceName ? { deviceName: input.deviceName } : {}),
+      ...(input.platform ? { platform: input.platform } : {}),
+      ip: input.ip,
+      ...(input.appVersion ? { appVersion: input.appVersion } : {}),
+      ...(input.deviceModel ? { deviceModel: input.deviceModel } : {}),
+    });
   }
 
-  refresh(input: { refreshToken: string; signature: string; ip: string }): IssuedSession {
+  refresh(input: {
+    refreshToken: string;
+    signature: string;
+    ip: string;
+    appVersion?: string;
+    deviceModel?: string;
+  }): IssuedSession {
     const now = this.clock();
     enforceLimit(this.loginIpMinute.consume(`refresh:${input.ip}`, now));
 
@@ -350,7 +416,14 @@ export class AuthService {
            VALUES (?, ?, ?, ?, ?)`,
         )
         .run(hashToken(accessToken), row.session_id, account.id, accessExpiresAt, now);
-      this.db.prepare('UPDATE sessions SET last_active_at = ? WHERE id = ?').run(now, row.session_id);
+      this.db
+        .prepare(
+          `UPDATE sessions
+           SET last_active_at = ?, last_ip = COALESCE(?, last_ip),
+               app_version = COALESCE(?, app_version), device_model = COALESCE(?, device_model)
+           WHERE id = ?`,
+        )
+        .run(now, input.ip, input.appVersion ?? null, input.deviceModel ?? null, row.session_id);
       if (session.device_id) this.touchDevice(account.id, session.device_id, now);
     })();
 
@@ -367,7 +440,7 @@ export class AuthService {
     this.revokeSession(context, context.sessionId);
   }
 
-  authenticate(token: string): AuthContext {
+  authenticate(token: string, meta: RequestMeta = {}): AuthContext {
     const row = this.db
       .prepare(
         `SELECT a.id AS accountId, a.account_id AS publicAccountId, a.status AS status,
@@ -392,7 +465,14 @@ export class AuthService {
     if (row.status !== 'active') {
       throw new ApiError(403, 'account_disabled', '账户已被停用');
     }
-    this.db.prepare('UPDATE sessions SET last_active_at = ? WHERE id = ?').run(now, row.sessionId);
+    this.db
+      .prepare(
+        `UPDATE sessions
+         SET last_active_at = ?, last_ip = COALESCE(?, last_ip),
+             app_version = COALESCE(?, app_version), device_model = COALESCE(?, device_model)
+         WHERE id = ?`,
+      )
+      .run(now, meta.ip ?? null, meta.appVersion ?? null, meta.deviceModel ?? null, row.sessionId);
     if (row.deviceId) this.touchDevice(row.accountId, row.deviceId, now);
     return {
       accountId: row.accountId,
@@ -586,6 +666,81 @@ export class AuthService {
     this.failures.delete(account.account_id);
   }
 
+  /**
+   * 维测数据：按账户汇总最近 IP、App 版本与活跃时间，并附带每个会话的明细。
+   * 仅由配置了 ADMIN_TOKEN 的受保护端点调用。
+   */
+  diagnostics(): DiagnosticsReport {
+    const rows = this.db
+      .prepare(
+        `SELECT a.account_id AS account_id, a.status AS status, a.created_at AS created_at,
+                s.id AS session_id, s.device_name AS device_name, s.platform AS platform,
+                s.last_active_at AS last_active_at, s.last_ip AS last_ip,
+                s.app_version AS app_version, s.device_model AS device_model,
+                s.revoked_at AS revoked_at,
+                s.created_at AS session_created_at
+         FROM accounts a
+         LEFT JOIN sessions s ON s.account_id = a.id
+         ORDER BY a.created_at DESC, s.last_active_at DESC`,
+      )
+      .all() as DiagnosticsRow[];
+
+    const accounts = new Map<string, DiagnosticsAccount>();
+    for (const row of rows) {
+      let account = accounts.get(row.account_id);
+      if (!account) {
+        account = {
+          accountId: row.account_id,
+          status: row.status,
+          createdAt: row.created_at,
+          lastActiveAt: null,
+          lastIp: null,
+          appVersion: null,
+          deviceModel: null,
+          sessions: [],
+        };
+        accounts.set(row.account_id, account);
+      }
+      if (!row.session_id) continue;
+      const session: DiagnosticsSession = {
+        sessionId: row.session_id,
+        deviceName: row.device_name,
+        platform: row.platform,
+        deviceModel: row.device_model,
+        lastIp: row.last_ip,
+        appVersion: row.app_version,
+        lastActiveAt: row.last_active_at ?? 0,
+        createdAt: row.session_created_at ?? 0,
+        revoked: row.revoked_at !== null,
+      };
+      account.sessions.push(session);
+      if (account.lastActiveAt === null || session.lastActiveAt > account.lastActiveAt) {
+        account.lastActiveAt = session.lastActiveAt;
+      }
+    }
+
+    const result = [...accounts.values()];
+    for (const account of result) {
+      // 未吊销的会话优先，其次按最近活跃排序，用第一条作为账户的 IP/版本代表值。
+      account.sessions.sort((left, right) => {
+        if (left.revoked !== right.revoked) return left.revoked ? 1 : -1;
+        return right.lastActiveAt - left.lastActiveAt;
+      });
+      const representative = account.sessions[0];
+      account.lastIp = representative?.lastIp ?? null;
+      account.appVersion = representative?.appVersion ?? null;
+      account.deviceModel = representative?.deviceModel ?? null;
+    }
+    result.sort((left, right) => {
+      if (left.lastActiveAt === null && right.lastActiveAt === null) return 0;
+      if (left.lastActiveAt === null) return 1;
+      if (right.lastActiveAt === null) return -1;
+      return right.lastActiveAt - left.lastActiveAt;
+    });
+
+    return { generatedAt: this.clock(), accounts: result };
+  }
+
   // ------------------------------------------------------------------ 内部辅助
 
   private deriveNonce(challengeId: string, purpose: ChallengePurpose): string {
@@ -595,7 +750,16 @@ export class AuthService {
       .digest('base64url');
   }
 
-  private createSession(account: AccountRow, deviceName?: string, platform?: string): IssuedSession {
+  private createSession(
+    account: AccountRow,
+    options: {
+      deviceName?: string;
+      platform?: string;
+      ip?: string;
+      appVersion?: string;
+      deviceModel?: string;
+    } = {},
+  ): IssuedSession {
     const now = this.clock();
     const sessionId = crypto.randomUUID();
     const familyId = sessionId;
@@ -604,10 +768,23 @@ export class AuthService {
     this.db.transaction(() => {
       this.db
         .prepare(
-          `INSERT INTO sessions (id, account_id, device_name, platform, refresh_family_id, last_active_at, revoked_at, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, NULL, ?)`,
+          `INSERT INTO sessions
+             (id, account_id, device_name, platform, refresh_family_id, last_active_at, revoked_at, created_at,
+              last_ip, app_version, device_model)
+           VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
         )
-        .run(sessionId, account.id, deviceName ?? null, platform ?? null, familyId, now, now);
+        .run(
+          sessionId,
+          account.id,
+          options.deviceName ?? null,
+          options.platform ?? null,
+          familyId,
+          now,
+          now,
+          options.ip ?? null,
+          options.appVersion ?? null,
+          options.deviceModel ?? null,
+        );
       this.db
         .prepare(
           `INSERT INTO refresh_tokens (token_hash, session_id, family_id, expires_at, used_at, revoked_at, created_at)

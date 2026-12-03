@@ -205,7 +205,7 @@ class CloudSyncManagerTest {
 
         val fetched = requireNotNull(manager.fetchSyncedMessages("conv"))
 
-        assertEquals(listOf("third", "first"), fetched.map { it.rawContent })
+        assertEquals(listOf("third", "first"), fetched.messages.map { it.rawContent })
     }
 
     private fun device(name: String) = CloudIdentityStore(

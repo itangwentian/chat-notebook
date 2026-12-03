@@ -4,11 +4,12 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import com.chatnotebook.app.data.AttachmentStore
-import com.chatnotebook.app.data.MessageRecord
 import com.chatnotebook.app.data.RecordRepository
+import com.chatnotebook.app.data.SyncedShareContent
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.SerializationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,27 +33,45 @@ internal data class CloudSyncStatus(
     val message: String = "",
     val lastSuccessAt: Long? = null,
     val retryAt: Long? = null,
+    /** 云端数据格式或协议不兼容，需要用户更新应用后才能继续同步。 */
+    val upgradeRequired: Boolean = false,
 )
 
-internal data class CloudSyncFailure(val message: String, val fatal: Boolean)
+internal data class CloudSyncFailure(
+    val message: String,
+    val fatal: Boolean,
+    val upgradeRequired: Boolean = false,
+)
+
+/** 协议或数据格式不兼容时重试不会恢复，必须更新应用。 */
+internal const val SYNC_UPGRADE_REQUIRED_MESSAGE = "云端数据格式不兼容，请前往设置界面更新 App 最新版本"
+
+/** 判断异常是否由协议/数据格式不兼容引起；这类失败重试也不会成功。 */
+private fun Throwable.isIncompatibleData(): Boolean = when (this) {
+    // 旧服务端缺少新字段或结构变化时，反序列化会直接失败。
+    is SerializationException -> true
+    is SyncRemoteException -> status == 426 || code == "protocol_mismatch" || code == "invalid_payload"
+    else -> false
+}
 
 /** 助记词导入结果；[loginError] 非空表示身份已恢复但自动登录失败。 */
 internal data class ImportedIdentity(val identity: CloudIdentity, val loginError: Throwable?)
 
 /** 把底层异常归类为“可重试”或“需要用户处理”，供界面展示稳定原因。 */
-internal fun cloudFailure(error: Throwable): CloudSyncFailure = when (error) {
-    is SyncAuthException -> CloudSyncFailure("登录已失效，请重新登录", fatal = true)
-    is SyncRateLimitException -> CloudSyncFailure(
+internal fun cloudFailure(error: Throwable): CloudSyncFailure = when {
+    error.isIncompatibleData() -> CloudSyncFailure(SYNC_UPGRADE_REQUIRED_MESSAGE, fatal = true, upgradeRequired = true)
+    error is SyncAuthException -> CloudSyncFailure("登录已失效，请重新登录", fatal = true)
+    error is SyncRateLimitException -> CloudSyncFailure(
         "请求过于频繁，${(error.retryAfterMillis / 1000).coerceAtLeast(1)} 秒后重试",
         fatal = false,
     )
-    is CloudApiException -> when {
+    error is CloudApiException -> when {
         error.status == 401 || error.status == 403 -> CloudSyncFailure("云端拒绝访问：${error.message}", fatal = true)
         error.status >= 500 -> CloudSyncFailure("云端暂时不可用，稍后重试", fatal = false)
         else -> CloudSyncFailure("同步失败：${error.message}", fatal = false)
     }
-    is SyncConflictException -> CloudSyncFailure("同步冲突，正在重试", fatal = false)
-    is IOException -> CloudSyncFailure("网络不可用，等待恢复后重试", fatal = false)
+    error is SyncConflictException -> CloudSyncFailure("同步冲突，正在重试", fatal = false)
+    error is IOException -> CloudSyncFailure("网络不可用，等待恢复后重试", fatal = false)
     else -> CloudSyncFailure("同步失败：${error.message ?: "未知错误"}", fatal = false)
 }
 
@@ -232,7 +251,7 @@ internal class CloudSyncScheduler(
     suspend fun regenerateShareLink(sessionId: String): ShareLinkStatus =
         manager().regenerateShareLink(sessionId)
 
-    suspend fun fetchSyncedMessages(sessionId: String): List<MessageRecord>? =
+    suspend fun fetchSyncedMessages(sessionId: String): SyncedShareContent? =
         manager().fetchSyncedMessages(sessionId)
 
     /** 退出登录并吊销当前服务端会话；网络不可用时仍完成本地退出。 */
@@ -318,9 +337,11 @@ internal class CloudSyncScheduler(
                 if (failure.fatal) {
                     if (error is SyncAuthException) identity.clearTokens()
                     statusFlow.value = statusFlow.value.copy(
-                        phase = CloudSyncPhase.NeedsLogin,
+                        // 格式不兼容与登录无关，保持空闲态并保留明确的更新提示。
+                        phase = if (failure.upgradeRequired) CloudSyncPhase.Idle else CloudSyncPhase.NeedsLogin,
                         message = failure.message,
                         retryAt = null,
+                        upgradeRequired = failure.upgradeRequired,
                     )
                     return false
                 }

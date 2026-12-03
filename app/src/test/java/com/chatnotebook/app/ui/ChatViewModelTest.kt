@@ -1,6 +1,7 @@
 package com.chatnotebook.app.ui
 
 import android.net.Uri
+import com.chatnotebook.app.data.BubbleFormat
 import com.chatnotebook.app.data.ChatRepository
 import com.chatnotebook.app.data.EditRecord
 import com.chatnotebook.app.data.LinkCardRecord
@@ -17,6 +18,7 @@ import com.chatnotebook.app.data.ReminderSaveOutcome
 import com.chatnotebook.app.data.SessionAttachmentCleanupException
 import com.chatnotebook.app.data.SessionDocumentRecord
 import com.chatnotebook.app.data.SessionRecord
+import com.chatnotebook.app.data.SyncedShareContent
 import com.chatnotebook.app.data.sync.CloudApiException
 import com.chatnotebook.app.data.sync.ShareLinkStatus
 import com.chatnotebook.app.reminder.LocalReminderSuggestion
@@ -361,6 +363,22 @@ class ChatViewModelTest {
         assertTrue(repository.shareState.isEmpty())
     }
 
+    @Test fun openingSharePreviewKeepsBubbleFormats() = runTest {
+        model.createSession()
+        val id = model.uiState.value.activeSessionId!!
+        model.updateInput("有格式的内容")
+        model.send()
+        val messageId = model.uiState.value.messages.single().id
+        repository.reactionState.value = mapOf(messageId to listOf(ReactionRecord(messageId, "bold+red")))
+        repository.syncedMessages[id] = model.uiState.value.messages
+        repository.syncedFormats[id] = mapOf(messageId to BubbleFormat.fromId("bold+red")!!)
+
+        model.openSharePreview(id)
+        advanceUntilIdle()
+
+        assertEquals("bold+red", model.uiState.value.shareFormats[messageId]?.id)
+    }
+
     @Test fun startShareCreatesLinkWithoutSyncedVersion() = runTest {
         model.createSession()
         val id = model.uiState.value.activeSessionId!!
@@ -388,6 +406,17 @@ class ChatViewModelTest {
         advanceUntilIdle()
 
         assertEquals(setOf(enabled), model.uiState.value.sharedSessionIds)
+    }
+
+    @Test fun restoreShareMarkUsesLocalCacheBeforeRefresh() = runTest {
+        model.createSession()
+        val id = model.uiState.value.activeSessionId!!
+        repository.cachedShared = setOf(id)
+        repository.shareState[id] = ShareLinkStatus("t1", "https://share.example/t1", enabled = true, sessionSynced = true)
+
+        val restarted = ChatViewModel(repository)
+
+        assertEquals(setOf(id), restarted.uiState.value.sharedSessionIds)
     }
 
     @Test fun shareActionsUpdateListMark() = runTest {
@@ -1458,7 +1487,9 @@ private class FakeChatRepository : ChatRepository {
 
     override fun quotes(sessionId: String): Flow<Map<String, QuoteRecord>> = flowOf(emptyMap())
 
-    override fun reactions(sessionId: String): Flow<Map<String, List<ReactionRecord>>> = flowOf(emptyMap())
+    val reactionState = MutableStateFlow<Map<String, List<ReactionRecord>>>(emptyMap())
+
+    override fun reactions(sessionId: String): Flow<Map<String, List<ReactionRecord>>> = reactionState
 
     val reminderState = MutableStateFlow<List<ReminderRecord>>(emptyList())
     val scheduledReminderState = MutableStateFlow<List<ReminderPreview>>(emptyList())
@@ -1570,9 +1601,14 @@ private class FakeChatRepository : ChatRepository {
     var shareFailure: Exception? = null
     var syncedFailure: Exception? = null
     val syncedMessages = mutableMapOf<String, List<MessageRecord>>()
+    val syncedFormats = mutableMapOf<String, Map<String, BubbleFormat>>()
 
     override suspend fun shareStatus(sessionId: String): ShareLinkStatus =
         shareFailure?.let { throw it } ?: shareState[sessionId] ?: ShareLinkStatus(sessionSynced = syncedMessages.containsKey(sessionId))
+
+    var cachedShared: Set<String> = emptySet()
+
+    override fun cachedSharedSessionIds(): Set<String> = cachedShared
 
     override suspend fun sharedSessionIds(): Set<String> =
         shareState.filterValues { it.enabled }.keys
@@ -1608,8 +1644,9 @@ private class FakeChatRepository : ChatRepository {
         return updated
     }
 
-    override suspend fun fetchSyncedMessages(sessionId: String): List<MessageRecord>? =
-        (syncedFailure ?: shareFailure)?.let { throw it } ?: syncedMessages[sessionId]
+    override suspend fun fetchSyncedMessages(sessionId: String): SyncedShareContent? =
+        (syncedFailure ?: shareFailure)?.let { throw it }
+            ?: syncedMessages[sessionId]?.let { SyncedShareContent(it, syncedFormats[sessionId].orEmpty()) }
 
     override suspend fun editMessage(messageId: String, text: String) {
         messageState.update { messages ->
