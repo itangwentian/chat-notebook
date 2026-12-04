@@ -95,7 +95,7 @@
 
 ## 技术栈
 
-Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.3.19（versionCode 44）。
+Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.3.20（versionCode 45）。
 
 云同步服务端位于 `server/`，使用 Node.js 22、TypeScript、Fastify、better-sqlite3 与 zod，可独立构建和测试，不参与 Android 构建。需求与变更由 OpenSpec 管理。
 
@@ -166,6 +166,7 @@ git push
 
 ## 更新记录
 
+- r41 · 2026-12-04：分享提示色调改为柔和浅红并恢复常规字重，保持占位提示的视觉层级。
 - r40 · 2026-12-04：分享中的对话输入框提示改用醒目的红色加粗文字，强化隐私提醒。
 - r39 · 2026-12-03：修复偶现「云端拒绝访问：缺少或无效的访问令牌」：刷新令牌跨实例串行，任意 401 先刷新、失败再用本机身份重新登录并重试，避免并发刷新触发会话吊销后直接失败。
 - r38 · 2026-12-03：开启分享的对话在输入框为空时提示「当前对话内容共享中，注意保护个人隐私！」，其他对话保持「记录此刻的想法…」。

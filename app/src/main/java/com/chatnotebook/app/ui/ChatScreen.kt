@@ -2175,8 +2175,12 @@ private fun Composer(state: ChatUiState, actions: ChatActions, compact: Boolean)
                                 Text(
                                     stringResource(if (sharing) R.string.input_hint_shared else R.string.input_hint),
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = if (sharing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontWeight = if (sharing) FontWeight.SemiBold else FontWeight.Normal,
+                                    // 分享提示保留占位提示的常规字重，仅用柔和的红色区分，避免与正文争夺视觉焦点。
+                                    color = if (sharing) {
+                                        MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                 )
                             }
                             innerTextField()
