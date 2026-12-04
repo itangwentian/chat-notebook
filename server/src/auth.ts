@@ -19,6 +19,8 @@ export type ChallengePurpose = 'login' | 'delete_account';
 
 /** 设备最近一次鉴权请求在此时长内视为在线。 */
 export const ONLINE_TTL_MS = 120_000;
+/** 普通鉴权请求的活跃信息最多每 30 秒持久化一次。 */
+const ACTIVITY_WRITE_INTERVAL_MS = 30_000;
 
 export interface AuthContext {
   /** 账户内部主键（accounts.id），供同步等内部逻辑使用。 */
@@ -172,6 +174,11 @@ interface AccessTokenRow {
   deviceId: string | null;
   revokedAt: number | null;
   expiresAt: number;
+  lastActiveAt: number;
+  lastIp: string | null;
+  appVersion: string | null;
+  deviceModel: string | null;
+  deviceLastSeenAt: number | null;
 }
 
 interface LoginFailure {
@@ -445,10 +452,13 @@ export class AuthService {
       .prepare(
         `SELECT a.id AS accountId, a.account_id AS publicAccountId, a.status AS status,
                 s.id AS sessionId, s.device_id AS deviceId, s.revoked_at AS revokedAt,
-                t.expires_at AS expiresAt
+                t.expires_at AS expiresAt, s.last_active_at AS lastActiveAt,
+                s.last_ip AS lastIp, s.app_version AS appVersion, s.device_model AS deviceModel,
+                d.last_seen_at AS deviceLastSeenAt
          FROM access_tokens t
          JOIN sessions s ON s.id = t.session_id
          JOIN accounts a ON a.id = t.account_id
+         LEFT JOIN devices d ON d.account_id = a.id AND d.device_id = s.device_id
          WHERE t.token_hash = ?`,
       )
       .get(hashToken(token)) as AccessTokenRow | undefined;
@@ -465,15 +475,26 @@ export class AuthService {
     if (row.status !== 'active') {
       throw new ApiError(403, 'account_disabled', '账户已被停用');
     }
-    this.db
-      .prepare(
-        `UPDATE sessions
-         SET last_active_at = ?, last_ip = COALESCE(?, last_ip),
-             app_version = COALESCE(?, app_version), device_model = COALESCE(?, device_model)
-         WHERE id = ?`,
-      )
-      .run(now, meta.ip ?? null, meta.appVersion ?? null, meta.deviceModel ?? null, row.sessionId);
-    if (row.deviceId) this.touchDevice(row.accountId, row.deviceId, now);
+    // 直接复用鉴权查询中的已持久化字段，无需额外查询或无界内存缓存。
+    const metadataChanged =
+      (meta.ip != null && meta.ip !== row.lastIp) ||
+      (meta.appVersion != null && meta.appVersion !== row.appVersion) ||
+      (meta.deviceModel != null && meta.deviceModel !== row.deviceModel);
+    if (metadataChanged || now - row.lastActiveAt >= ACTIVITY_WRITE_INTERVAL_MS || now < row.lastActiveAt) {
+      this.db
+        .prepare(
+          `UPDATE sessions
+           SET last_active_at = ?, last_ip = COALESCE(?, last_ip),
+               app_version = COALESCE(?, app_version), device_model = COALESCE(?, device_model)
+           WHERE id = ?`,
+        )
+        .run(now, meta.ip ?? null, meta.appVersion ?? null, meta.deviceModel ?? null, row.sessionId);
+    }
+    // 设备状态独立节流；显式心跳、登录、刷新及吊销仍保持原行为。
+    if (row.deviceId && (row.deviceLastSeenAt === null ||
+        now - row.deviceLastSeenAt >= ACTIVITY_WRITE_INTERVAL_MS || now < row.deviceLastSeenAt)) {
+      this.touchDevice(row.accountId, row.deviceId, now);
+    }
     return {
       accountId: row.accountId,
       publicAccountId: row.publicAccountId,
