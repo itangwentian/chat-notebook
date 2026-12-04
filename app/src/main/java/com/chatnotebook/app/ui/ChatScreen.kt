@@ -2169,18 +2169,14 @@ private fun Composer(state: ChatUiState, actions: ChatActions, compact: Boolean)
                     singleLine = compact,
                     maxLines = if (compact) 1 else 4,
                     decorationBox = { innerTextField ->
+                        val sharing = state.activeSessionId?.let { it in state.sharedSessionIds } == true
                         Box {
                             if (inputValue.text.isEmpty()) {
                                 Text(
-                                    stringResource(
-                                        if (state.activeSessionId?.let { it in state.sharedSessionIds } == true) {
-                                            R.string.input_hint_shared
-                                        } else {
-                                            R.string.input_hint
-                                        },
-                                    ),
+                                    stringResource(if (sharing) R.string.input_hint_shared else R.string.input_hint),
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (sharing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = if (sharing) FontWeight.SemiBold else FontWeight.Normal,
                                 )
                             }
                             innerTextField()
