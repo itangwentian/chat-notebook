@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { ONLINE_TTL_MS } from '../src/auth';
 import { authHeaders, createIdentity, createTestContext, login, register, type TestContext } from './helpers';
 
 let context: TestContext | undefined;
@@ -49,10 +50,20 @@ async function listDevices(ctx: TestContext, token: string) {
   }).devices;
 }
 
-function deviceRows(ctx: TestContext): Array<{ device_id: string; name: string | null; created_at: number }> {
+function deviceRows(
+  ctx: TestContext,
+): Array<{ device_id: string; name: string | null; created_at: number; last_seen_at: number }> {
   return ctx.db
-    .prepare('SELECT device_id, name, created_at FROM devices ORDER BY device_id')
-    .all() as Array<{ device_id: string; name: string | null; created_at: number }>;
+    .prepare('SELECT device_id, name, created_at, last_seen_at FROM devices ORDER BY device_id')
+    .all() as Array<{ device_id: string; name: string | null; created_at: number; last_seen_at: number }>;
+}
+
+function lastSeenAt(ctx: TestContext, deviceId: string): number {
+  const row = ctx.db
+    .prepare('SELECT last_seen_at FROM devices WHERE device_id = ?')
+    .get(deviceId) as { last_seen_at: number } | undefined;
+  if (!row) throw new Error(`设备 ${deviceId} 不存在`);
+  return row.last_seen_at;
 }
 
 describe('设备注册表', () => {
@@ -92,15 +103,68 @@ describe('设备注册表', () => {
     ctx.advance(1_000);
     await heartbeat(ctx, second.accessToken, DEVICE_B, { name: '平板' });
 
-    // 本次请求通过 A 的令牌鉴权，会把 A 的 last_seen_at 刷新到最新，因此 A 排在最前。
-    const fromA = await listDevices(ctx, first.accessToken);
-    expect(fromA.map((item) => item.deviceId)).toEqual([DEVICE_A, DEVICE_B]);
-    expect(fromA.map((item) => item.current)).toEqual([true, false]);
-    expect(fromA.every((item) => item.online)).toBe(true);
+    // 30 秒节流窗口内，鉴权请求不会改写设备的 last_seen_at，
+    // 因此列表仍按心跳记录的时间排序：后心跳的 B 在前。
+    const throttled = await listDevices(ctx, first.accessToken);
+    expect(throttled.map((item) => item.deviceId)).toEqual([DEVICE_B, DEVICE_A]);
+    expect(throttled.map((item) => item.current)).toEqual([false, true]);
+    expect(throttled.every((item) => item.online)).toBe(true);
+
+    // 达到节流边界后，A 的鉴权请求会刷新自己的 last_seen_at，因此排到最前。
+    ctx.advance(29_000);
+    const refreshed = await listDevices(ctx, first.accessToken);
+    expect(refreshed.map((item) => item.deviceId)).toEqual([DEVICE_A, DEVICE_B]);
+    expect(refreshed.map((item) => item.current)).toEqual([true, false]);
+    expect(refreshed.every((item) => item.online)).toBe(true);
 
     const fromB = await listDevices(ctx, second.accessToken);
     expect(fromB.find((item) => item.deviceId === DEVICE_B)?.current).toBe(true);
     expect(fromB.find((item) => item.deviceId === DEVICE_A)?.current).toBe(false);
+  });
+
+  it('设备活跃时间戳每 30 秒最多写入一次，恰好达到边界时刷新', async () => {
+    const ctx = createTestContext();
+    context = ctx;
+    app = ctx.app;
+    const identity = createIdentity();
+    await register(ctx, identity);
+    const session = await login(ctx, identity);
+    await heartbeat(ctx, session.accessToken, DEVICE_A);
+
+    const initial = lastSeenAt(ctx, DEVICE_A);
+    expect(initial).toBe(ctx.now());
+
+    // 距上次写入 29.999 秒，未达到 30 秒边界，不刷新。
+    ctx.advance(29_999);
+    await listDevices(ctx, session.accessToken);
+    expect(lastSeenAt(ctx, DEVICE_A)).toBe(initial);
+
+    // 恰好满 30 秒，刷新到当前时间。
+    ctx.advance(1);
+    await listDevices(ctx, session.accessToken);
+    expect(lastSeenAt(ctx, DEVICE_A)).toBe(initial + 30_000);
+  });
+
+  it('持续活跃设备按节流刷新活跃时间，超过在线 TTL 后仍判定为在线', async () => {
+    const ctx = createTestContext();
+    context = ctx;
+    app = ctx.app;
+    const identity = createIdentity();
+    await register(ctx, identity);
+    const session = await login(ctx, identity);
+    await heartbeat(ctx, session.accessToken, DEVICE_A);
+
+    const start = ctx.now();
+    // 每 20 秒发起一次鉴权请求，持续超过 120 秒在线 TTL。
+    for (let elapsed = 0; elapsed < ONLINE_TTL_MS + 20_000; elapsed += 20_000) {
+      ctx.advance(20_000);
+      const devices = await listDevices(ctx, session.accessToken);
+      const device = devices.find((item) => item.deviceId === DEVICE_A);
+      expect(device?.online).toBe(true);
+      // 节流保证落库时间最多滞后 30 秒，远小于 120 秒在线 TTL。
+      expect(ctx.now() - lastSeenAt(ctx, DEVICE_A)).toBeLessThanOrEqual(30_000);
+    }
+    expect(ctx.now() - start).toBeGreaterThan(ONLINE_TTL_MS);
   });
 
   it('超过 120 秒无鉴权请求的设备显示离线', async () => {
