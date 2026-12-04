@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>聊天笔记 Chat Notebook — 本地优先的对话记录与整理</title>
+<meta name="description" content="聊天笔记是一款本地优先的 Android 对话记录与整理应用。记录、提醒、整理与导出全部在本机完成，云端同步可选且默认关闭。">
+<meta name="theme-color" content="#f6f4ee">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23fdfcf8'/%3E%3Cpath d='M18 14h28v34H18z' fill='none' stroke='%23141619' stroke-width='3'/%3E%3Cpath d='M18 22h28M18 30h28M18 38h28' stroke='%23141619' stroke-width='2'/%3E%3Cpath d='M22 40h20a8 8 0 0 1 8 8v2H30a8 8 0 0 1-8-8z' fill='%23fffdf8' stroke='%23141619' stroke-width='3'/%3E%3C/svg%3E">
+<style>
+:root{
+  --paper:#f6f4ee;
+  --paper-deep:#ece8dd;
+  --card:#fffdf8;
+  --ink:#141619;
+  --ink-soft:#4d5158;
+  --ink-mute:#7a7f88;
+  --line:#e0dbcd;
+  --line-strong:#cfc8b6;
+  --accent:#14624a;
+  --accent-deep:#0d4635;
+  --accent-soft:#e5efe9;
+  --amber:#b7791f;
+  --shadow:0 24px 60px -30px rgba(20,22,25,.35);
+  --radius:22px;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{
+  background:var(--paper);
+  color:var(--ink);
+  line-height:1.65;
+  -webkit-font-smoothing:antialiased;
+  overflow-x:hidden;
+}
+body::before{
+  content:"";
+  position:fixed;
+  inset:0;
+  background-image:linear-gradient(rgba(20,22,25,.028) 1px,transparent 1px),linear-gradient(90deg,rgba(20,22,25,.028) 1px,transparent 1px);
+  background-size:32px 32px;
+  pointer-events:none;
+  z-index:0;
+}
+::selection{background:var(--accent);color:#fff}
+a{color:inherit;text-decoration:none}
+img{max-width:100%;display:block}
+.wrap{width:min(1160px,calc(100% - 48px));margin:0 auto;position:relative;z-index:1}
+.serif{font-family:"Songti SC","Noto Serif SC","Source Han Serif SC",Georgia,"Times New Roman",serif}
+
+/* header */
+header{
+  position:sticky;top:0;z-index:50;
+  background:rgba(246,244,238,.82);
+  backdrop-filter:blur(14px);
+  border-bottom:1px solid transparent;
+  transition:border-color .25s ease,background .25s ease;
+}
+header.scrolled{border-bottom-color:var(--line);background:rgba(246,244,238,.94)}
+.nav{display:flex;align-items:center;justify-content:space-between;height:72px}
+.brand{display:flex;align-items:center;gap:11px;font-weight:700;letter-spacing:-.01em}
+.brand-mark{
+  width:36px;height:36px;border-radius:10px;background:var(--card);border:1.5px solid var(--ink);
+  display:grid;place-items:center;box-shadow:2px 2px 0 var(--ink);
+}
+.brand-mark svg{width:20px;height:20px}
+.brand span small{display:block;font-size:10.5px;font-weight:500;color:var(--ink-mute);letter-spacing:.14em;text-transform:uppercase;line-height:1.2}
+.nav-links{display:flex;align-items:center;gap:30px;font-size:14px;color:var(--ink-soft)}
+.nav-links a{position:relative;transition:color .2s}
+.nav-links a:hover{color:var(--ink)}
+.nav-links a::after{content:"";position:absolute;left:0;right:0;bottom:-6px;height:2px;background:var(--accent);transform:scaleX(0);transform-origin:left;transition:transform .25s}
+.nav-links a:hover::after{transform:scaleX(1)}
+.nav-cta{
+  display:inline-flex;align-items:center;gap:7px;padding:9px 18px;border-radius:999px;
+  background:var(--ink);color:var(--paper)!important;font-size:13.5px;font-weight:600;
+  transition:transform .2s,background .2s;
+}
+.nav-cta:hover{background:var(--accent-deep);transform:translateY(-1px)}
+.nav-cta::after{display:none}
+@media(max-width:860px){.nav-links a:not(.nav-cta){display:none}}
+
+/* hero */
+.hero{padding:76px 0 64px;display:grid;grid-template-columns:1.05fr .95fr;gap:56px;align-items:center}
+.eyebrow{
+  display:inline-flex;align-items:center;gap:9px;
+  font-size:12.5px;font-weight:600;letter-spacing:.08em;color:var(--accent-deep);
+  background:var(--accent-soft);border:1px solid #cfe0d6;border-radius:999px;padding:7px 14px;margin-bottom:26px;
+}
+.eyebrow i{width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px rgba(20,98,74,.15)}
+h1{font-size:clamp(38px,5.2vw,64px);line-height:1.14;letter-spacing:-.03em;font-weight:700;margin-bottom:22px}
+h1 em{font-style:normal;position:relative;white-space:nowrap}
+h1 em::after{
+  content:"";position:absolute;left:-2px;right:-2px;bottom:.06em;height:.32em;z-index:-1;
+  background:linear-gradient(90deg,rgba(20,98,74,.22),rgba(20,98,74,.08));border-radius:3px;
+}
+.lede{font-size:17px;color:var(--ink-soft);max-width:33em;margin-bottom:34px}
+.hero-actions{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-bottom:30px}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:10px;
+  height:52px;padding:0 26px;border-radius:14px;font-size:15px;font-weight:600;
+  transition:transform .2s,box-shadow .2s,background .2s;border:1.5px solid transparent;
+}
+.btn-primary{background:var(--accent);color:#fff;box-shadow:0 14px 30px -14px rgba(20,98,74,.65)}
+.btn-primary:hover{background:var(--accent-deep);transform:translateY(-2px);box-shadow:0 18px 34px -14px rgba(20,98,74,.7)}
+.btn-ghost{background:var(--card);border-color:var(--line-strong);color:var(--ink);box-shadow:0 4px 0 rgba(20,22,25,.04)}
+.btn-ghost:hover{border-color:var(--ink);transform:translateY(-2px)}
+.btn svg{width:19px;height:19px;flex:none}
+.hero-meta{display:flex;flex-wrap:wrap;gap:9px 22px;font-size:13px;color:var(--ink-mute)}
+.hero-meta span{display:inline-flex;align-items:center;gap:7px}
+.hero-meta svg{width:15px;height:15px;color:var(--accent)}
+
+/* phone stage */
+.stage{position:relative;height:560px}
+.phone{
+  position:absolute;border-radius:38px;background:#0d0f12;padding:9px;
+  box-shadow:0 40px 80px -30px rgba(20,22,25,.55),0 0 0 1px rgba(255,255,255,.06) inset;
+}
+.phone img{border-radius:30px;width:100%;height:100%;object-fit:cover;object-position:top}
+.phone-a{width:270px;height:540px;right:34px;top:0;z-index:2;transform:rotate(2.4deg)}
+.phone-b{
+  width:214px;height:430px;left:6px;bottom:16px;z-index:3;transform:rotate(-4deg);
+  box-shadow:0 34px 60px -26px rgba(20,22,25,.5);
+}
+.stage-chip{
+  position:absolute;z-index:5;background:var(--card);border:1px solid var(--line);
+  border-radius:14px;padding:11px 15px;font-size:12.5px;font-weight:600;
+  box-shadow:0 16px 30px -18px rgba(20,22,25,.45);display:flex;align-items:center;gap:9px;
+}
+.stage-chip i{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+.chip-1{left:-6px;top:54px;animation:float 7s ease-in-out infinite}
+.chip-2{right:-8px;bottom:96px;animation:float 8s ease-in-out infinite .8s}
+.chip-2 i{background:var(--amber)}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+@media(max-width:940px){
+  .hero{grid-template-columns:1fr;gap:38px;padding-top:52px}
+  .stage{height:520px;max-width:420px;margin:0 auto;width:100%}
+  .phone-a{right:8%;width:246px;height:492px}
+  .phone-b{left:2%;width:188px;height:378px}
+  .chip-1{left:0}
+  .chip-2{right:0;bottom:70px}
+}
+@media(max-width:520px){
+  .wrap{width:calc(100% - 36px)}
+  .stage{height:440px}
+  .phone-a{width:198px;height:396px;right:0}
+  .phone-b{width:150px;height:302px;left:0;bottom:10px}
+  .stage-chip{font-size:11.5px;padding:8px 11px}
+  .chip-1{top:26px}
+  .hero-actions .btn{width:100%}
+}
+
+/* trust strip */
+.trust{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:rgba(255,253,248,.55)}
+.trust .wrap{display:grid;grid-template-columns:repeat(4,1fr);gap:0}
+.trust div{padding:24px 26px;font-size:13.5px;color:var(--ink-soft);border-left:1px solid var(--line)}
+.trust div:first-child{border-left:none}
+.trust b{display:block;font-size:17px;color:var(--ink);letter-spacing:-.01em;margin-bottom:2px}
+@media(max-width:760px){.trust .wrap{grid-template-columns:repeat(2,1fr)}.trust div:nth-child(3){border-left:none}.trust div{border-top:1px solid var(--line)}.trust div:nth-child(-n+2){border-top:none}}
+
+/* section base */
+section{padding:100px 0;position:relative}
+.section-head{max-width:660px;margin-bottom:52px}
+.kicker{display:flex;align-items:center;gap:10px;font-size:12.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);margin-bottom:16px}
+.kicker::before{content:"";width:26px;height:1.5px;background:var(--accent)}
+h2{font-size:clamp(29px,3.6vw,42px);line-height:1.22;letter-spacing:-.025em;font-weight:700;margin-bottom:16px}
+.section-head p{font-size:16px;color:var(--ink-soft)}
+
+/* features */
+.features{background:linear-gradient(180deg,rgba(255,253,248,.5),rgba(246,244,238,0))}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.card{
+  background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  padding:28px 26px;transition:transform .25s,border-color .25s,box-shadow .25s;position:relative;overflow:hidden;
+}
+.card:hover{transform:translateY(-4px);border-color:var(--line-strong);box-shadow:var(--shadow)}
+.card .ico{
+  width:44px;height:44px;border-radius:12px;background:var(--accent-soft);color:var(--accent-deep);
+  display:grid;place-items:center;margin-bottom:18px;border:1px solid #d3e3da;
+}
+.card .ico svg{width:21px;height:21px}
+.card h3{font-size:17.5px;letter-spacing:-.01em;margin-bottom:9px}
+.card p{font-size:14px;color:var(--ink-soft);line-height:1.75}
+.card ul{list-style:none;margin-top:12px;display:grid;gap:6px}
+.card ul li{font-size:13px;color:var(--ink-mute);padding-left:17px;position:relative}
+.card ul li::before{content:"";position:absolute;left:0;top:.65em;width:6px;height:6px;border-radius:2px;background:var(--accent);opacity:.55}
+.card.wide{grid-column:span 2}
+@media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}.card.wide{grid-column:span 2}}
+@media(max-width:620px){.grid{grid-template-columns:1fr}.card.wide{grid-column:span 1}}
+
+/* screenshots */
+.shots{background:var(--paper-deep);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.shot-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+.shot{
+  background:var(--card);border:1px solid var(--line);border-radius:20px;overflow:hidden;
+  cursor:zoom-in;transition:transform .25s,box-shadow .25s;display:flex;flex-direction:column;
+}
+.shot:hover{transform:translateY(-5px);box-shadow:var(--shadow)}
+.shot .frame{background:#0d0f12;padding:8px 8px 0;border-radius:0 0 0 0}
+.shot img{width:100%;aspect-ratio:9/16;object-fit:cover;object-position:top;border-radius:14px 14px 0 0}
+.shot figcaption{padding:15px 17px 17px;font-size:13.5px;font-weight:600;color:var(--ink)}
+.shot figcaption small{display:block;font-weight:400;font-size:12px;color:var(--ink-mute);margin-top:3px;line-height:1.5}
+@media(max-width:900px){.shot-grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:520px){.shot-grid{grid-template-columns:1fr;max-width:340px;margin:0 auto}}
+
+/* privacy */
+.privacy{background:var(--ink);color:#e9e7e0;border-radius:32px;margin:0 auto;padding:72px 0}
+.privacy .wrap{width:min(1040px,calc(100% - 48px))}
+.privacy .kicker{color:#8fd3b6}
+.privacy .kicker::before{background:#8fd3b6}
+.privacy h2{color:#fff}
+.privacy .section-head p{color:#a9aca9}
+.privacy-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+.p-item{background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.09);border-radius:18px;padding:24px}
+.p-item h3{font-size:15.5px;color:#fff;margin-bottom:7px;display:flex;align-items:center;gap:9px}
+.p-item h3 svg{width:17px;height:17px;color:#8fd3b6;flex:none}
+.p-item p{font-size:13.5px;color:#a9aca9;line-height:1.75}
+.privacy-note{margin-top:22px;font-size:12.5px;color:#8d928d;line-height:1.7}
+@media(max-width:700px){.privacy{padding:52px 0;border-radius:24px}.privacy-grid{grid-template-columns:1fr}}
+
+/* download */
+.download{scroll-margin-top:80px}
+.dl-panel{
+  background:var(--card);border:1px solid var(--line-strong);border-radius:30px;overflow:hidden;
+  display:grid;grid-template-columns:1.15fr .85fr;box-shadow:var(--shadow);
+}
+.dl-main{padding:50px 48px}
+.dl-main h2{margin-bottom:12px}
+.dl-main>p{color:var(--ink-soft);font-size:15px;margin-bottom:28px}
+.dl-buttons{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:26px}
+.dl-buttons .btn{height:54px}
+.dl-note{display:flex;gap:9px;font-size:12.5px;color:var(--ink-mute);line-height:1.7}
+.dl-note svg{width:16px;height:16px;flex:none;color:var(--accent);margin-top:2px}
+.dl-side{
+  background:linear-gradient(160deg,var(--accent-soft),#f2ece0);
+  border-left:1px solid var(--line);padding:50px 40px;display:flex;flex-direction:column;justify-content:center;
+}
+.version-tag{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--accent-deep);margin-bottom:10px}
+.version-tag i{width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.dl-side .ver{font-size:34px;font-weight:700;letter-spacing:-.02em;line-height:1.1;margin-bottom:4px}
+.dl-side .date{font-size:12.5px;color:var(--ink-mute);margin-bottom:26px}
+.spec{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid rgba(20,22,25,.12);font-size:13px}
+.spec span:first-child{color:var(--ink-mute)}
+.spec span:last-child{font-weight:600}
+@media(max-width:900px){.dl-panel{grid-template-columns:1fr}.dl-main{padding:38px 30px}.dl-side{border-left:none;border-top:1px solid var(--line);padding:32px 30px}}
+
+/* steps */
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:44px}
+.step{display:flex;gap:15px;align-items:flex-start}
+.step b{
+  width:30px;height:30px;border-radius:9px;border:1.5px solid var(--ink);background:var(--card);
+  display:grid;place-items:center;font-size:13px;flex:none;box-shadow:2px 2px 0 var(--ink);
+}
+.step p{font-size:13.5px;color:var(--ink-soft);line-height:1.7}
+.step p strong{color:var(--ink);display:block;font-size:14.5px;margin-bottom:2px}
+@media(max-width:760px){.steps{grid-template-columns:1fr;gap:16px}}
+
+/* faq */
+.faq-list{display:grid;gap:12px;max-width:840px}
+details{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:0 22px;transition:border-color .2s}
+details[open]{border-color:var(--line-strong)}
+summary{cursor:pointer;list-style:none;padding:19px 0;font-weight:600;font-size:15px;display:flex;align-items:center;justify-content:space-between;gap:18px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font-size:20px;font-weight:400;color:var(--ink-mute);transition:transform .2s;line-height:1}
+details[open] summary::after{transform:rotate(45deg)}
+details p{padding:0 0 20px;font-size:14px;color:var(--ink-soft);line-height:1.8;max-width:64em}
+
+/* footer */
+footer{border-top:1px solid var(--line);padding:52px 0 40px;background:var(--paper)}
+.foot{display:flex;justify-content:space-between;gap:40px;flex-wrap:wrap;align-items:flex-start}
+.foot-brand{max-width:320px}
+.foot-brand p{font-size:13px;color:var(--ink-mute);margin-top:14px;line-height:1.7}
+.foot-links{display:flex;gap:64px;flex-wrap:wrap}
+.foot-col h4{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-mute);margin-bottom:13px;font-weight:700}
+.foot-col a{display:block;font-size:13.5px;color:var(--ink-soft);margin-bottom:9px;transition:color .2s}
+.foot-col a:hover{color:var(--accent-deep)}
+.copyright{margin-top:44px;padding-top:22px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-mute)}
+
+/* lightbox */
+.lightbox{
+  position:fixed;inset:0;z-index:100;background:rgba(12,14,16,.88);backdrop-filter:blur(8px);
+  display:none;align-items:center;justify-content:center;padding:32px;cursor:zoom-out;
+}
+.lightbox.open{display:flex}
+.lightbox img{max-width:min(92vw,560px);max-height:90vh;width:auto;border-radius:20px;box-shadow:0 40px 100px rgba(0,0,0,.6)}
+.lightbox-close{
+  position:absolute;top:22px;right:26px;width:42px;height:42px;border-radius:50%;
+  border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;font-size:22px;
+  display:grid;place-items:center;cursor:pointer;
+}
+
+/* reveal */
+.reveal{opacity:0;transform:translateY(22px);transition:opacity .7s cubic-bezier(.2,.7,.2,1),transform .7s cubic-bezier(.2,.7,.2,1)}
+.reveal.in{opacity:1;transform:none}
+@media(prefers-reduced-motion:reduce){
+  .reveal{opacity:1;transform:none;transition:none}
+  .chip-1,.chip-2{animation:none}
+  html{scroll-behavior:auto}
+}
+</style>
+</head>
+<body>
+
+<header id="top">
+  <div class="wrap nav">
+    <a class="brand" href="#top" aria-label="聊天笔记首页">
+      <span class="brand-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4.5" y="3.5" width="15" height="12" rx="2.5"/>
+          <path d="M8 7.5h8M8 11h5"/>
+          <path d="M9 15.5h12v5l-3-2H9z" fill="currentColor" stroke="none"/>
+        </svg>
+      </span>
+      <span>聊天笔记<small>Chat Notebook</small></span>
+    </a>
+    <nav class="nav-links">
+      <a href="#features">功能</a>
+      <a href="#screenshots">截图</a>
+      <a href="#privacy">隐私</a>
+      <a href="#faq">常见问题</a>
+      <a class="nav-cta" href="#download">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5"/><path d="M4 20h16"/></svg>
+        下载
+      </a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<!-- HERO -->
+<div class="wrap hero">
+  <div>
+    <div class="eyebrow reveal"><i></i>本地优先 · 数据归你所有</div>
+    <h1 class="serif reveal">把对话留在<br><em>自己的设备</em>里</h1>
+    <p class="lede reveal">聊天笔记是一款 Android 端的对话记录与整理应用。记录、提醒、整理与导出全部在本机完成，不依赖云端账号，也不需要联网。云端同步可选，默认关闭。</p>
+    <div class="hero-actions reveal">
+      <a class="btn btn-primary" href="https://gitee.com/vetang/chat_notebook_release_apk/raw/releases/v1.3.19/chat_notebook-1.3.19.apk">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13m0 0 5-5m-5 5-5-5"/><path d="M4 21h16"/></svg>
+        下载 Android 版
+      </a>
+      <a class="btn btn-ghost" href="https://github.com/itangwentian/chat-notebook" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.68-1.28-1.68-1.04-.72.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.04 0 0 .96-.31 3.15 1.18a10.9 10.9 0 0 1 5.74 0c2.18-1.49 3.14-1.18 3.14-1.18.63 1.58.24 2.75.12 3.04.73.81 1.18 1.83 1.18 3.09 0 4.41-2.7 5.39-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5Z"/></svg>
+        查看源码
+      </a>
+    </div>
+    <div class="hero-meta reveal">
+      <span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M11 18.5h2"/></svg>
+        Android 8.0 及以上
+      </span>
+      <span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
+        无强制账号
+      </span>
+      <span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 6-6 6 6 6M16 6l6 6-6 6"/></svg>
+        MIT 开源
+      </span>
+    </div>
+  </div>
+
+  <div class="stage reveal" aria-hidden="true">
+    <div class="phone phone-a"><img src="images/chat.jpg" alt="聊天记录界面"></div>
+    <div class="phone phone-b"><img src="images/sessions.png" alt="对话列表界面"></div>
+    <div class="stage-chip chip-1"><i></i>整理完成 · 未读红点提示</div>
+    <div class="stage-chip chip-2"><i></i>导出 MD / PDF / PNG</div>
+  </div>
+</div>
+
+<!-- TRUST -->
+<div class="trust">
+  <div class="wrap">
+    <div><b>本地文档目录</b>记录存在你选的文件夹</div>
+    <div><b>SHA-256 校验</b>写入核验，损坏可回退</div>
+    <div><b>0 个外部依赖</b>整理过程不发起网络请求</div>
+    <div><b>可选同步</b>云同步默认关闭</div>
+  </div>
+</div>
+
+<!-- FEATURES -->
+<section class="features" id="features">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <div class="kicker">核心功能</div>
+      <h2>记录、整理、提醒，<br>都在这一台设备上完成</h2>
+      <p>为日常对话与灵感记录设计：既能像聊天一样随手记，也能在需要时把一整段对话整理成可读、可导出、可追溯的文档。</p>
+    </div>
+
+    <div class="grid">
+      <article class="card reveal">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9.9 9.9 0 0 1-3.8-.7L3 21l1.8-4.6A8.3 8.3 0 0 1 3 11.5 8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5Z"/></svg></div>
+        <h3>多会话对话记录</h3>
+        <p>新建、重命名、排序与删除对话。消息支持编辑并保留历史版本、引用回复、表情回应、多选、复制、合并与转发。</p>
+        <ul>
+          <li>合并消息保留各自的字体与颜色</li>
+          <li>转发到其他对话或微信、QQ 等应用</li>
+          <li>仅对话界面按返回直接回到桌面</li>
+        </ul>
+      </article>
+
+      <article class="card reveal">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v18H6.5A2.5 2.5 0 0 1 4 18.5z"/><path d="M8 3v18M11 7h5M11 11h3"/></svg></div>
+        <h3>本地整理与导出</h3>
+        <p>进入即整理，由本地代码按消息内容生成文档，全程不发起网络请求。结果可查看、重新整理并导出为 Markdown、PDF 或 PNG。</p>
+        <ul>
+          <li>文档结构：对话名 → 日期 → 时间与正文</li>
+          <li>保留粗体、斜体、删除线与颜色</li>
+          <li>图片内联在对应时间点</li>
+        </ul>
+      </article>
+
+      <article class="card reveal">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg></div>
+        <h3>消息提醒</h3>
+        <p>长按任意消息即可为这条记录设置提醒。提供「1 小时后」「明天 09:00」等快捷时段，也可自定义日期时间。</p>
+        <ul>
+          <li>时分滚轮首尾循环</li>
+          <li>提醒过期后气泡恢复原样</li>
+        </ul>
+      </article>
+
+      <article class="card reveal">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m21 15-4.5-4.5L7 20"/></svg></div>
+        <h3>图片与语音附件</h3>
+        <p>图片、语音保存在记录目录的 attachments 下，并以 .nomedia 避免进入系统相册。附件按内容 SHA-256 命名，相同内容只存一份。</p>
+        <ul>
+          <li>图片可保存到相册或转发</li>
+          <li>删除对话只清理无人引用的附件</li>
+        </ul>
+      </article>
+
+      <article class="card reveal">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></div>
+        <h3>系统分享接入</h3>
+        <p>从其他应用分享文字、图片或文件到聊天笔记：先选择目标对话，文字原样发送，图片导入为附件，链接自动生成标题卡片。</p>
+        <ul>
+          <li>单条或多张图片，最多 9 张</li>
+          <li>文件保留原文件名与类型</li>
+        </ul>
+      </article>
+
+      <article class="card reveal">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a7 7 0 0 1 14 0"/><rect x="2.5" y="12.5" width="4" height="6" rx="2"/><rect x="17.5" y="12.5" width="4" height="6" rx="2"/><path d="M19.5 18.5c0 2-2 3-5.5 3"/></svg></div>
+        <h3>局域网同步</h3>
+        <p>两台设备登录同一云端账户后，在同一局域网内自动发现并互信，无需扫码配对。图片、语音等附件只在设备之间直接传输。</p>
+        <ul>
+          <li>初次同步保留双方已有笔记</li>
+          <li>删除优先，不生成冲突副本</li>
+        </ul>
+      </article>
+
+      <article class="card wide reveal">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H7a5 5 0 0 1-.9-9.9 6.5 6.5 0 0 1 12.7 1.6A4.2 4.2 0 0 1 17.5 19Z"/><path d="M12 12v5m0-5 2 2m-2-2-2 2"/></svg></div>
+        <h3>可选的云端同步</h3>
+        <p>默认关闭；在设置页阅读告知并确认后，才可创建或导入云端身份。账户由本机生成的 P-256 密钥标识，没有邮箱和密码，登录使用挑战签名。只同步笔记文字与附件元数据，图片与语音不会上传；另一台设备打开会话时，缺失媒体显示「媒体未同步」。</p>
+        <ul>
+          <li>创建身份时生成 12 个英文助记词，可在新设备恢复同一账户</li>
+          <li>查看或导出助记词前需通过系统身份验证</li>
+          <li>服务端可自行部署，实现位于仓库 server/ 目录</li>
+        </ul>
+      </article>
+
+      <article class="card reveal">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
+        <h3>数据始终属于你</h3>
+        <p>记录长期保存在你选定的本地目录，卸载应用不会删除；重装后重新选择目录即可恢复。文件为 UTF-8 JSON，带代数与 SHA-256 校验。</p>
+        <ul>
+          <li>Room 仅作可重建的查询缓存</li>
+          <li>应用默认不收集记录内容</li>
+        </ul>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- SCREENSHOTS -->
+<section class="shots" id="screenshots">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <div class="kicker">界面预览</div>
+      <h2>克制、直接，<br>像一本随手翻开的笔记</h2>
+      <p>点击任意截图查看大图。界面使用 Jetpack Compose 与 Material 3 构建，适配深色系统与不同屏幕尺寸。</p>
+    </div>
+
+    <div class="shot-grid">
+      <figure class="shot reveal">
+        <div class="frame"><img src="images/sessions.png" alt="对话列表界面" loading="lazy"></div>
+        <figcaption>对话列表<small>多会话管理，红点提示新的整理结果</small></figcaption>
+      </figure>
+      <figure class="shot reveal">
+        <div class="frame"><img src="images/chat.jpg" alt="聊天记录界面" loading="lazy"></div>
+        <figcaption>聊天记录<small>长按消息可引用、编辑、设置提醒或删除</small></figcaption>
+      </figure>
+      <figure class="shot reveal">
+        <div class="frame"><img src="images/session-menu.png" alt="长按对话菜单" loading="lazy"></div>
+        <figcaption>对话管理<small>长按对话即可重命名、删除或导出</small></figcaption>
+      </figure>
+      <figure class="shot reveal">
+        <div class="frame"><img src="images/organize-result.jpg" alt="整理结果界面" loading="lazy"></div>
+        <figcaption>整理结果<small>进入即整理，可导出为 MD / PDF / PNG</small></figcaption>
+      </figure>
+      </div>
+  </div>
+</section>
+
+<!-- PRIVACY -->
+<section id="privacy">
+  <div class="privacy">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <div class="kicker">隐私与安全</div>
+        <h2>默认不接入任何外部服务</h2>
+        <p>不收集记录内容，不保存第三方服务凭据。云同步只在用户主动启用后，同步笔记文字与附件元数据。</p>
+      </div>
+      <div class="privacy-grid">
+        <div class="p-item reveal">
+          <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>本地加密与校验</h3>
+          <p>私钥与令牌以 Android Keystore 加密后保存在本机。对话文件写入时生成新代数并核验 SHA-256，损坏可回退旧版本。</p>
+        </div>
+        <div class="p-item reveal">
+          <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.5 12h17M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18Z"/></svg>链接预览不暴露数据</h3>
+          <p>优先使用轻量 HTTP 请求；页面要求执行脚本时才用本机 WebView 加载，期间关闭图片、禁止访问本地文件，抓取结束立即销毁。</p>
+        </div>
+        <div class="p-item reveal">
+          <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.7"/></svg>公开分享由你掌控</h3>
+          <p>分享页免登录、只读，仅展示最近一次成功同步的文字。停止分享后链接立即失效；删除对话或云端账户会让链接永久失效。</p>
+        </div>
+        <div class="p-item reveal">
+          <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7 9.5 17.5 4 12"/></svg>可退出、可删除</h3>
+          <p>云同步可随时退出登录、吊销其他设备或删除云端账户，不影响本机笔记与附件。服务器以明文保存笔记文字与元数据，不保存邮箱、密码或私钥。</p>
+        </div>
+      </div>
+      <p class="privacy-note reveal">请在笔记中避免填写敏感个人信息。局域网同步自动发现同一账户的设备，附件数据仅在局域网内传输；云端只同步文字与附件元数据。</p>
+    </div>
+  </div>
+</section>
+
+<!-- DOWNLOAD -->
+<section class="download" id="download">
+  <div class="wrap">
+    <div class="dl-panel reveal">
+      <div class="dl-main">
+        <div class="kicker">下载安装</div>
+        <h2>立即开始记录</h2>
+        <p>安装包由项目仓库直接发布，提供 Gitee 直链与 GitHub Releases 两个入口。国内网络建议优先使用 Gitee。</p>
+        <div class="dl-buttons">
+          <a class="btn btn-primary" href="https://gitee.com/vetang/chat_notebook_release_apk/raw/releases/v1.3.19/chat_notebook-1.3.19.apk">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13m0 0 5-5m-5 5-5-5"/><path d="M4 21h16"/></svg>
+            下载 APK · 1.3.19
+          </a>
+          <a class="btn btn-ghost" href="https://github.com/itangwentian/chat-notebook/releases" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.68-1.28-1.68-1.04-.72.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.04 0 0 .96-.31 3.15 1.18a10.9 10.9 0 0 1 5.74 0c2.18-1.49 3.14-1.18 3.14-1.18.63 1.58.24 2.75.12 3.04.73.81 1.18 1.83 1.18 3.09 0 4.41-2.7 5.39-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5Z"/></svg>
+            GitHub Releases
+          </a>
+        </div>
+        <div class="dl-note">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M12 8v5m0 3h.01"/></svg>
+          <span>APK 来自项目官方发布渠道。首次安装需在系统中允许「安装未知来源应用」，安装后按引导选择一个本地文档目录即可开始。</span>
+        </div>
+      </div>
+      <aside class="dl-side">
+        <div class="version-tag"><i></i>当前版本</div>
+        <div class="ver">v1.3.19</div>
+        <div class="date">versionCode 44 · 更新于 2026-12-04</div>
+        <div class="spec"><span>安装包大小</span><span>约 10.4 MB</span></div>
+        <div class="spec"><span>系统要求</span><span>Android 8.0+</span></div>
+        <div class="spec"><span>最低 API</span><span>26</span></div>
+        <div class="spec"><span>许可证</span><span>MIT</span></div>
+        <div class="spec"><span>界面语言</span><span>简体中文</span></div>
+      </aside>
+    </div>
+
+    <div class="steps reveal">
+      <div class="step"><b>1</b><p><strong>下载 APK</strong>选择 Gitee 直链或 GitHub Releases。</p></div>
+      <div class="step"><b>2</b><p><strong>安装并授权目录</strong>允许安装未知来源应用，选择存放记录的本地文件夹。</p></div>
+      <div class="step"><b>3</b><p><strong>开始记录</strong>新建对话，随时整理并导出为 MD / PDF / PNG。</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- FAQ -->
+<section id="faq" style="padding-top:0">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <div class="kicker">常见问题</div>
+      <h2>关于数据与同步</h2>
+    </div>
+    <div class="faq-list">
+      <details class="reveal">
+        <summary>不联网可以使用吗？</summary>
+        <p>可以。记录、提醒、本地整理与导出都不依赖网络。云端同步为可选项且默认关闭；只有开启分享或选择启用云同步时才会访问网络。</p>
+      </details>
+      <details class="reveal">
+        <summary>记录保存在哪里？卸载后会丢吗？</summary>
+        <p>记录保存在你首次使用时选择的本地文档目录中，每个对话对应一个 session-&lt;id&gt;-&lt;代数&gt;.json 文件。卸载应用不会删除该目录，重装后重新选择同一目录即可恢复。</p>
+      </details>
+      <details class="reveal">
+        <summary>整理会上传我的对话吗？</summary>
+        <p>不会。整理完全由本地代码完成，按消息内容生成文档，不发起网络请求。整理结果绑定消息内容版本，进程中断遗留的任务会标记失败并允许重试。</p>
+      </details>
+      <details class="reveal">
+        <summary>云端同步会上传图片和语音吗？</summary>
+        <p>不会。云端只同步笔记文字与附件元数据；图片、语音等附件字节仅在局域网内于你自己的设备之间直接传输。</p>
+      </details>
+      <details class="reveal">
+        <summary>项目可以自行部署服务端吗？</summary>
+        <p>可以。云同步服务端位于仓库 server/ 目录，使用 Node.js 22、TypeScript、Fastify 与 SQLite，可独立构建和测试，接口与部署说明见 server/docs/。</p>
+      </details>
+      <details class="reveal">
+        <summary>如何反馈问题或参与贡献？</summary>
+        <p>欢迎在 GitHub 提交 Issue 或 Pull Request。提交前请运行 assembleDebug、testDebugUnitTest 与 lintDebug；改动 server/ 时另需运行 npm run build 与 npm test。</p>
+      </details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div class="foot-brand">
+        <a class="brand" href="#top">
+          <span class="brand-mark">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4.5" y="3.5" width="15" height="12" rx="2.5"/>
+              <path d="M8 7.5h8M8 11h5"/>
+              <path d="M9 15.5h12v5l-3-2H9z" fill="currentColor" stroke="none"/>
+            </svg>
+          </span>
+          <span>聊天笔记<small>Chat Notebook</small></span>
+        </a>
+        <p>本地优先的 Android 对话记录与整理应用。数据归用户所有，全程本地处理，整理结果可读、可导出、可追溯。</p>
+      </div>
+      <div class="foot-links">
+        <div class="foot-col">
+          <h4>项目</h4>
+          <a href="https://github.com/itangwentian/chat-notebook" target="_blank" rel="noopener">GitHub 仓库</a>
+          <a href="https://github.com/itangwentian/chat-notebook/releases" target="_blank" rel="noopener">Release 下载</a>
+          <a href="https://github.com/itangwentian/chat-notebook/issues" target="_blank" rel="noopener">问题反馈</a>
+        </div>
+        <div class="foot-col">
+          <h4>下载</h4>
+          <a href="https://gitee.com/vetang/chat_notebook_release_apk/raw/releases/v1.3.19/chat_notebook-1.3.19.apk">Gitee 直链（1.3.19）</a>
+          <a href="https://gitee.com/vetang/chat_notebook_release_apk" target="_blank" rel="noopener">Gitee 发布仓库</a>
+        </div>
+        <div class="foot-col">
+          <h4>文档</h4>
+          <a href="https://github.com/itangwentian/chat-notebook#readme" target="_blank" rel="noopener">README</a>
+          <a href="#privacy">隐私说明</a>
+          <a href="#faq">常见问题</a>
+        </div>
+      </div>
+    </div>
+    <div class="copyright">
+      <span>© 2026 Chat Notebook · 基于 MIT License 开源</span>
+      <span>Kotlin · Jetpack Compose · Material 3</span>
+    </div>
+  </div>
+</footer>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="查看大图">
+  <button class="lightbox-close" id="lightboxClose" aria-label="关闭">×</button>
+  <img id="lightboxImg" alt="">
+</div>
+
+<script>
+(function(){
+  var header = document.querySelector('header');
+  var onScroll = function(){ header.classList.toggle('scrolled', window.scrollY > 8); };
+  onScroll();
+  window.addEventListener('scroll', onScroll, {passive:true});
+
+  var reveals = document.querySelectorAll('.reveal');
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function(entries){
+      entries.forEach(function(e){
+        if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+      });
+    }, {threshold:.12, rootMargin:'0px 0px -40px 0px'});
+    reveals.forEach(function(el){ io.observe(el); });
+  } else {
+    reveals.forEach(function(el){ el.classList.add('in'); });
+  }
+
+  var lightbox = document.getElementById('lightbox');
+  var lightboxImg = document.getElementById('lightboxImg');
+  document.querySelectorAll('.shot').forEach(function(fig){
+    fig.addEventListener('click', function(){
+      var img = fig.querySelector('img');
+      lightboxImg.src = img.src;
+      lightboxImg.alt = img.alt;
+      lightbox.classList.add('open');
+      document.body.style.overflow = 'hidden';
+    });
+  });
+  function close(){
+    lightbox.classList.remove('open');
+    lightboxImg.src = '';
+    document.body.style.overflow = '';
+  }
+  lightbox.addEventListener('click', close);
+  document.getElementById('lightboxClose').addEventListener('click', function(e){ e.stopPropagation(); close(); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') close(); });
+})();
+</script>
+</body>
+</html>
