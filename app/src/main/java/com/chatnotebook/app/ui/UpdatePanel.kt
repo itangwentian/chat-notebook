@@ -30,6 +30,7 @@ import com.chatnotebook.app.BuildConfig
 import com.chatnotebook.app.R
 import com.chatnotebook.app.update.AppUpdate
 import com.chatnotebook.app.update.AppUpdater
+import com.chatnotebook.app.update.UpdateCheck
 import com.chatnotebook.app.update.UpdateDownloadStatus
 import com.chatnotebook.app.update.UpdateDownloads
 import java.io.File
@@ -47,7 +48,8 @@ internal fun UpdatePanel(
     var update by remember { mutableStateOf<AppUpdate?>(null) }
     val download by UpdateDownloads.controller.state.collectAsState()
 
-    LaunchedEffect(Unit) { update = checker() }
+    // 优先复用应用启动时的检查结果；启动检查尚未完成时回退到进入设置页再检查。
+    LaunchedEffect(Unit) { update = UpdateCheck.available.value ?: checker() }
 
     val downloading = download.status == UpdateDownloadStatus.Downloading
     val ready = download.status == UpdateDownloadStatus.Ready && download.file?.isFile == true

@@ -42,6 +42,7 @@ import com.chatnotebook.app.share.LinkPreviewService
 import com.chatnotebook.app.share.SharedContent
 import com.chatnotebook.app.share.SharedPayload
 import com.chatnotebook.app.share.WebViewLinkPreview
+import com.chatnotebook.app.update.UpdateCheck
 import com.chatnotebook.app.ui.AppBackHandler
 import com.chatnotebook.app.ui.AttachmentOpening
 import com.chatnotebook.app.ui.ChatActions
@@ -196,6 +197,9 @@ class MainActivity : FragmentActivity() {
                     factory = ChatViewModel.factory(repository, linkPreview),
                 )
                 val state by model.uiState.collectAsState()
+                // 每次打开应用都静默检查更新，结果用于侧边栏设置入口的红点提示。
+                val availableUpdate by UpdateCheck.available.collectAsState()
+                LaunchedEffect(Unit) { UpdateCheck.ensureChecked(BuildConfig.VERSION_NAME) }
                 val cloudStatus by repository.cloudSync.status.collectAsState()
                 // 格式不兼容属于不可恢复失败，进入升级提示后直到状态恢复前只提醒一次。
                 var upgradePromptDismissed by remember { mutableStateOf(false) }
@@ -447,6 +451,7 @@ class MainActivity : FragmentActivity() {
                 } else {
                     ChatScreen(
                         state = state,
+                        updateAvailableVersion = availableUpdate?.version,
                         actions = ChatActions(
                             onPickDirectory = { picker.launch(null) },
                             onNewSession = model::createSession,

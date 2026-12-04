@@ -15,6 +15,7 @@
     <string name="share_empty">所选消息没有可分享的内容</string>
     <string name="share_launch_failed">无法打开所选应用，请选择其他转发目标</string>
     <string name="update_available">发现新版本 %1$s</string>
+    <string name="update_available_badge">有新版本</string>
     <string name="update_hint">自动从较快的镜像下载最新安装包，完成后会提示安装。</string>
     <string name="update_action">点击更新</string>
     <string name="update_install_action">安装更新</string>

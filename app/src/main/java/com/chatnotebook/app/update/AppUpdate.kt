@@ -7,6 +7,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -181,6 +186,30 @@ internal class AppUpdater(
             }
         }
         if (target.length() <= 0L) throw IOException("下载失败：文件为空")
+    }
+}
+
+/**
+ * 进程内共享的更新检查结果：应用启动时检查一次，侧边栏提示与设置页更新入口复用同一结果。
+ * 检查失败或取消时不会标记完成，下次进入主界面仍可重试。
+ */
+internal object UpdateCheck {
+    private val _available = MutableStateFlow<AppUpdate?>(null)
+    val available: StateFlow<AppUpdate?> = _available.asStateFlow()
+
+    private val mutex = Mutex()
+
+    @Volatile
+    private var checked = false
+
+    /** 保证同一进程只发起一次检查；并发调用会等待同一结果。 */
+    suspend fun ensureChecked(currentVersion: String) {
+        if (checked) return
+        mutex.withLock {
+            if (checked) return
+            _available.value = AppUpdater().latest(currentVersion)
+            checked = true
+        }
     }
 }
 

@@ -139,6 +139,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import com.chatnotebook.app.R
@@ -246,7 +247,12 @@ data class ChatActions(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(state: ChatUiState, actions: ChatActions) {
+fun ChatScreen(
+    state: ChatUiState,
+    actions: ChatActions,
+    /** 启动检查发现的新版本号；非空时侧边栏设置入口显示更新提示。 */
+    updateAvailableVersion: String? = null,
+) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     // 打开抽屉时按服务端刷新已分享标记，其他设备的状态变化也能及时反映。
@@ -286,6 +292,7 @@ fun ChatScreen(state: ChatUiState, actions: ChatActions) {
             ChatDrawer(
                 state = state,
                 actions = actions,
+                hasUpdate = updateAvailableVersion != null,
                 onCloseDrawer = { scope.launch { drawerState.close() } },
             )
         },
@@ -2302,7 +2309,12 @@ private fun StatusStrip(text: String, onCancel: () -> Unit, testTag: String) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChatDrawer(state: ChatUiState, actions: ChatActions, onCloseDrawer: () -> Unit) {
+private fun ChatDrawer(
+    state: ChatUiState,
+    actions: ChatActions,
+    hasUpdate: Boolean,
+    onCloseDrawer: () -> Unit,
+) {
     var menuSessionId by remember { mutableStateOf<String?>(null) }
     // 长按落点（相对当前行），让弹出的菜单出现在手指附近。
     var menuAnchor by remember { mutableStateOf(Offset.Zero) }
@@ -2320,12 +2332,37 @@ private fun ChatDrawer(state: ChatUiState, actions: ChatActions, onCloseDrawer: 
                     .padding(horizontal = 16.dp)
                     .testTag("settings_entry"),
             ) {
-                Text("⚙", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    stringResource(R.string.settings),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(start = 12.dp),
+                    "⚙",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = if (hasUpdate) MaterialTheme.colorScheme.error else Color.Unspecified,
                 )
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    modifier = Modifier.padding(start = 12.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.settings),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (hasUpdate) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.padding(start = 6.dp, bottom = 2.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.update_available_badge),
+                                fontSize = 9.sp,
+                                lineHeight = 11.sp,
+                                modifier = Modifier
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    .testTag("update_badge"),
+                            )
+                        }
+                    }
+                }
             }
             Button(
                 onClick = {

@@ -445,6 +445,33 @@ class ChatScreenTest {
     }
 
     @Test
+    fun drawerMarksSettingsWhenUpdateIsAvailable() {
+        compose.setContent {
+            MaterialTheme {
+                ChatScreen(state, ChatActions(), updateAvailableVersion = "9.9.9")
+            }
+        }
+
+        compose.onNodeWithTag("open_drawer").performClick()
+
+        compose.onNodeWithTag("settings_entry").assertIsDisplayed()
+        compose.onNodeWithTag("update_badge", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("有新版本").assertIsDisplayed()
+    }
+
+    @Test
+    fun drawerKeepsSettingsDefaultWithoutUpdate() {
+        compose.setContent {
+            MaterialTheme { ChatScreen(state, ChatActions()) }
+        }
+
+        compose.onNodeWithTag("open_drawer").performClick()
+
+        compose.onNodeWithTag("update_badge", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("settings_entry").assertIsDisplayed()
+    }
+
+    @Test
     fun drawerSortButtonTogglesWithoutText() {
         var toggled = false
         compose.setContent {
