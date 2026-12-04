@@ -140,4 +140,35 @@ describe('维测诊断接口', () => {
     });
     expect(bobToken).toBeTruthy();
   });
+  it('节流普通鉴权写入，元数据变化立即更新', async () => {
+    const context = createTestContext({ ADMIN_TOKEN });
+    const identity = createIdentity();
+    await register(context, identity);
+    const ip = '203.0.113.9';
+    const token = await loginWithClientInfo(context, identity, { ip, version: '1.0', model: 'Pixel' });
+    const initial = context.now();
+    const request = async (version: string) => {
+      const response = await context.app.inject({
+        method: 'GET', url: '/v1/sessions', remoteAddress: ip,
+        headers: { ...authHeaders(token), 'x-app-version': version, 'x-device-model': 'Pixel' },
+      });
+      expect(response.statusCode).toBe(200);
+    };
+    const report = async () => {
+      const response = await context.app.inject({
+        method: 'GET', url: '/v1/admin/diagnostics', headers: { 'x-admin-token': ADMIN_TOKEN },
+      });
+      expect(response.statusCode).toBe(200);
+      return response.json().accounts[0];
+    };
+    context.advance(10_000);
+    await request('1.0');
+    expect((await report()).lastActiveAt).toBe(initial);
+    context.advance(20_000);
+    await request('1.0');
+    expect((await report()).lastActiveAt).toBe(context.now());
+    context.advance(1_000);
+    await request('1.1');
+    expect(await report()).toMatchObject({ lastActiveAt: context.now(), appVersion: '1.1' });
+  });
 });
