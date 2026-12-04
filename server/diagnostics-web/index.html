@@ -24,6 +24,7 @@
     --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html, body { margin: 0; padding: 0; }
   body {
     background: var(--bg);
@@ -255,6 +256,8 @@
     active: false,
     busy: false,
   };
+  /** 用户已展开的账户 ID，轮询重绘后恢复展开状态。 */
+  const openAccounts = new Set();
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -422,6 +425,12 @@
 
   function renderAccount(account) {
     const details = el('details', 'account');
+    // 轮询重绘时保留用户展开的账户，避免正在查看的内容被自动折叠。
+    details.open = openAccounts.has(account.accountId);
+    details.addEventListener('toggle', () => {
+      if (details.open) openAccounts.add(account.accountId);
+      else openAccounts.delete(account.accountId);
+    });
     const summary = el('summary');
     const badge = el('span', 'badge ' + (account.status === 'active' ? 'active' : 'disabled'), account.status === 'active' ? '启用' : '停用');
     summary.append(
@@ -541,12 +550,15 @@
     const sorted = accounts.slice().sort(byLastActiveDesc);
     $('account-count').textContent = sorted.length + ' 个';
     const list = $('accounts');
+    // 重绘会重建节点，保留当前滚动位置，避免查看时视线被拉回顶部。
+    const scrollY = window.scrollY;
     list.replaceChildren();
     if (sorted.length === 0) {
       list.append(el('p', 'muted', '暂无账户数据'));
     } else {
       for (const account of sorted) list.append(renderAccount(account));
     }
+    if (window.scrollY !== scrollY) window.scrollTo(0, scrollY);
     dashboard.hidden = false;
   }
 

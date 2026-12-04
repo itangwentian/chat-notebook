@@ -325,3 +325,22 @@ sudo systemctl start chat-notebook-server
 - 明文 HTTP 访问仍返回 400，`/healthz` 200
 
 访问方式说明：当前网络直连 22 端口被过滤，部署经本地代理连接 117.55.225.216 跳板机后转发到生产服务器完成；跳板机上的临时私钥与源码包已删除。
+
+## 17. 维测看板网页部署验证记录（2026-12-04）
+
+入口：`https://sync.cazdjbbx.cn:10443/diag/`（`/diag` 返回 301 到 `/diag/`）。
+
+部署方式：
+
+- 源码位于仓库 `server/diagnostics-web`（`index.html`、`server.mjs`），不再使用安卓版维测工程（`server/diagnostics-android` 已删除）
+- 服务器目录 `/opt/chat-notebook-diagnostics`，systemd 单元 `chat-notebook-diagnostics`（`User=chat-notebook`，仅监听 `127.0.0.1:18181`，`enabled`，`Restart=on-failure`）
+- 运行环境锁定 `DIAGNOSTICS_BASE_URL=https://sync.cazdjbbx.cn:10443`，页面只需输入管理员令牌，不再填写服务地址
+- nginx 在原 `sync.cazdjbbx.cn:10443` server 块新增 `location /diag/` 反代到 `127.0.0.1:18181`，并改写 `Host` 为 `127.0.0.1:18181` 以通过看板的回环校验；原配置备份为 `/root/chat-notebook-sync.bak-20261204`
+- `/etc/chat-notebook/server.env` 中的 `ADMIN_TOKEN` 保持不变，主服务未重启
+
+验证：
+
+- `nginx -t` 通过，`systemctl reload nginx` 后原同步接口不受影响
+- `GET /diag/` 200 且返回看板页面；`GET /diag` 301；`GET /diag/api/config` 200
+- `POST /diag/api/diagnostics` 携带管理员令牌 200，返回真实账户数据
+- 部署途径：本地经 117.55.225.216 跳板到 182.255.89.21；跳板机上的临时私钥与源码包、本地临时密钥均已删除
