@@ -344,3 +344,15 @@ sudo systemctl start chat-notebook-server
 - `GET /diag/` 200 且返回看板页面；`GET /diag` 301；`GET /diag/api/config` 200
 - `POST /diag/api/diagnostics` 携带管理员令牌 200，返回真实账户数据
 - 部署途径：本地经 117.55.225.216 跳板到 182.255.89.21；跳板机上的临时私钥与源码包、本地临时密钥均已删除
+
+## 18. 域名下线、改为 IP 直连（2026-12-05）
+
+`sync.cazdjbbx.cn` 已改作他用，云同步不再依赖域名：
+
+- 10443 虚拟主机改用自签证书 `/root/cert/chat-notebook-ip/{fullchain.pem,privkey.pem}`（SAN：`IP:182.255.89.21`、`DNS:sync.cazdjbbx.cn`，到期 2036-12-02），`server_name` 改为 `182.255.89.21 sync.cazdjbbx.cn`
+- 原站点配置备份为 `/root/chat-notebook-sync.bak-20261205`；`nginx -t` 通过并已 reload
+- `/etc/chat-notebook/server.env` 的 `PUBLIC_BASE_URL` 改为 `https://182.255.89.21:10443`
+- 维测服务通过 drop-in `override.conf` 改为 `DIAGNOSTICS_BASE_URL=https://182.255.89.21:10443`，并以 `NODE_EXTRA_CA_CERTS=/etc/chat-notebook/cloud-sync-ca.pem`（自签证书副本，644）信任上游
+- 客户端 `CLOUD_SYNC_SERVER` 改为 `https://182.255.89.21:10443`；新增 `PinnedServerTrust` 只固定证书 SPKI SHA-256 指纹，主机名校验仍用 OkHttp 默认实现（依赖证书 IP SAN）
+- 验证：`https://182.255.89.21:10443/healthz` 200、本机公网直连 200、维测 `POST /api/diagnostics` 200、`PinnedServerTrustTest` 通过
+- 证书指纹（SPKI SHA-256）：`63bede213b473f70b24180c48104be8fff788c51f20bf464a510561aae305c55`；更换服务器证书时必须同步更新客户端常量并重新发版
