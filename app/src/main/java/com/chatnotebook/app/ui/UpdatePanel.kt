@@ -48,8 +48,17 @@ internal fun UpdatePanel(
     var update by remember { mutableStateOf<AppUpdate?>(null) }
     val download by UpdateDownloads.controller.state.collectAsState()
 
-    // 优先复用应用启动时的检查结果；启动检查尚未完成时回退到进入设置页再检查。
-    LaunchedEffect(Unit) { update = UpdateCheck.available.value ?: checker() }
+    // 优先复用前台检查结果；还没有结果时进入设置页兜底检查，并回写共享状态让侧边栏红点同步出现。
+    LaunchedEffect(Unit) {
+        val cached = UpdateCheck.available.value
+        if (cached != null) {
+            update = cached
+        } else {
+            val found = checker()
+            update = found
+            UpdateCheck.publish(found)
+        }
+    }
 
     val downloading = download.status == UpdateDownloadStatus.Downloading
     val ready = download.status == UpdateDownloadStatus.Ready && download.file?.isFile == true

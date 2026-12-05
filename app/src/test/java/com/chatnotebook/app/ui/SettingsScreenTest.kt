@@ -12,7 +12,9 @@ import androidx.compose.ui.test.performScrollTo
 import com.chatnotebook.app.data.sync.LanPeerView
 import com.chatnotebook.app.data.sync.LanSyncStatus
 import com.chatnotebook.app.update.AppUpdate
+import com.chatnotebook.app.update.UpdateCheck
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,6 +28,12 @@ import org.robolectric.annotation.GraphicsMode
 class SettingsScreenTest {
     @get:Rule
     val compose = createComposeRule()
+
+    /** 更新面板会把兜底检查结果写回全局状态，用例之间必须隔离。 */
+    @Before
+    fun resetUpdateCheck() {
+        UpdateCheck.reset()
+    }
 
     @Test
     fun lanSyncSettingsShowStatusAndActions() {

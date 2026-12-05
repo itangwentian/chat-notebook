@@ -472,6 +472,22 @@ class ChatScreenTest {
     }
 
     @Test
+    fun drawerBadgeAppearsWhenUpdateArrivesWhileOpen() {
+        val version = mutableStateOf<String?>(null)
+        compose.setContent {
+            MaterialTheme { ChatScreen(state, ChatActions(), updateAvailableVersion = version.value) }
+        }
+        compose.onNodeWithTag("open_drawer").performClick()
+        compose.onNodeWithTag("update_badge", useUnmergedTree = true).assertDoesNotExist()
+
+        // 模拟后台检查或设置页兜底检查稍后写回新版本。
+        compose.runOnIdle { version.value = "9.9.9" }
+
+        compose.onNodeWithTag("update_badge", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("有新版本").assertIsDisplayed()
+    }
+
+    @Test
     fun drawerSortButtonTogglesWithoutText() {
         var toggled = false
         compose.setContent {

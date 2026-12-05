@@ -11,6 +11,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -79,6 +80,43 @@ class AppUpdateTest {
         routes()
 
         assertNull(updater().latest("1.1.5"))
+    }
+
+    @Test
+    fun publishSharesUpdateWithSidebarBadge() = runTest {
+        UpdateCheck.reset()
+        try {
+            assertNull(UpdateCheck.available.value)
+
+            UpdateCheck.publish(AppUpdate("1.4.4", "https://example.com/app.apk", 1024))
+
+            assertEquals("1.4.4", UpdateCheck.available.value?.version)
+        } finally {
+            UpdateCheck.reset()
+        }
+    }
+
+    @Test
+    fun checkMarksSourcesUnreachableWhenAllRequestsFail() = runTest {
+        routes()
+
+        val result = updater().check("1.1.5")
+
+        assertNull(result.update)
+        assertFalse(result.reachable)
+    }
+
+    @Test
+    fun checkMarksReachableWhenNoNewerRelease() = runTest {
+        routes(
+            "/github/latest" to MockResponse().setBody("""{"tag_name":"v1.1.5","assets":[]}"""),
+            "/gitee/branches" to MockResponse().setBody("[]"),
+        )
+
+        val result = updater().check("1.1.5")
+
+        assertNull(result.update)
+        assertTrue(result.reachable)
     }
 
     @Test

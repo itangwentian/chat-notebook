@@ -59,7 +59,10 @@ import com.chatnotebook.app.ui.SettingsRoute
 import com.chatnotebook.app.ui.OrganizationResultsScreen
 import com.chatnotebook.app.ui.SessionShareScreen
 import com.chatnotebook.app.ui.SharePageState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
@@ -131,12 +134,41 @@ class MainActivity : FragmentActivity() {
         if (empty) runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
     }
 
+    /** 前台更新检查任务；重试尚未结束时不再重复启动。 */
+    private var updateCheckJob: Job? = null
+
+    /**
+     * 前台期间周期性检查更新：每次回到前台立即检查一次，失败会短暂重试；
+     * 应用长期停留在前台时也按固定间隔复查，新版本发布后红点能自动出现。
+     * 进入后台时任务会被取消，避免在后台发起网络请求。
+     */
+    private fun startForegroundUpdateChecks() {
+        if (updateCheckJob?.isActive == true) return
+        updateCheckJob = lifecycleScope.launch {
+            while (isActive) {
+                var succeeded = false
+                var attempt = 0
+                while (attempt < UPDATE_CHECK_ATTEMPTS) {
+                    if (UpdateCheck.refresh(BuildConfig.VERSION_NAME)) {
+                        succeeded = true
+                        break
+                    }
+                    attempt++
+                    if (attempt < UPDATE_CHECK_ATTEMPTS) delay(UPDATE_CHECK_RETRY_DELAY_MILLIS)
+                }
+                // 成功后进入定时复查；全部失败也等待较长时间再试，避免持续空转请求。
+                delay(if (succeeded) UPDATE_CHECK_INTERVAL_MILLIS else UPDATE_CHECK_RETRY_INTERVAL_MILLIS)
+            }
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         if (PrivacyConsent.isAccepted(this)) {
             repository.lanSync.foreground(true)
             repository.cloudSync.foreground(true)
             lifecycleScope.launch { runCatching { repository.rescheduleReminders() } }
+            startForegroundUpdateChecks()
         }
     }
 
@@ -147,6 +179,9 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStop() {
+        // 更新检查只在前台进行，切到后台时停止定时复查。
+        updateCheckJob?.cancel()
+        updateCheckJob = null
         repository.lanSync.foreground(false)
         repository.cloudSync.foreground(false)
         super.onStop()
@@ -189,6 +224,8 @@ class MainActivity : FragmentActivity() {
                             consented = true
                             repository.lanSync.foreground(true)
                             repository.cloudSync.foreground(true)
+                            // 首次同意隐私政策时 Activity 已处于前台，不会再次触发 onStart，这里补一次检查。
+                            startForegroundUpdateChecks()
                         },
                         onExit = { finish() },
                     )
@@ -197,9 +234,8 @@ class MainActivity : FragmentActivity() {
                     factory = ChatViewModel.factory(repository, linkPreview),
                 )
                 val state by model.uiState.collectAsState()
-                // 每次打开应用都静默检查更新，结果用于侧边栏设置入口的红点提示。
+                // 前台检查结果用于侧边栏设置入口的红点提示；检查由 onStart 触发。
                 val availableUpdate by UpdateCheck.available.collectAsState()
-                LaunchedEffect(Unit) { UpdateCheck.ensureChecked(BuildConfig.VERSION_NAME) }
                 val cloudStatus by repository.cloudSync.status.collectAsState()
                 // 格式不兼容属于不可恢复失败，进入升级提示后直到状态恢复前只提醒一次。
                 var upgradePromptDismissed by remember { mutableStateOf(false) }
@@ -531,6 +567,13 @@ class MainActivity : FragmentActivity() {
         }
     }
 }
+
+private const val UPDATE_CHECK_ATTEMPTS = 3
+private const val UPDATE_CHECK_RETRY_DELAY_MILLIS = 30_000L
+// 应用长期停留在前台时的复查间隔。
+private const val UPDATE_CHECK_INTERVAL_MILLIS = 2L * 60 * 60 * 1000
+// 连续失败后等待更久再试，避免无网络时空转。
+private const val UPDATE_CHECK_RETRY_INTERVAL_MILLIS = 5L * 60 * 1000
 
 private data class PendingExport(
     val format: DocumentExportFormat,
