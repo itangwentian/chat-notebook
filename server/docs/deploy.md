@@ -356,3 +356,50 @@ sudo systemctl start chat-notebook-server
 - 客户端 `CLOUD_SYNC_SERVER` 改为 `https://182.255.89.21:10443`；新增 `PinnedServerTrust` 只固定证书 SPKI SHA-256 指纹，主机名校验仍用 OkHttp 默认实现（依赖证书 IP SAN）
 - 验证：`https://182.255.89.21:10443/healthz` 200、本机公网直连 200、维测 `POST /api/diagnostics` 200、`PinnedServerTrustTest` 通过
 - 证书指纹（SPKI SHA-256）：`63bede213b473f70b24180c48104be8fff788c51f20bf464a510561aae305c55`；更换服务器证书时必须同步更新客户端常量并重新发版
+
+## 19. 恢复 sync.cazdjbbx.cn 域名访问（2026-12-05，已完成）
+
+目标：撤回第 18 节的 IP 直连方案，恢复 `sync.cazdjbbx.cn` 作为公网入口并使用受信任证书；IP 自签入口保留给已安装的旧客户端。
+
+最终配置：
+
+- 对外地址：`https://sync.cazdjbbx.cn:10443`
+- DNS：`sync.cazdjbbx.cn A 182.255.89.21`（Cloudflare，DNS only），沿用原有记录
+- 证书：沿用 2026-11-30 签发的 Let's Encrypt 证书 `/root/cert/sync.cazdjbbx.cn/`，有效期至 2027-02-28；`acme.sh` 每日 cron 自动续期，`Le_ReloadCmd` 为 `nginx -t && systemctl reload nginx`
+- nginx：`/etc/nginx/sites-enabled/chat-notebook-sync` 拆成两个虚拟主机，均监听 `10443`：
+  - `server_name 182.255.89.21` 作为 `default_server`，继续使用 `/root/cert/chat-notebook-ip/` 自签证书，供旧客户端固定指纹访问
+  - `server_name sync.cazdjbbx.cn` 使用 Let's Encrypt 证书
+  - 两块都保留 API、`/share/` 与 `/diag/` 反代，路径与超时时间不变
+- `80`：由 xray 占用，未配置 HTTP 跳转；客户端和分享链接均直接使用 `https://sync.cazdjbbx.cn:10443`
+- `/etc/chat-notebook/server.env`：`PUBLIC_BASE_URL=https://sync.cazdjbbx.cn:10443`
+- 维测 drop-in：`DIAGNOSTICS_BASE_URL=https://sync.cazdjbbx.cn:10443`，移除 `NODE_EXTRA_CA_CERTS`（上游改用公共 CA 校验）
+- 客户端：`CLOUD_SYNC_SERVER = "https://sync.cazdjbbx.cn:10443"`，已删除 `PinnedServerTrust`、`CLOUD_SYNC_SERVER_PIN` 及对应测试，TLS 走系统 CA
+
+变更备份：`/root/chat-notebook-sync.bak-20261205`、`/root/server.env.bak-20261205`、`/root/diag-override.bak-20261205`。
+
+验证（2026-12-05）：
+
+- 本机与服务器上 `https://sync.cazdjbbx.cn:10443/healthz` 均返回 200，`ssl_verify_result=0`
+- 证书链为 `Let's Encrypt`，`CN=sync.cazdjbbx.cn`
+- `https://sync.cazdjbbx.cn:10443/diag/` 返回 200，维测看板正常
+- `https://182.255.89.21:10443/healthz` 旧入口仍返回 200（自签证书）
+- 服务端 `dist` 与本地构建产物 SHA-256 一致，维测 `index.html`、`server.mjs` 与本地一致，无需重新构建
+
+后续证书续期或恢复步骤：
+
+```bash
+# 查看证书
+openssl x509 -in /root/cert/sync.cazdjbbx.cn/fullchain.pem -noout -issuer -subject -dates
+
+# 证书缺失或过期时重新签发（复用已有 dns_cf 账户配置）
+~/.acme.sh/acme.sh --issue --dns dns_cf -d sync.cazdjbbx.cn --keylength ec-256
+~/.acme.sh/acme.sh --install-cert -d sync.cazdjbbx.cn --ecc \
+  --key-file /root/cert/sync.cazdjbbx.cn/privkey.pem \
+  --fullchain-file /root/cert/sync.cazdjbbx.cn/fullchain.pem \
+  --reloadcmd "nginx -t && systemctl reload nginx"
+
+# 修改配置后校验并 reload
+nginx -t && systemctl reload nginx
+```
+
+注意：新版客户端已移除证书固定，只能连受信任的 `sync.cazdjbbx.cn`；旧版本仍通过 IP 自签入口访问。确认服务器切换完成后再发布新版 APK。

@@ -24,11 +24,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** 云端同步服务器改为 IP 直连，不再依赖域名。 */
-internal const val CLOUD_SYNC_SERVER = "https://182.255.89.21:10443"
-
-/** 云端自签证书的公钥指纹（SPKI SHA-256，小写十六进制），用于 IP 直连时固定服务器身份。 */
-internal const val CLOUD_SYNC_SERVER_PIN = "63bede213b473f70b24180c48104be8fff788c51f20bf464a510561aae305c55"
+/** 云端同步服务器使用受信任域名，TLS 校验交回系统 CA。 */
+internal const val CLOUD_SYNC_SERVER = "https://sync.cazdjbbx.cn:10443"
 
 internal enum class CloudSyncPhase { Off, Idle, Syncing, Waiting, Paused, NeedsLogin }
 

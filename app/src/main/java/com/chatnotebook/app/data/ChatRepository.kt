@@ -11,7 +11,6 @@ import androidx.room.Room
 import com.chatnotebook.app.BuildConfig
 import com.chatnotebook.app.data.sync.ClientInfoInterceptor
 import com.chatnotebook.app.data.sync.CLOUD_SYNC_SERVER
-import com.chatnotebook.app.data.sync.CLOUD_SYNC_SERVER_PIN
 import com.chatnotebook.app.data.sync.CloudIdentityStore
 import com.chatnotebook.app.data.sync.CloudSyncScheduler
 import com.chatnotebook.app.data.sync.GzipRequestInterceptor
@@ -20,7 +19,6 @@ import com.chatnotebook.app.data.sync.LanSyncManager
 import com.chatnotebook.app.data.sync.ShareLinkStatus
 import com.chatnotebook.app.data.sync.deviceId
 import com.chatnotebook.app.data.sync.deviceNameOf
-import com.chatnotebook.app.data.sync.trustCloudServer
 import com.chatnotebook.app.reminder.LocalReminderParser
 import com.chatnotebook.app.reminder.LocalReminderSuggestion
 import com.chatnotebook.app.reminder.ReminderNotifications
@@ -171,7 +169,6 @@ class PersistentChatRepository(
             identity = cloudIdentity,
             api = HttpCloudApi(
                 OkHttpClient.Builder()
-                    .trustCloudServer(CLOUD_SYNC_SERVER_PIN)
                     .addInterceptor(ClientInfoInterceptor(BuildConfig.VERSION_NAME, android.os.Build.MODEL))
                     .addInterceptor(GzipRequestInterceptor())
                     .build(),
