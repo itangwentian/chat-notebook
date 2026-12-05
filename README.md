@@ -101,7 +101,7 @@
 
 ## 技术栈
 
-Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.4.1（versionCode 47）。
+Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.4.2（versionCode 48）。
 
 云同步服务端位于 `server/`，使用 Node.js 22、TypeScript、Fastify、better-sqlite3 与 zod，可独立构建和测试，不参与 Android 构建。需求与变更由 OpenSpec 管理。
 
@@ -183,6 +183,7 @@ git push
 
 ## 更新记录
 
+- r43 · 2026-12-05：云同步改为按 IP 直连并固定自签证书指纹，避免域名解析与证书链依赖；服务端补充设备活跃写入节流与 CI 校验。
 - r42 · 2026-12-04：启动时静默检查 GitHub 与 Gitee 的最新版本，存在新版本时侧边栏「设置」齿轮变为红色并显示小号「有新版本」标记，设置页复用同一检查结果。
 - r41 · 2026-12-04：分享提示色调改为柔和浅红并恢复常规字重，保持占位提示的视觉层级。
 - r40 · 2026-12-04：分享中的对话输入框提示改用醒目的红色加粗文字，强化隐私提醒。
