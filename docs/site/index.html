@@ -330,7 +330,7 @@ footer{border-top:1px solid var(--line);padding:52px 0 40px;background:var(--pap
     <h1 class="serif reveal">把对话留在<br><em>自己的设备</em>里</h1>
     <p class="lede reveal">聊天笔记是一款 Android 端的对话记录、导出与分享应用。记录、提醒与导出在本机完成，不依赖云端账号；公开分享与云端同步可选，默认关闭。</p>
     <div class="hero-actions reveal">
-      <a class="btn btn-primary" href="https://gitee.com/vetang/chat_notebook_release_apk/raw/releases/v1.4.5/chat_notebook-1.4.5.apk">
+      <a class="btn btn-primary" href="https://gitee.com/vetang/chat_notebook_release_apk/raw/releases/v1.4.7/chat_notebook-1.4.7.apk">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13m0 0 5-5m-5 5-5-5"/><path d="M4 21h16"/></svg>
         下载 Android 版
       </a>
@@ -387,6 +387,7 @@ footer{border-top:1px solid var(--line);padding:52px 0 40px;background:var(--pap
         <h3>多会话对话记录</h3>
         <p>新建、重命名、排序与删除对话。消息支持编辑并保留历史版本、引用回复、表情回应、多选、复制、合并与转发。</p>
         <ul>
+          <li>左滑气泡可拖拽排序，仅限同一天内</li>
           <li>合并消息保留各自的字体与颜色</li>
           <li>转发到其他对话或微信、QQ 等应用</li>
           <li>仅对话界面按返回直接回到桌面</li>
@@ -400,6 +401,7 @@ footer{border-top:1px solid var(--line);padding:52px 0 40px;background:var(--pap
         <ul>
           <li>文档结构：对话名 → 日期 → 时间与正文</li>
           <li>保留粗体、斜体、删除线与颜色</li>
+          <li>访客页保留引用块，链接卡片与正文外链可点击</li>
           <li>停止分享立即失效，重新开启恢复同一链接</li>
         </ul>
       </article>
@@ -484,7 +486,7 @@ footer{border-top:1px solid var(--line);padding:52px 0 40px;background:var(--pap
       </figure>
       <figure class="shot reveal">
         <div class="frame"><img src="images/chat.jpg" alt="聊天记录界面" loading="lazy"></div>
-        <figcaption>聊天记录<small>长按消息可引用、编辑、设置提醒或删除</small></figcaption>
+        <figcaption>聊天记录<small>长按消息可引用、编辑、设置提醒或删除；左滑气泡可拖拽排序</small></figcaption>
       </figure>
       <figure class="shot reveal">
         <div class="frame"><img src="images/session-menu.png" alt="长按对话菜单" loading="lazy"></div>
@@ -539,9 +541,9 @@ footer{border-top:1px solid var(--line);padding:52px 0 40px;background:var(--pap
         <h2>立即开始记录</h2>
         <p>安装包由项目仓库直接发布，提供 Gitee 直链与 GitHub Releases 两个入口，国内网络建议优先使用 Gitee。应用启动或回到前台时会自动检查新版本，前台期间也会定时复查，发现更新后在侧边栏提示。</p>
         <div class="dl-buttons">
-          <a class="btn btn-primary" href="https://gitee.com/vetang/chat_notebook_release_apk/raw/releases/v1.4.5/chat_notebook-1.4.5.apk">
+          <a class="btn btn-primary" href="https://gitee.com/vetang/chat_notebook_release_apk/raw/releases/v1.4.7/chat_notebook-1.4.7.apk">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13m0 0 5-5m-5 5-5-5"/><path d="M4 21h16"/></svg>
-            下载 APK · 1.4.5
+            下载 APK · 1.4.7
           </a>
           <a class="btn btn-ghost" href="https://github.com/itangwentian/chat-notebook/releases" target="_blank" rel="noopener">
             <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.68-1.28-1.68-1.04-.72.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.04 0 0 .96-.31 3.15 1.18a10.9 10.9 0 0 1 5.74 0c2.18-1.49 3.14-1.18 3.14-1.18.63 1.58.24 2.75.12 3.04.73.81 1.18 1.83 1.18 3.09 0 4.41-2.7 5.39-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5Z"/></svg>
@@ -555,9 +557,9 @@ footer{border-top:1px solid var(--line);padding:52px 0 40px;background:var(--pap
       </div>
       <aside class="dl-side">
         <div class="version-tag"><i></i>当前版本</div>
-        <div class="ver">v1.4.5</div>
-        <div class="date">versionCode 51 · 更新于 2026-12-06</div>
-        <div class="spec"><span>安装包大小</span><span>约 10.4 MB</span></div>
+        <div class="ver">v1.4.7</div>
+        <div class="date">versionCode 53 · 更新于 2026-12-06</div>
+        <div class="spec"><span>安装包大小</span><span>约 10.0 MB</span></div>
         <div class="spec"><span>系统要求</span><span>Android 8.0+</span></div>
         <div class="spec"><span>最低 API</span><span>26</span></div>
         <div class="spec"><span>许可证</span><span>MIT</span></div>
@@ -602,6 +604,10 @@ footer{border-top:1px solid var(--line);padding:52px 0 40px;background:var(--pap
         <p>可以。停止分享后链接立即失效，服务端仍保留该链接，重新开启即可恢复；重新生成链接会让旧链接永久失效，删除对话或云端账户同样会让链接永久不可用。访客页保留粗体、斜体、删除线、颜色与换行，被引用的消息显示引用块并在超过两行时截断。分享状态会记录在本机，重启应用后列表仍显示分享图标；分享中的对话在输入框提示注意保护隐私。</p>
       </details>
       <details class="reveal">
+        <summary>消息可以调整顺序吗？</summary>
+        <p>可以。左滑任意消息气泡露出「拖动排序」按钮，按住即可上下拖动；仅允许同一天的消息互相调整，不会跨越日期，也不修改消息时间、提醒、引用或内容。手动顺序会保存到本地并用于导出、分享访客页与同步，重启应用后保持。</p>
+      </details>
+      <details class="reveal">
         <summary>如何知道有新版本？</summary>
         <p>应用启动或回到前台时会静默检查 GitHub 与 Gitee 的最新版本，前台期间也会定时复查；发现新版本时左侧侧边栏的「设置」齿轮变为红色，并在文字右下角显示小号「有新版本」标记，不会弹窗打断记录。设置页可手动检查更新，下载完成后调起系统安装，主下载地址失败时可切换另一来源。</p>
       </details>
@@ -643,7 +649,7 @@ footer{border-top:1px solid var(--line);padding:52px 0 40px;background:var(--pap
         </div>
         <div class="foot-col">
           <h4>下载</h4>
-          <a href="https://gitee.com/vetang/chat_notebook_release_apk/raw/releases/v1.4.5/chat_notebook-1.4.5.apk">Gitee 直链（1.4.5）</a>
+          <a href="https://gitee.com/vetang/chat_notebook_release_apk/raw/releases/v1.4.7/chat_notebook-1.4.7.apk">Gitee 直链（1.4.7）</a>
           <a href="https://gitee.com/vetang/chat_notebook_release_apk" target="_blank" rel="noopener">Gitee 发布仓库</a>
         </div>
         <div class="foot-col">

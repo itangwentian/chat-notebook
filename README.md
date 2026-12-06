@@ -2,7 +2,7 @@
 
 本地优先的 Android 对话记录、导出与分享应用。日常对话保存在用户自己选择的本地文档目录中，不依赖云端账号，也不需要联网：记录、提醒与导出全部在本机完成；公开分享与云端同步为可选项，默认关闭。
 
-[开源仓库](https://github.com/itangwentian/chat-notebook) · [最新版本 v1.4.6](https://github.com/itangwentian/chat-notebook/releases/latest) · MIT License · Android 8.0（API 26）及以上
+[开源仓库](https://github.com/itangwentian/chat-notebook) · [最新版本 v1.4.7](https://github.com/itangwentian/chat-notebook/releases/latest) · MIT License · Android 8.0（API 26）及以上
 
 设计目标是：数据归用户所有，内容全程在本机处理，导出结果清晰可读、便于留存与分享。
 
@@ -124,7 +124,7 @@
 
 ## 技术栈
 
-Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.4.6（versionCode 52）。
+Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.4.7（versionCode 53）。
 
 云同步服务端位于 `server/`，使用 Node.js 22、TypeScript、Fastify、better-sqlite3 与 zod，可独立构建和测试，不参与 Android 构建。需求与变更由 OpenSpec 管理。
 
@@ -208,6 +208,7 @@ git push
 
 ## 更新记录
 
+- r48 · 2026-12-06：设置页在「隐私政策」「用户协议」旁增加「打开官网」，官网地址集中到配置常量，后续调整只需修改一处。
 - r47 · 2026-12-06：聊天气泡支持左滑露出拖拽按钮，按住可直接上下拖动排序，但仅限同一天内的消息；手动顺序持久化并同步用于导出、分享预览、访客页与两端同步；日期标题按本地日期分组，每天只出现一次；Room 数据库升级到 11。
 - r46 · 2026-12-06：分享网页时若正文只有一个网页链接，忽略应用随附的封面图并生成链接卡片，图片链接仍保留为图片；公开分享页渲染已同步的链接卡片与可点击超链接，纯链接消息不再重复显示原文（服务端改动需部署后生效）。
 - r45 · 2026-12-05：修复侧边栏「有新版本」提示未及时消失的问题，并增加前台定时检查更新。

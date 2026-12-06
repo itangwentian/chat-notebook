@@ -1,5 +1,8 @@
 package com.chatnotebook.app.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -42,6 +46,9 @@ import com.chatnotebook.app.data.PersistentChatRepository
 
 /** 局域网同步入口开关；无云端身份时面板会提示先创建或导入身份。 */
 private const val LanSyncEntryEnabled = true
+
+/** 官网地址；调整时只需修改此处。 */
+private const val OFFICIAL_WEBSITE_URL = "https://37nn04uxqae1lhiefyj.traesite.cn/"
 
 @Composable
 fun SettingsRoute(repository: ChatRepository, onBack: () -> Unit, onPickDirectory: () -> Unit) {
@@ -71,6 +78,7 @@ fun SettingsScreen(
 ) {
     var legalDocument by remember { mutableStateOf<LegalDocument?>(null) }
     val viewing = legalDocument
+    val context = LocalContext.current
     BackHandler(enabled = viewing != null) { legalDocument = null }
     if (viewing != null) {
         LegalDocumentScreen(viewing) { legalDocument = null }
@@ -99,6 +107,13 @@ fun SettingsScreen(
             AboutSection(
                 onOpenPrivacy = { legalDocument = LegalDocument.PrivacyPolicy },
                 onOpenAgreement = { legalDocument = LegalDocument.UserAgreement },
+                onOpenWebsite = {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(OFFICIAL_WEBSITE_URL)))
+                    }.onFailure {
+                        Toast.makeText(context, "无法打开官网", Toast.LENGTH_SHORT).show()
+                    }
+                },
             )
         }
     }
@@ -121,6 +136,7 @@ internal fun StorageSection(onPickDirectory: () -> Unit) {
 private fun AboutSection(
     onOpenPrivacy: () -> Unit,
     onOpenAgreement: () -> Unit,
+    onOpenWebsite: () -> Unit,
 ) {
     val icpNumber = stringResource(R.string.app_icp_number)
     Card(
@@ -170,6 +186,12 @@ private fun AboutSection(
                     modifier = Modifier.testTag("about_agreement"),
                 ) {
                     Text("用户协议")
+                }
+                TextButton(
+                    onClick = onOpenWebsite,
+                    modifier = Modifier.testTag("about_website"),
+                ) {
+                    Text("打开官网")
                 }
             }
         }
