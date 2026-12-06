@@ -438,6 +438,24 @@ describe('访客页渲染', () => {
           formatSegments: [],
           attachments: [],
         },
+        {
+          id: 'note-8-m4',
+          role: 'user',
+          rawContent: 'https://example.com/c',
+          currentContent: 'https://example.com/c',
+          contentVersion: 1,
+          createdAt: 1_700_000_000_003,
+          updatedAt: 1_700_000_000_003,
+          isDeleted: false,
+          formatSegments: [],
+          attachments: [],
+          linkCard: {
+            url: 'https://example.com/c',
+            title: '示例文章',
+            siteName: '示例站点',
+            description: '',
+          },
+        },
       ],
     });
     await putNote(ctx, token, 'note-8', payload);
@@ -455,6 +473,9 @@ describe('访客页渲染', () => {
     expect(page.body).toContain('rel=\\"noopener noreferrer\\"');
     // 正文与卡片链接相同：链接只出现在卡片的 href 与地址行，不额外渲染原文。
     expect(page.body.split('https://117-55-225-216.sslip.io:9443/').length - 1).toBe(2);
+    // 站点名与域名相同时不再重复显示网址；有独立站点名时仍展示。
+    expect(page.body).not.toContain('\\u003cspan class=\\"link-site\\">117-55-225-216.sslip.io');
+    expect(page.body).toContain('\\u003cspan class=\\"link-site\\">示例站点\\u003c/span>');
     // 非法链接的卡片被忽略，正文中的 http 链接仍按文字展示并转为可点击外链。
     expect(page.body).not.toContain('危险卡片');
     expect(page.body).toContain('\\u003ca href=\\"https://example.com/a\\"');

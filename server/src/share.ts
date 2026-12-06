@@ -494,10 +494,21 @@ function renderMessageText(message: MessageEntry): string | null {
   return applyFormat(renderPlainText(message.currentContent), parseFormat(message.formatId));
 }
 
+/** 站点名与链接域名相同时返回空，避免同一个网址在卡片里出现两次。 */
+function siteLabel(card: LinkCardEntry): string {
+  const site = card.siteName.trim();
+  if (site.length === 0) return '';
+  try {
+    return site.toLowerCase() === new URL(card.url).hostname.toLowerCase() ? '' : site;
+  } catch {
+    return site;
+  }
+}
+
 /** 链接卡片：整块可点击，展示标题、简介、站点与链接地址。 */
 function renderLinkCard(card: LinkCardEntry | null): string | null {
   if (card === null) return null;
-  const site = card.siteName.trim();
+  const site = siteLabel(card);
   const description = card.description.trim();
   const siteHtml = site.length > 0 ? `<span class="link-site">${escapeHtml(site)}</span>` : '';
   const descriptionHtml =
