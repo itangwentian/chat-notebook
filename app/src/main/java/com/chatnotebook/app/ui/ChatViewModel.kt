@@ -924,6 +924,9 @@ class ChatViewModel(
         _uiState.update { it.copy(shareDraft = null) }
         if (current.activeSessionId != sessionId) selectSession(sessionId)
         runAction {
+            // 分享网页时应用常把封面图一起带进来；正文只有网页链接时只保留链接卡片。
+            val loneLink = SharedContent.loneLinkInText(draft.text)
+            val dropCoverImages = loneLink != null && !SharedContent.isImageLink(loneLink)
             val attachments = mutableListOf<MessageAttachment>()
             var imageCount = 0
             var skippedImages = 0
@@ -931,6 +934,7 @@ class ChatViewModel(
             var failedFiles = 0
             for (uri in draft.uris) {
                 if (repository.mimeType(uri)?.startsWith("image/") == true) {
+                    if (dropCoverImages) continue
                     if (imageCount >= MAX_IMAGE_ATTACHMENTS) {
                         skippedImages++
                         continue

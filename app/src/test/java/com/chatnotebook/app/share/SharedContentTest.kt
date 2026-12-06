@@ -25,6 +25,25 @@ class SharedContentTest {
         assertNull(SharedContent.linkInText("普通文字"))
     }
 
+    @Test fun loneLinkInTextMatchesOnlySingleLinkText() {
+        assertEquals(
+            "https://117-55-225-216.sslip.io:9443/",
+            SharedContent.loneLinkInText("https://117-55-225-216.sslip.io:9443/"),
+        )
+        assertEquals("https://example.com/a", SharedContent.loneLinkInText("  https://example.com/a。 "))
+        assertNull(SharedContent.loneLinkInText("请看 https://example.com/a"))
+        assertNull(SharedContent.loneLinkInText("https://example.com/a 还有文字"))
+        assertNull(SharedContent.loneLinkInText("https://"))
+        assertNull(SharedContent.loneLinkInText("没有链接"))
+    }
+
+    @Test fun imageLinksAreDetectedByExtension() {
+        assertTrue(SharedContent.isImageLink("https://example.com/a.JPG"))
+        assertTrue(SharedContent.isImageLink("https://example.com/pic.webp?w=800"))
+        assertFalse(SharedContent.isImageLink("https://117-55-225-216.sslip.io:9443/"))
+        assertFalse(SharedContent.isImageLink("https://example.com/article"))
+    }
+
     @Test fun parsesSendText() {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"

@@ -1425,6 +1425,38 @@ class ChatViewModelTest {
         assertEquals(listOf("https://example.com/a"), preview.fetched)
     }
 
+    @Test fun sharedWebLinkWithCoverImageBecomesCardWithoutImage() = runTest {
+        val url = "https://117-55-225-216.sslip.io:9443/"
+        val card = LinkCardRecord(url, "全球早知道｜2026-12-06", "117-55-225-216.sslip.io")
+        val preview = FakeLinkPreview(card)
+        val linked = ChatViewModel(repository, preview)
+        linked.createSession()
+
+        linked.receiveShare(url, listOf(Uri.parse("content://media/cover")))
+        advanceUntilIdle()
+        linked.confirmShareTarget(linked.uiState.value.activeSessionId!!)
+        advanceUntilIdle()
+
+        val message = linked.uiState.value.messages.single()
+        assertTrue(message.attachments.isEmpty())
+        assertEquals(card, message.linkCard)
+        assertEquals(listOf(url), preview.fetched)
+    }
+
+    @Test fun sharedImageLinkKeepsImageAttachment() = runTest {
+        model.createSession()
+        val sessionId = model.uiState.value.activeSessionId!!
+
+        model.receiveShare("https://example.com/pic.png", listOf(Uri.parse("content://media/1")))
+        advanceUntilIdle()
+        model.confirmShareTarget(sessionId)
+        advanceUntilIdle()
+
+        val message = model.uiState.value.messages.single()
+        assertEquals(1, message.attachments.size)
+        assertNull(message.linkCard)
+    }
+
     @Test fun shareWaitsForDirectoryRestore() = runTest {
         repository.savedDirectory = true
         repository.restoreResult = true

@@ -167,6 +167,7 @@ import com.chatnotebook.app.reminder.defaultReminderInstant
 import com.chatnotebook.app.reminder.reminderWheelInitialIndex
 import com.chatnotebook.app.reminder.reminderWheelItemCount
 import com.chatnotebook.app.reminder.reminderWheelValue
+import com.chatnotebook.app.share.SharedContent
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -731,6 +732,11 @@ private fun MessageBubble(
     val recording = message.attachments.firstOrNull { it.kind == "audio" }
     val files = message.attachments.filter { it.kind == "file" }
     val linkCard = message.linkCard
+    val loneLink = if (linkCard == null && message.formatSegments.isEmpty()) {
+        SharedContent.loneLinkInText(message.currentContent)
+    } else {
+        null
+    }
     val hasText = (message.currentContent.isNotBlank() || message.formatSegments.isNotEmpty()) &&
         (linkCard == null || message.currentContent.trim() != linkCard.url)
     val context = LocalContext.current
@@ -791,7 +797,13 @@ private fun MessageBubble(
                         .widthIn(max = 320.dp)
                         .testTag("message_${message.id}")
                         .combinedClickable(
-                            onClick = { actions.onMessageClick(message.id) },
+                            onClick = {
+                                when {
+                                    multiSelect -> actions.onMessageClick(message.id)
+                                    loneLink != null -> openLink(loneLink)
+                                    else -> actions.onMessageClick(message.id)
+                                }
+                            },
                             onLongClick = { if (!multiSelect) menuOpen = true },
                         ),
                 ) {
@@ -803,12 +815,22 @@ private fun MessageBubble(
                                 buildSegmentsText(message.formatSegments)
                             }
                             Text(
-                                text = linkified(
-                                    messageText,
-                                    MaterialTheme.colorScheme.primary,
-                                    enabled = !multiSelect,
-                                    onOpen = openLink,
-                                ),
+                                text = if (loneLink != null) {
+                                    AnnotatedString(
+                                        messageText.text,
+                                        spanStyle = SpanStyle(
+                                            color = MaterialTheme.colorScheme.primary,
+                                            textDecoration = TextDecoration.Underline,
+                                        ),
+                                    )
+                                } else {
+                                    linkified(
+                                        messageText,
+                                        MaterialTheme.colorScheme.primary,
+                                        enabled = !multiSelect,
+                                        onOpen = openLink,
+                                    )
+                                },
                                 style = formatTextStyle(format),
                                 color = formatColor(format),
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),

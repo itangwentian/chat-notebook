@@ -48,6 +48,7 @@ import com.chatnotebook.app.data.ReminderRecord
 import com.chatnotebook.app.data.SessionDocumentRecord
 import com.chatnotebook.app.data.SessionRecord
 import com.chatnotebook.app.reminder.LocalReminderSuggestion
+import com.chatnotebook.app.share.SharedContent
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -1372,5 +1373,18 @@ class ChatScreenTest {
     fun linksAreNotClickableWhileSelectingMessages() {
         val rich = linkified(AnnotatedString("https://example.com/a"), Color.Blue, enabled = false) {}
         assertTrue(rich.getLinkAnnotations(0, rich.length).isEmpty())
+    }
+
+    @Test
+    fun loneLinkInTextOnlyMatchesBubblesThatAreASingleLink() {
+        assertEquals(
+            "https://117-55-225-216.sslip.io:9443/",
+            SharedContent.loneLinkInText("https://117-55-225-216.sslip.io:9443/"),
+        )
+        assertEquals("https://example.com/a", SharedContent.loneLinkInText("  https://example.com/a。 "))
+        assertNull(SharedContent.loneLinkInText("请看 https://example.com/a"))
+        assertNull(SharedContent.loneLinkInText("https://example.com/a 还有文字"))
+        assertNull(SharedContent.loneLinkInText("https://"))
+        assertNull(SharedContent.loneLinkInText("没有链接"))
     }
 }

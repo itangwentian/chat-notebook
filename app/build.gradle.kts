@@ -24,8 +24,8 @@ android {
         applicationId = "com.chatnotebook.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 50
-        versionName = "1.4.4"
+        versionCode = 51
+        versionName = "1.4.5"
     }
 
     signingConfigs {
