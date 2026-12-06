@@ -8,6 +8,7 @@ import android.content.pm.ResolveInfo
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -30,6 +31,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
@@ -50,6 +52,8 @@ import com.chatnotebook.app.data.SessionRecord
 import com.chatnotebook.app.reminder.LocalReminderSuggestion
 import com.chatnotebook.app.share.SharedContent
 import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -1386,5 +1390,150 @@ class ChatScreenTest {
         assertNull(SharedContent.loneLinkInText("https://example.com/a 还有文字"))
         assertNull(SharedContent.loneLinkInText("https://"))
         assertNull(SharedContent.loneLinkInText("没有链接"))
+    }
+
+    @Test
+    fun swipingBubbleLeftRevealsDragHandleAndRightSwipeCollapses() {
+        compose.setContent {
+            MaterialTheme { ChatScreen(state, ChatActions()) }
+        }
+
+        compose.onNodeWithTag("message_m1").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("drag_handle_m1").assertExists()
+
+        compose.onNodeWithTag("message_m1").performTouchInput { swipeRight() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("drag_handle_m1").assertDoesNotExist()
+    }
+
+    @Test
+    fun clickingBubbleCollapsesDragHandle() {
+        compose.setContent {
+            MaterialTheme { ChatScreen(state, ChatActions()) }
+        }
+
+        compose.onNodeWithTag("message_m1").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("drag_handle_m1").assertExists()
+
+        compose.onNodeWithTag("message_m1").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("drag_handle_m1").assertDoesNotExist()
+    }
+
+    @Test
+    fun draggingHandleReordersToTargetAndCollapses() {
+        var reordered: Pair<String, String>? = null
+        val twoMessages = state.copy(
+            messages = listOf(
+                MessageRecord("m1", "s1", "user", "第一条", createdAt = 1_700_000_000_000),
+                MessageRecord("m2", "s1", "user", "第二条", createdAt = 1_700_000_100_000),
+            ),
+        )
+        compose.setContent {
+            MaterialTheme {
+                ChatScreen(
+                    twoMessages,
+                    ChatActions(onReorderMessage = { from, to -> reordered = from to to }),
+                )
+            }
+        }
+
+        compose.onNodeWithTag("message_m1").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("drag_handle_m1").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 400f))
+            up()
+        }
+        compose.waitForIdle()
+
+        assertEquals("m1" to "m2", reordered)
+        compose.onNodeWithTag("drag_handle_m1").assertDoesNotExist()
+    }
+
+    @Test
+    fun dateHeadersStayGroupedByDayRegardlessOfInputOrder() {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        fun atStart(date: LocalDate) = date.atStartOfDay(zone).toInstant().toEpochMilli()
+        val ordered = state.copy(
+            messages = listOf(
+                MessageRecord("today1", "s1", "user", "今天第一条", createdAt = atStart(today)),
+                MessageRecord("yesterday", "s1", "user", "昨天的消息", createdAt = atStart(today.minusDays(1))),
+                MessageRecord("today2", "s1", "user", "今天第二条", createdAt = atStart(today)),
+            ),
+        )
+        compose.setContent {
+            MaterialTheme { ChatScreen(ordered, ChatActions()) }
+        }
+
+        compose.onAllNodesWithText("今天").assertCountEquals(1)
+        compose.onAllNodesWithText("昨天").assertCountEquals(1)
+        val yesterdayHeader = compose.onAllNodesWithText("昨天").fetchSemanticsNodes().single()
+        val todayHeader = compose.onAllNodesWithText("今天").fetchSemanticsNodes().single()
+        val firstToday = compose.onNodeWithText("今天第一条").fetchSemanticsNode()
+        val secondToday = compose.onNodeWithText("今天第二条").fetchSemanticsNode()
+        assertTrue(yesterdayHeader.boundsInRoot.top < todayHeader.boundsInRoot.top)
+        assertTrue(todayHeader.boundsInRoot.top < firstToday.boundsInRoot.top)
+        assertTrue(firstToday.boundsInRoot.top < secondToday.boundsInRoot.top)
+    }
+
+    @Test
+    fun draggingBubbleCannotCrossDayBoundary() {
+        var reordered: Pair<String, String>? = null
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        fun atStart(date: LocalDate) = date.atStartOfDay(zone).toInstant().toEpochMilli()
+        val twoDays = state.copy(
+            messages = listOf(
+                MessageRecord("today", "s1", "user", "今天的消息", createdAt = atStart(today)),
+                MessageRecord(
+                    "yesterday",
+                    "s1",
+                    "user",
+                    "昨天的消息",
+                    createdAt = atStart(today.minusDays(1)),
+                ),
+            ),
+        )
+        compose.setContent {
+            MaterialTheme {
+                ChatScreen(
+                    twoDays,
+                    ChatActions(onReorderMessage = { from, to -> reordered = from to to }),
+                )
+            }
+        }
+
+        compose.onNodeWithTag("message_today").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("drag_handle_today").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -300f))
+            up()
+        }
+        compose.waitForIdle()
+
+        assertNull(reordered)
+    }
+
+    @Test
+    fun multiSelectDisablesSwipeAndDragHandle() {
+        compose.setContent {
+            MaterialTheme {
+                ChatScreen(
+                    state.copy(multiSelect = true, selectedMessages = setOf("m1")),
+                    ChatActions(),
+                )
+            }
+        }
+
+        compose.onNodeWithTag("message_m1").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("drag_handle_m1").assertDoesNotExist()
+        compose.onNodeWithText("已选择 1 条").assertIsDisplayed()
     }
 }

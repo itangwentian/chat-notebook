@@ -415,7 +415,13 @@ class MainActivity : FragmentActivity() {
                                 pendingExport = PendingExport(
                                     format = format,
                                     content = document.content,
-                                    blocks = SessionDocumentBlocks.build(document, state.resultMessages),
+                                    blocks = SessionDocumentBlocks.build(
+                                        document,
+                                        state.resultMessages,
+                                        messageOrder = state.sessions
+                                            .firstOrNull { it.id == state.resultSessionId }
+                                            ?.messageOrder.orEmpty(),
+                                    ),
                                 )
                                 exportPicker.launch(
                                     Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -520,6 +526,7 @@ class MainActivity : FragmentActivity() {
                             onCancelDeleteMessages = model::cancelDeleteMessages,
                             onConfirmDeleteMessages = model::confirmDeleteMessages,
                             onStartMultiSelect = model::startMultiSelect,
+                            onReorderMessage = model::reorderMessage,
                             onCancelMultiSelect = model::cancelMultiSelect,
                             onShowHistory = model::showHistory,
                             onDismissHistory = model::dismissHistory,

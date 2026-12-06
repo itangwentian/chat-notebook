@@ -40,6 +40,22 @@ class SyncConflictsTest {
         assertEquals(merged.digest(), resolution.entry.digest)
     }
 
+@Test fun mergedConversationTakesNewerManualOrder() {
+        val a = revision(
+            "a",
+            "甲的编辑",
+            500,
+            extraMessages = listOf(message("a-only", "甲新增", createdAt = 2)),
+            messageOrder = listOf("visible", "old-2"),
+        )
+        val b = revision("b", "乙的编辑", 1, messageOrder = listOf("old-1", "visible"))
+
+        val merged = requireNotNull(resolveConflict(a, b).conversation)
+
+        assertEquals(listOf("visible", "old-2"), merged.messageOrder)
+        assertEquals(merged, resolveConflict(b, a).conversation)
+    }
+
     @Test fun unionKeepsInteractionsFromBothSides() {
         val a = revision("a", "甲的编辑", 2, extraReactions = listOf(ReactionRecord("visible", "👍")))
         val b = revision("b", "乙的编辑", 1, extraReactions = listOf(ReactionRecord("visible", "🎉")))
@@ -182,12 +198,13 @@ class SyncConflictsTest {
         extraMessages: List<MessageRecord> = emptyList(),
         extraReactions: List<ReactionRecord> = emptyList(),
         reminders: List<ReminderRecord> = emptyList(),
+        messageOrder: List<String> = emptyList(),
     ): ConversationRevision {
         val id = "note"
         val source = listOf("old-1", "old-2").map { MessageRecord(it, id, "user", it, createdAt = 1, isDeleted = true) }
         val visible = MessageRecord("visible", id, "user", "原文", text, contentVersion = 2, createdAt = 1, updatedAt = time)
         val note = SessionFilePayload(
-            session = SessionRecord(id, "笔记", 1, time),
+            session = SessionRecord(id, "笔记", 1, time, messageOrder = messageOrder),
             messages = source + visible + extraMessages,
             editHistory = listOf(EditRecord(visible.id, 1, 2, "原文", text, time)),
             quotes = listOf(QuoteRecord(visible.id, source.first().id, "保留引用")),

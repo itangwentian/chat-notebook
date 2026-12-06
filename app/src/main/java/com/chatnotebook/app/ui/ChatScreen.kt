@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -26,6 +27,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
@@ -95,6 +99,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -108,11 +113,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -123,6 +130,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -136,6 +146,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -178,6 +189,7 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -215,6 +227,8 @@ data class ChatActions(
     val onCancelDeleteMessages: () -> Unit = {},
     val onConfirmDeleteMessages: () -> Unit = {},
     val onStartMultiSelect: (MessageRecord) -> Unit = {},
+    /** 拖拽排序提交：把第一条消息移动到第二条消息所在位置。 */
+    val onReorderMessage: (String, String) -> Unit = { _, _ -> },
     val onCancelMultiSelect: () -> Unit = {},
     val onShowHistory: (MessageRecord) -> Unit = {},
     val onDismissHistory: () -> Unit = {},
@@ -454,22 +468,24 @@ private fun DirectoryPrompt(onPickDirectory: () -> Unit) {
     }
 }
 
-private data class DateGroup(val date: LocalDate, val messages: List<MessageRecord>)
-
-/** Index in the flattened list, counting the date header and any suggestion bubble before the target. */
+/** Index in the flattened list, counting date headers (inserted when the display date changes) and suggestion bubbles. */
 private fun itemIndexOf(
-    groups: List<DateGroup>,
+    messages: List<MessageRecord>,
     messageId: String,
     suggestions: Map<String, LocalReminderSuggestion>,
+    zone: ZoneId,
 ): Int? {
     var index = 0
-    groups.forEach { group ->
-        index += 1
-        group.messages.forEach { message ->
-            if (message.id == messageId) return index
+    var lastDate: LocalDate? = null
+    messages.forEach { message ->
+        val date = Instant.ofEpochMilli(message.createdAt).atZone(zone).toLocalDate()
+        if (date != lastDate) {
             index += 1
-            if (suggestions[message.id]?.contentVersion == message.contentVersion) index += 1
+            lastDate = date
         }
+        if (message.id == messageId) return index
+        index += 1
+        if (suggestions[message.id]?.contentVersion == message.contentVersion) index += 1
     }
     return null
 }
@@ -484,21 +500,123 @@ private fun MessageList(
     onCopy: (String) -> Unit,
 ) {
     val zone = remember { ZoneId.systemDefault() }
-    val groups = remember(state.messages, zone) {
-        state.messages
-            .groupBy { Instant.ofEpochMilli(it.createdAt).atZone(zone).toLocalDate() }
-            .toSortedMap()
-            .map { (date, messages) -> DateGroup(date, messages) }
+    // 手动顺序只在同一天内生效：这里按本地日期稳定排序，确保日期标题每天只出现一次，
+    // 同时保留同一天内由 ViewModel 计算好的相对顺序。
+    val ordered = remember(state.messages, zone) {
+        state.messages.sortedWith(
+            compareBy { Instant.ofEpochMilli(it.createdAt).atZone(zone).toLocalDate() },
+        )
+    }
+    val headerCount = remember(ordered, zone) {
+        var count = 0
+        var lastDate: LocalDate? = null
+        ordered.forEach { message ->
+            val date = Instant.ofEpochMilli(message.createdAt).atZone(zone).toLocalDate()
+            if (date != lastDate) {
+                count += 1
+                lastDate = date
+            }
+        }
+        count
     }
     val today = remember { LocalDate.now(zone) }
-    val itemCount = groups.sumOf { 1 + it.messages.size }
-    val listCount = itemCount + state.messages.count { message ->
+    val itemCount = ordered.size + headerCount
+    val listCount = itemCount + ordered.count { message ->
         state.reminderSuggestions[message.id]?.contentVersion == message.contentVersion
     }
     val listState = rememberLazyListState()
     var previousSession by remember { mutableStateOf<String?>(null) }
     var lastScrollSignal by remember { mutableStateOf(state.scrollSignal) }
     var previousItemCount by remember { mutableStateOf(0) }
+
+    // ---- 左滑露出排序按钮与拖拽排序状态 ----
+    var revealedHandleId by remember(state.activeSessionId) { mutableStateOf<String?>(null) }
+    var draggingId by remember(state.activeSessionId) { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember(state.activeSessionId) { mutableFloatStateOf(0f) }
+    var dragCenterY by remember(state.activeSessionId) { mutableFloatStateOf(0f) }
+    var insertionBeforeId by remember(state.activeSessionId) { mutableStateOf<String?>(null) }
+    var insertionAfterId by remember(state.activeSessionId) { mutableStateOf<String?>(null) }
+    var dropTargetId by remember(state.activeSessionId) { mutableStateOf<String?>(null) }
+    val edgePx = with(LocalDensity.current) { 72.dp.toPx() }
+    val scrollStepPx = with(LocalDensity.current) { 12.dp.toPx() }
+    val orderedIds = remember(ordered) { ordered.map { it.id } }
+    val dateByMessageId = remember(ordered, zone) {
+        ordered.associate { message ->
+            message.id to Instant.ofEpochMilli(message.createdAt).atZone(zone).toLocalDate()
+        }
+    }
+
+    fun recomputeDropTarget() {
+        val dragged = draggingId ?: return
+        val draggedPos = orderedIds.indexOf(dragged)
+        if (draggedPos < 0) return
+        // 拖动排序只在同一天的消息之间生效，其他日期的气泡不作为落点。
+        val draggedDay = dateByMessageId[dragged] ?: return
+        val messageInfos = listState.layoutInfo.visibleItemsInfo
+            .filter { info ->
+                val key = info.key as? String
+                key != null && key in orderedIds && dateByMessageId[key] == draggedDay
+            }
+            .sortedBy { it.index }
+        val below = messageInfos.firstOrNull {
+            it.key != dragged && it.offset + it.size / 2f >= dragCenterY
+        }
+        val fullInsertSlot = if (below != null) {
+            orderedIds.indexOf(below.key as String)
+        } else {
+            val lastPos = messageInfos.lastOrNull { it.key != dragged }
+                ?.let { orderedIds.indexOf(it.key as String) } ?: draggedPos
+            lastPos + 1
+        }
+        val insertIndex = if (fullInsertSlot > draggedPos) fullInsertSlot - 1 else fullInsertSlot
+        if (insertIndex == draggedPos) {
+            insertionBeforeId = null
+            insertionAfterId = null
+            dropTargetId = null
+            return
+        }
+        val others = orderedIds.filter { it != dragged }
+        if (insertIndex > draggedPos) {
+            val target = others.getOrNull(insertIndex - 1)
+            insertionBeforeId = null
+            insertionAfterId = target
+            dropTargetId = target
+        } else {
+            val target = others.getOrNull(insertIndex)
+            insertionBeforeId = target
+            insertionAfterId = null
+            dropTargetId = target
+        }
+    }
+
+    LaunchedEffect(state.multiSelect) {
+        if (state.multiSelect) revealedHandleId = null
+    }
+    LaunchedEffect(state.activeSessionId) {
+        revealedHandleId = null
+        draggingId = null
+        dragOffsetY = 0f
+    }
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) revealedHandleId = null
+    }
+    // 拖到列表上下边缘时持续滚动，并在滚动后重新计算落点。
+    LaunchedEffect(draggingId) {
+        if (draggingId == null) return@LaunchedEffect
+        while (isActive) {
+            val info = listState.layoutInfo
+            val delta = when {
+                dragCenterY < info.viewportStartOffset + edgePx -> -scrollStepPx
+                dragCenterY > info.viewportEndOffset - edgePx -> scrollStepPx
+                else -> 0f
+            }
+            if (delta != 0f) {
+                listState.scrollBy(delta)
+                recomputeDropTarget()
+            }
+            delay(16)
+        }
+    }
 
     LaunchedEffect(state.activeSessionId, state.scrollSignal, listCount) {
         if (listCount == 0) {
@@ -512,7 +630,9 @@ private fun MessageList(
         val grew = !switched && listCount > previousItemCount
         previousItemCount = listCount
         if (switched || moved || grew) {
-            val target = state.scrollTargetId?.let { id -> itemIndexOf(groups, id, state.reminderSuggestions) }
+            val target = state.scrollTargetId?.let { id ->
+                itemIndexOf(ordered, id, state.reminderSuggestions, zone)
+            }
             listState.animateScrollToItem((target ?: listCount - 1).coerceIn(0, listCount - 1))
         }
     }
@@ -522,7 +642,7 @@ private fun MessageList(
     LaunchedEffect(state.revealedMessageId) {
         val id = state.revealedMessageId ?: return@LaunchedEffect
         if (listCount == 0) return@LaunchedEffect
-        val index = itemIndexOf(groups, id, state.reminderSuggestions) ?: return@LaunchedEffect
+        val index = itemIndexOf(ordered, id, state.reminderSuggestions, zone) ?: return@LaunchedEffect
         val visible = listState.layoutInfo.visibleItemsInfo
         if (visible.isNotEmpty() && visible.last().index == index) {
             listState.animateScrollToItem(listCount - 1)
@@ -539,7 +659,7 @@ private fun MessageList(
         }
     }
 
-    if (groups.isEmpty()) {
+    if (ordered.isEmpty()) {
         Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             if (state.restoringDirectory && !state.directoryReady) {
                 CircularProgressIndicator(
@@ -563,46 +683,91 @@ private fun MessageList(
         state = listState,
         modifier = modifier.fillMaxWidth().testTag("chat_messages"),
     ) {
-        groups.forEach { group ->
-            item(key = "date-${group.date}") {
-                Text(
-                    text = dateLabel(group.date, today),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
-            group.messages.forEach { message ->
-                item(key = message.id) {
-                    MessageBubble(
-                        message = message,
-                        quote = state.quotes[message.id],
-                        reactions = state.reactions[message.id].orEmpty(),
-                        sourceTitle = state.messageSources[message.id],
-                        revealed = state.revealedMessageId == message.id,
-                        highlighted = state.highlightMessageId == message.id,
-                        hasReminder = message.id in state.reminderMessageIds,
-                        multiSelect = state.multiSelect,
-                        selected = message.id in state.selectedMessages,
-                        directoryReady = state.directoryReady,
-                        actions = actions,
-                        audio = audio,
-                        zone = zone,
-                        today = today,
-                        onCopy = onCopy,
+        var lastDate: LocalDate? = null
+        ordered.forEach { message ->
+            val date = Instant.ofEpochMilli(message.createdAt).atZone(zone).toLocalDate()
+            if (date != lastDate) {
+                item(key = "date-${message.id}") {
+                    Text(
+                        text = dateLabel(date, today),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
-                val suggestion = state.reminderSuggestions[message.id]
-                    ?.takeIf { it.contentVersion == message.contentVersion }
-                if (suggestion != null) {
-                    item(key = "suggestion-${message.id}") {
-                        ReminderSuggestionBubble(
-                            suggestion = suggestion,
-                            zone = zone,
-                            today = today,
-                            actions = actions,
-                        )
-                    }
+                lastDate = date
+            }
+            item(key = message.id) {
+                MessageBubble(
+                    message = message,
+                    quote = state.quotes[message.id],
+                    reactions = state.reactions[message.id].orEmpty(),
+                    sourceTitle = state.messageSources[message.id],
+                    revealed = state.revealedMessageId == message.id,
+                    highlighted = state.highlightMessageId == message.id,
+                    hasReminder = message.id in state.reminderMessageIds,
+                    multiSelect = state.multiSelect,
+                    selected = message.id in state.selectedMessages,
+                    directoryReady = state.directoryReady,
+                    swipeEnabled = !state.multiSelect,
+                    handleRevealed = revealedHandleId == message.id,
+                    onHandleReveal = { reveal ->
+                        if (reveal) {
+                            revealedHandleId = message.id
+                        } else if (revealedHandleId == message.id) {
+                            revealedHandleId = null
+                        }
+                    },
+                    dragging = draggingId == message.id,
+                    dragOffsetY = if (draggingId == message.id) dragOffsetY else 0f,
+                    onDragStart = {
+                        val info = listState.layoutInfo.visibleItemsInfo
+                            .firstOrNull { it.key == message.id }
+                        draggingId = message.id
+                        dragOffsetY = 0f
+                        dragCenterY = info?.let { it.offset + it.size / 2f } ?: 0f
+                        insertionBeforeId = null
+                        insertionAfterId = null
+                        dropTargetId = null
+                    },
+                    onDrag = { deltaY ->
+                        dragOffsetY += deltaY
+                        dragCenterY += deltaY
+                        recomputeDropTarget()
+                    },
+                    onDragEnd = {
+                        val dragged = draggingId
+                        val target = dropTargetId
+                        draggingId = null
+                        dragOffsetY = 0f
+                        insertionBeforeId = null
+                        insertionAfterId = null
+                        dropTargetId = null
+                        revealedHandleId = null
+                        if (dragged != null && target != null) {
+                            actions.onReorderMessage(dragged, target)
+                        }
+                    },
+                    insertLineAbove = insertionBeforeId == message.id,
+                    insertLineBelow = insertionAfterId == message.id,
+                    actions = actions,
+                    audio = audio,
+                    zone = zone,
+                    today = today,
+                    onCopy = onCopy,
+                )
+            }
+            val suggestion = state.reminderSuggestions[message.id]
+                ?.takeIf { it.contentVersion == message.contentVersion }
+            if (suggestion != null) {
+                item(key = "suggestion-${message.id}") {
+                    ReminderSuggestionBubble(
+                        suggestion = suggestion,
+                        zone = zone,
+                        today = today,
+                        actions = actions,
+                    )
                 }
             }
         }
@@ -718,6 +883,16 @@ private fun MessageBubble(
     multiSelect: Boolean,
     selected: Boolean,
     directoryReady: Boolean,
+    swipeEnabled: Boolean,
+    handleRevealed: Boolean,
+    onHandleReveal: (Boolean) -> Unit,
+    dragging: Boolean,
+    dragOffsetY: Float,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+    insertLineAbove: Boolean,
+    insertLineBelow: Boolean,
     actions: ChatActions,
     audio: AudioController,
     zone: ZoneId,
@@ -725,6 +900,48 @@ private fun MessageBubble(
     onCopy: (String) -> Unit,
 ) {
     val isUser = message.role == "user"
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val maxSwipePx = with(density) { 56.dp.toPx() }
+    val swipeOffset = remember(message.id) { Animatable(0f) }
+    // 同一时刻只允许一个气泡露出排序按钮；失去露出资格、进入多选或禁用时收起。
+    LaunchedEffect(handleRevealed, multiSelect, swipeEnabled) {
+        if ((!handleRevealed || multiSelect || !swipeEnabled) && swipeOffset.value > 0f) {
+            swipeOffset.animateTo(0f)
+        }
+    }
+    val swipeModifier = if (!swipeEnabled) {
+        Modifier
+    } else {
+        Modifier.pointerInput(message.id, swipeEnabled) {
+            detectHorizontalDragGestures(
+                onDragStart = { onHandleReveal(true) },
+                onHorizontalDrag = { change, dragAmount ->
+                    change.consume()
+                    scope.launch {
+                        swipeOffset.snapTo((swipeOffset.value - dragAmount).coerceIn(0f, maxSwipePx))
+                    }
+                },
+                onDragEnd = {
+                    scope.launch {
+                        if (swipeOffset.value >= maxSwipePx / 2f) {
+                            swipeOffset.animateTo(maxSwipePx)
+                            onHandleReveal(true)
+                        } else {
+                            swipeOffset.animateTo(0f)
+                            onHandleReveal(false)
+                        }
+                    }
+                },
+                onDragCancel = {
+                    scope.launch {
+                        swipeOffset.animateTo(0f)
+                        onHandleReveal(false)
+                    }
+                },
+            )
+        }
+    }
     val format = reactions.firstNotNullOfOrNull { BubbleFormat.fromId(it.emoji) }
     var menuOpen by remember(message.id) { mutableStateOf(false) }
     var preview by remember(message.id) { mutableStateOf<MessageAttachment?>(null) }
@@ -770,10 +987,25 @@ private fun MessageBubble(
         restingColor
     }
 
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .zIndex(if (dragging) 1f else 0f)
+            .graphicsLayer { translationY = dragOffsetY },
     ) {
+        if (insertLineAbove) {
+            Box(
+                Modifier.fillMaxWidth().height(2.dp)
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .then(swipeModifier),
+            horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
         Column(horizontalAlignment = if (isUser) Alignment.End else Alignment.Start) {
             if (sourceTitle != null) {
                 Text(
@@ -798,13 +1030,25 @@ private fun MessageBubble(
                         .testTag("message_${message.id}")
                         .combinedClickable(
                             onClick = {
-                                when {
-                                    multiSelect -> actions.onMessageClick(message.id)
-                                    loneLink != null -> openLink(loneLink)
-                                    else -> actions.onMessageClick(message.id)
+                                if (swipeOffset.value > 0f) {
+                                    scope.launch { swipeOffset.animateTo(0f) }
+                                    onHandleReveal(false)
+                                } else {
+                                    when {
+                                        multiSelect -> actions.onMessageClick(message.id)
+                                        loneLink != null -> openLink(loneLink)
+                                        else -> actions.onMessageClick(message.id)
+                                    }
                                 }
                             },
-                            onLongClick = { if (!multiSelect) menuOpen = true },
+                            onLongClick = {
+                                if (swipeOffset.value > 0f) {
+                                    scope.launch { swipeOffset.animateTo(0f) }
+                                    onHandleReveal(false)
+                                } else if (!multiSelect) {
+                                    menuOpen = true
+                                }
+                            },
                         ),
                 ) {
                     Column {
@@ -951,6 +1195,22 @@ private fun MessageBubble(
                 )
             }
         }
+        if (swipeOffset.value > 0.5f) {
+            DragSortHandle(
+                messageId = message.id,
+                width = with(density) { swipeOffset.value.toDp() },
+                onDragStart = onDragStart,
+                onDrag = onDrag,
+                onDragEnd = onDragEnd,
+            )
+        }
+        }
+        if (insertLineBelow) {
+            Box(
+                Modifier.fillMaxWidth().height(2.dp)
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
     }
     preview?.let { attachment ->
         AttachmentPreviewDialog(
@@ -959,6 +1219,62 @@ private fun MessageBubble(
             onDismiss = { preview = null },
             actions = actions,
         )
+    }
+}
+
+/** 56dp 排序按钮：按住后直接上下拖动，宽度随左滑距离露出。 */
+@Composable
+private fun DragSortHandle(
+    messageId: String,
+    width: Dp,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+) {
+    val label = stringResource(R.string.drag_to_reorder)
+    Box(
+        modifier = Modifier
+            .width(width)
+            .height(56.dp)
+            .clipToBounds()
+            .testTag("drag_handle_$messageId")
+            .semantics { contentDescription = label }
+            .pointerInput(messageId) {
+                detectDragGestures(
+                    onDragStart = { onDragStart() },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        onDrag(dragAmount.y)
+                    },
+                    onDragEnd = { onDragEnd() },
+                    onDragCancel = { onDragEnd() },
+                )
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(56.dp)
+                .height(56.dp)
+                .padding(6.dp)
+                .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                repeat(3) {
+                    Box(
+                        Modifier.width(18.dp).height(2.dp)
+                            .background(
+                                MaterialTheme.colorScheme.onSecondaryContainer,
+                                RoundedCornerShape(1.dp),
+                            ),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1871,8 +2187,13 @@ fun OrganizationResultsScreen(
     val organizing = sessionId in state.organizingSessions
     val error = state.resultError ?: state.organizationErrors[sessionId]
     var preview by remember { mutableStateOf<MessageAttachment?>(null) }
-    val blocks = remember(document, state.resultMessages) {
-        document?.let { SessionDocumentBlocks.build(it, state.resultMessages) }.orEmpty()
+    val resultOrder = remember(state.resultSessionId, state.sessions) {
+        state.sessions.firstOrNull { it.id == state.resultSessionId }?.messageOrder.orEmpty()
+    }
+    val blocks = remember(document, state.resultMessages, resultOrder) {
+        document?.let {
+            SessionDocumentBlocks.build(it, state.resultMessages, messageOrder = resultOrder)
+        }.orEmpty()
     }
     val imageCache = remember { mutableMapOf<String, Bitmap>() }
     Scaffold(

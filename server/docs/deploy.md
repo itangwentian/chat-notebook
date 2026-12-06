@@ -403,3 +403,31 @@ nginx -t && systemctl reload nginx
 ```
 
 注意：新版客户端已移除证书固定，只能连受信任的 `sync.cazdjbbx.cn`；旧版本仍通过 IP 自签入口访问。确认服务器切换完成后再发布新版 APK。
+
+## 20. 消息手动顺序服务端部署验证记录（2026-12-06）
+
+目标服务器：`182.255.89.21`，公网入口 `https://sync.cazdjbbx.cn:10443`，部署目录 `/opt/chat-notebook-server`。
+
+本次改动：
+
+- `server/src/sync.ts`：会话字段白名单加入 `messageOrder`，校验为去重、非空、数量受限的字符串数组，未知字段仍返回 400
+- `server/src/share.ts`：访客页按 `messageOrder` 排序，未列出的消息按时间追加；浏览器脚本再按访问者本地日期稳定分组，日期标题每天只出现一次
+- 无数据库结构变更，无需迁移
+
+部署步骤：
+
+- 部署前备份生产数据库：`chat-notebook-20261206T061347Z.sqlite.gz`
+- 原代码备份：`/root/chat-notebook-server-before-message-order-20261206T061347Z.tar.gz`
+- 上传 `server/` 源码后执行 `npm ci && npm run build`，服务器端 `npx vitest run`：11 个测试文件、78 个用例全部通过
+- `systemctl restart chat-notebook-server` 后服务为 `active`；`dist/sync.js` 含 `messageOrder` 校验，`dist/share.js` 含按天分组逻辑
+
+公网验收（临时 P-256 账户，验收后已删除）：
+
+- `/healthz` 200；无有效令牌访问 `/v1/sync/manifest` 返回 401
+- 注册、挑战签名登录成功；携带 `messageOrder: ["m3","m1"]` 的会话写入 200，重新读取字节完全一致且顺序保留
+- 含重复消息 ID 的 `messageOrder` 返回 400 `invalid_payload`
+- 公开分享页按 `m3 → m1 → m2` 顺序渲染，未列出的消息按时间追加
+- 管理命令删除验收账户成功，原分享链接返回 404，`/healthz` 保持 200
+
+访问方式：本机直连 22 端口被过滤，经本地代理 `127.0.0.1:7890` 连接跳板机 `117.55.225.216`，再转发到 `182.255.89.21` 完成部署。
+

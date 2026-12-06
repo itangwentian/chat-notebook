@@ -133,6 +133,8 @@ interface ChatRepository {
     suspend fun replaceLinkCard(messageId: String, linkCard: LinkCardRecord?)
     suspend fun deleteMessages(messageIds: Set<String>)
     suspend fun mergeMessages(sessionId: String, messageIds: Set<String>): String
+    /** 提交一次拖拽排序；非法或重复的消息 ID 会被忽略。 */
+    suspend fun reorderMessages(sessionId: String, orderedIds: List<String>): Boolean
     suspend fun forwardMessages(sourceSessionId: String, messageIds: Set<String>, targetSessionId: String): Int
     suspend fun setBubbleFormat(messageId: String, formatId: String?)
     suspend fun editHistory(messageId: String): List<EditRecord>
@@ -190,6 +192,7 @@ class PersistentChatRepository(
             RecordDatabase.MIGRATION_7_8,
             RecordDatabase.MIGRATION_8_9,
             RecordDatabase.MIGRATION_9_10,
+            RecordDatabase.MIGRATION_10_11,
         )
         .build()
     private val lock = Mutex()
@@ -666,6 +669,11 @@ class PersistentChatRepository(
     override suspend fun mergeMessages(sessionId: String, messageIds: Set<String>): String = withContext(io) {
         chat().mergeMessages(sessionId, messageIds)
     }
+
+    override suspend fun reorderMessages(sessionId: String, orderedIds: List<String>): Boolean =
+        withContext(io) {
+            lock.withLock { chat().reorderMessages(sessionId, orderedIds) }
+        }
 
     override suspend fun forwardMessages(
         sourceSessionId: String,

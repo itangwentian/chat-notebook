@@ -161,6 +161,28 @@ describe('云同步存储与接口', () => {
     expect(attachment.statusCode).toBe(404);
   });
 
+it('接受并原样保存手动消息顺序，拒绝非法顺序', async () => {
+    const { ctx, token } = await ready();
+    const payload = conversation('conv-order', { messageOrder: ['conv-order-m1'] });
+    const created = await put(ctx, token, 'conv-order', payload, { createOnly: true });
+    expect(created.statusCode, created.body).toBe(200);
+
+    const fetched = await ctx.app.inject({
+      method: 'GET',
+      url: '/v1/sync/notes/conv-order',
+      headers: authHeaders(token),
+    });
+    expect(fetched.statusCode).toBe(200);
+    expect(JSON.parse(fetched.body)).toMatchObject({ messageOrder: ['conv-order-m1'] });
+
+    for (const messageOrder of [[1], [''], ['a', 'a']]) {
+      const invalid = conversation(`conv-order-${messageOrder.join('-')}`, { messageOrder });
+      const response = await put(ctx, token, `conv-order-${messageOrder.join('-')}`, invalid, { createOnly: true });
+      expect(response.statusCode, response.body).toBe(400);
+      expect(response.json()).toMatchObject({ code: 'invalid_payload' });
+    }
+  });
+
   it('单条写入跳过未知字段消息，保留已同步的原消息和相关记录，并使用实际摘要', async () => {
     const { ctx, token, identity } = await ready();
     const observer = (await login(ctx, identity, { deviceName: '另一台设备' })).accessToken;

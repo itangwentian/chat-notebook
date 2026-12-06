@@ -15,8 +15,8 @@ class SessionDocumentService(
     fun transcript(
         messages: List<MessageRecord>,
         formats: Map<String, BubbleFormat> = emptyMap(),
-    ): String = messages
-        .sortedWith(compareBy<MessageRecord> { it.createdAt }.thenBy { it.id })
+        messageOrder: List<String> = emptyList(),
+    ): String = SessionMessageOrder.ordered(messages, messageOrder, zoneId)
         .mapNotNull { message ->
             val content = message.toMarkdown(formats).trim()
             if (content.isEmpty()) return@mapNotNull null
@@ -30,7 +30,8 @@ class SessionDocumentService(
         messages: List<MessageRecord>,
         formats: Map<String, BubbleFormat> = emptyMap(),
     ): SessionDocumentRecord {
-        val local = LocalSessionDocumentComposer(zoneId).compose(session.title, messages, formats)
+        val local = LocalSessionDocumentComposer(zoneId)
+            .compose(session.title, messages, formats, session.messageOrder)
         return SessionDocumentRecord(
             sessionId = session.id,
             content = local.content,

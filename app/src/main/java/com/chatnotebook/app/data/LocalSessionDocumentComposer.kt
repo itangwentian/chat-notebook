@@ -9,8 +9,8 @@ import java.util.Locale
 data class LocalDocument(val content: String, val messageCount: Int)
 
 /**
- * Builds a document without any model: chronological order, grouped by day, and
- * whitespace-normalized duplicates keep only their latest occurrence.
+ * Builds a document without any model: display order, grouped by day, and
+ * whitespace-normalized duplicates keep the occurrence that appears later in the display order.
  */
 class LocalSessionDocumentComposer(
     private val zoneId: ZoneId = ZoneId.systemDefault(),
@@ -22,8 +22,9 @@ class LocalSessionDocumentComposer(
         title: String,
         messages: List<MessageRecord>,
         formats: Map<String, BubbleFormat> = emptyMap(),
+        messageOrder: List<String> = emptyList(),
     ): LocalDocument {
-        val kept = keepDocumentMessages(messages)
+        val kept = keepDocumentMessages(messages, messageOrder, zoneId)
         require(kept.isNotEmpty()) { "暂无可整理的消息" }
 
         val start = kept.first().createdAt.toZoned()
@@ -60,12 +61,24 @@ class LocalSessionDocumentComposer(
     private fun Long.toZoned() = Instant.ofEpochMilli(this).atZone(zoneId)
 }
 
-/** Messages a local document keeps: not deleted, non-blank, deduplicated keeping the latest. */
-internal fun keepDocumentMessages(messages: List<MessageRecord>): List<MessageRecord> = messages
-    .filter { !it.isDeleted && it.currentContent.isNotBlank() }
-    .groupBy { it.currentContent.trim().replace(WHITESPACE, " ") }
-    .values
-    .map { group -> group.maxWith(compareBy<MessageRecord> { it.createdAt }.thenBy { it.id }) }
-    .sortedWith(compareBy<MessageRecord> { it.createdAt }.thenBy { it.id })
+/** Messages a local document keeps: not deleted, non-blank, deduplicated keeping the later display occurrence. */
+internal fun keepDocumentMessages(
+    messages: List<MessageRecord>,
+    messageOrder: List<String> = emptyList(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): List<MessageRecord> {
+    val ordered = SessionMessageOrder.ordered(messages, messageOrder, zone)
+        .filter { !it.isDeleted && it.currentContent.isNotBlank() }
+    val lastIndex = HashMap<String, Int>(ordered.size)
+    ordered.forEachIndexed { index, message ->
+        lastIndex[message.normalizedDocumentContent()] = index
+    }
+    return ordered.filterIndexed { index, message ->
+        lastIndex[message.normalizedDocumentContent()] == index
+    }
+}
+
+private fun MessageRecord.normalizedDocumentContent(): String =
+    currentContent.trim().replace(WHITESPACE, " ")
 
 private val WHITESPACE = Regex("\\s+")

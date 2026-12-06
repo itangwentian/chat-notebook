@@ -23,6 +23,8 @@ data class SessionEntity(
     val updatedAt: Long,
     val isDeleted: Boolean,
     val lastOpenedAt: Long,
+    /** 手动拖拽后的消息 ID 顺序 JSON；空串表示无手动顺序。 */
+    val messageOrderJson: String = "",
 )
 
 @Entity(
@@ -251,7 +253,7 @@ interface RecordDao {
         LlmConfigEntity::class, MergeRelationEntity::class, SessionDocumentEntity::class,
         ReminderEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 abstract class RecordDatabase : RoomDatabase() {
@@ -395,10 +397,20 @@ abstract class RecordDatabase : RoomDatabase() {
                 )
             }
         }
+    val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "ALTER TABLE sessions ADD COLUMN messageOrderJson TEXT NOT NULL DEFAULT ''",
+                )
+            }
+        }
     }
 }
 
-fun SessionRecord.toEntity() = SessionEntity(id, title, createdAt, updatedAt, isDeleted, lastOpenedAt)
+fun SessionRecord.toEntity() = SessionEntity(
+    id, title, createdAt, updatedAt, isDeleted, lastOpenedAt,
+    if (messageOrder.isEmpty()) "" else kotlinx.serialization.json.Json.encodeToString(messageOrder),
+)
 fun MessageRecord.toEntity() = MessageEntity(
     id, sessionId, role, rawContent, currentContent, contentVersion, createdAt, updatedAt,
     isDeleted, processingStatus, aiRequestId,
@@ -412,7 +424,11 @@ fun AiResultRecord.toEntity() = AiResultEntity(
     requestId, providerConfigId, modelSnapshot, isMock,
 )
 
-fun SessionEntity.toRecord() = SessionRecord(id, title, createdAt, updatedAt, isDeleted, lastOpenedAt)
+fun SessionEntity.toRecord() = SessionRecord(
+    id, title, createdAt, updatedAt, isDeleted, lastOpenedAt,
+    if (messageOrderJson.isBlank()) emptyList()
+    else kotlinx.serialization.json.Json.decodeFromString(messageOrderJson),
+)
 fun MessageEntity.toRecord() = MessageRecord(
     id, sessionId, role, rawContent, currentContent, contentVersion, createdAt, updatedAt,
     isDeleted, processingStatus, aiRequestId,

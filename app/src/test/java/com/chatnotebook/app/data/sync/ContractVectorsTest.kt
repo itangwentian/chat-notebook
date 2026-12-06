@@ -161,6 +161,46 @@ class ContractVectorsTest {
             document = null,
         )
 
+        "contract-order" -> SyncConversation(
+            id = "contract-order",
+            title = "手动顺序",
+            createdAt = 1_700_000_000_000,
+            updatedAt = 1_700_000_004_000,
+            messages = listOf(
+                SyncMessage(
+                    id = "msg-1",
+                    role = "user",
+                    rawContent = "first",
+                    currentContent = "first",
+                    contentVersion = 1,
+                    createdAt = 1_700_000_000_000,
+                    updatedAt = 1_700_000_000_000,
+                    isDeleted = false,
+                    formatSegments = emptyList(),
+                    attachments = emptyList(),
+                ),
+                SyncMessage(
+                    id = "msg-2",
+                    role = "user",
+                    rawContent = "second",
+                    currentContent = "second",
+                    contentVersion = 1,
+                    createdAt = 1_700_000_001_000,
+                    updatedAt = 1_700_000_001_000,
+                    isDeleted = false,
+                    formatSegments = emptyList(),
+                    attachments = emptyList(),
+                ),
+            ),
+            editHistory = emptyList(),
+            quotes = emptyList(),
+            reactions = emptyList(),
+            mergeRelations = emptyList(),
+            messageMerges = emptyList(),
+            document = null,
+            messageOrder = listOf("msg-2", "msg-1"),
+        )
+
         else -> error("未知契约样例：$id")
     }
 

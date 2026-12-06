@@ -29,8 +29,9 @@ object SessionDocumentBlocks {
         document: SessionDocumentRecord,
         messages: List<MessageRecord>,
         zoneId: ZoneId = ZoneId.systemDefault(),
+        messageOrder: List<String> = emptyList(),
     ): List<DocumentBlock> {
-        val kept = keepDocumentMessages(messages)
+        val kept = keepDocumentMessages(messages, messageOrder, zoneId)
         if (document.modelSnapshot != LOCAL_ORGANIZE_SNAPSHOT) {
             return aiBlocks(document.content, kept)
         }

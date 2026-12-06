@@ -271,13 +271,40 @@ class ChatSessionService(
         }
     }
 
+    /** 提交一次拖拽排序：只保留当前会话仍存在的消息 ID，去重后写入会话顺序并刷新 updatedAt。 */
+    suspend fun reorderMessages(sessionId: String, orderedIds: List<String>): Boolean {
+        var changed = false
+        records.update { before ->
+            val session = before.sessions.firstOrNull { it.id == sessionId && !it.isDeleted }
+                ?: error("对话不存在")
+            val existing = before.messages
+                .asSequence()
+                .filter { it.sessionId == sessionId && !it.isDeleted }
+                .map { it.id }
+                .toHashSet()
+            val normalized = orderedIds.filter { it in existing }.distinct()
+            if (normalized.isEmpty() || normalized == session.messageOrder) return@update before
+            changed = true
+            val time = now()
+            before.copy(
+                sessions = before.sessions.map {
+                    if (it.id == sessionId) it.copy(messageOrder = normalized, updatedAt = time) else it
+                },
+            )
+        }
+        return changed
+    }
+
     suspend fun mergeMessages(sessionId: String, messageIds: Set<String>): String {
         require(messageIds.size >= 2) { "至少选择两条消息" }
         val mergedId = newId()
         records.update { before ->
             require(before.sessions.any { it.id == sessionId && !it.isDeleted }) { "对话不存在" }
-            val selected = before.messages.filter { it.id in messageIds && it.sessionId == sessionId && !it.isDeleted }
-                .sortedWith(compareBy<MessageRecord> { it.createdAt }.thenBy { it.id })
+            val session = before.sessions.first { it.id == sessionId }
+            val selected = SessionMessageOrder.ordered(
+                before.messages.filter { it.id in messageIds && it.sessionId == sessionId && !it.isDeleted },
+                session.messageOrder,
+            )
             require(selected.size == messageIds.size) { "所选消息已变化，请重新选择" }
             val segments = buildMergedSegments(selected) { id ->
                 before.reactions.firstOrNull { it.messageId == id }?.let { BubbleFormat.fromId(it.emoji) }
@@ -331,9 +358,12 @@ class ChatSessionService(
         records.update { before ->
             require(before.sessions.any { it.id == sourceSessionId && !it.isDeleted }) { "对话不存在" }
             require(before.sessions.any { it.id == targetSessionId && !it.isDeleted }) { "目标对话不存在" }
-            val selected = before.messages
-                .filter { it.id in messageIds && it.sessionId == sourceSessionId && !it.isDeleted }
-                .sortedWith(compareBy<MessageRecord> { it.createdAt }.thenBy { it.id })
+            val sourceSession = before.sessions.first { it.id == sourceSessionId }
+            val selected = SessionMessageOrder.ordered(
+                before.messages
+                    .filter { it.id in messageIds && it.sessionId == sourceSessionId && !it.isDeleted },
+                sourceSession.messageOrder,
+            )
             require(selected.size == messageIds.size) { "所选消息已变化，请重新选择" }
             val time = now()
             val formats = before.reactions

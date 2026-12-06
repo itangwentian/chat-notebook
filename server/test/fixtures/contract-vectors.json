@@ -22,6 +22,13 @@
       "sha256": "ff2e4507fc70a698e2518702fbb194f6488a3e2d12ce6c1850ada17fb89dfd14",
       "versions": { "device-a": 6 },
       "author": "device-a"
+    },
+    {
+      "id": "contract-order",
+      "canonicalJson": "{\"id\":\"contract-order\",\"title\":\"手动顺序\",\"createdAt\":1700000000000,\"updatedAt\":1700000004000,\"messages\":[{\"id\":\"msg-1\",\"role\":\"user\",\"rawContent\":\"first\",\"currentContent\":\"first\",\"contentVersion\":1,\"createdAt\":1700000000000,\"updatedAt\":1700000000000,\"isDeleted\":false,\"formatSegments\":[],\"attachments\":[]},{\"id\":\"msg-2\",\"role\":\"user\",\"rawContent\":\"second\",\"currentContent\":\"second\",\"contentVersion\":1,\"createdAt\":1700000001000,\"updatedAt\":1700000001000,\"isDeleted\":false,\"formatSegments\":[],\"attachments\":[]}],\"editHistory\":[],\"quotes\":[],\"reactions\":[],\"mergeRelations\":[],\"messageMerges\":[],\"document\":null,\"messageOrder\":[\"msg-2\",\"msg-1\"]}",
+      "sha256": "68737e5d63854c23b2183b1cea7bdfc9426512f6eb5d5b68b72663c26a5c6e83",
+      "versions": { "device-a": 7 },
+      "author": "device-a"
     }
   ],
   "tombstone": {

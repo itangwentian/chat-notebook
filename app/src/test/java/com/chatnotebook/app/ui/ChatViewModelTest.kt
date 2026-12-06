@@ -1485,12 +1485,96 @@ class ChatViewModelTest {
 
         assertEquals("恢复后分享", restoring.uiState.value.messages.single().rawContent)
     }
+@Test fun sharePreviewFollowsManualOrder() = runTest {
+        repository.sessionState.value = listOf(
+            SessionRecord("s1", "分享", 1, 1, messageOrder = listOf("b", "a")),
+        )
+        repository.seedMessages(
+            listOf(
+                MessageRecord("a", "s1", "user", "A", createdAt = 1),
+                MessageRecord("b", "s1", "user", "B", createdAt = 2),
+            ),
+        )
+        advanceUntilIdle()
+
+        model.openSharePreview("s1")
+        advanceUntilIdle()
+
+        assertEquals(listOf("b", "a"), model.uiState.value.shareMessages.map { it.id })
+    }
+
+    @Test fun reorderMessageAppliesManualOrderImmediatelyAndPersists() = runTest {
+        repository.sessionState.value = listOf(SessionRecord("s1", "排序", 1, 1))
+        repository.seedMessages(
+            listOf(
+                MessageRecord("a", "s1", "user", "A", createdAt = 1),
+                MessageRecord("b", "s1", "user", "B", createdAt = 2),
+                MessageRecord("c", "s1", "user", "C", createdAt = 3),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals("s1", model.uiState.value.activeSessionId)
+        assertEquals(listOf("a", "b", "c"), model.uiState.value.messages.map { it.id })
+
+        model.reorderMessage("a", "c")
+        advanceUntilIdle()
+
+        assertEquals(listOf("b", "c", "a"), model.uiState.value.messages.map { it.id })
+        assertEquals(listOf("b", "c", "a"), repository.sessionState.value.single().messageOrder)
+    }
+
+    @Test fun reorderAcrossDaysIsIgnored() = runTest {
+        val day = 86_400_000L
+        repository.sessionState.value = listOf(SessionRecord("s1", "排序", 1, 1))
+        repository.seedMessages(
+            listOf(
+                MessageRecord("today", "s1", "user", "今天", createdAt = day * 2),
+                MessageRecord("yesterday", "s1", "user", "昨天", createdAt = day),
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals(listOf("yesterday", "today"), model.uiState.value.messages.map { it.id })
+
+        model.reorderMessage("today", "yesterday")
+        advanceUntilIdle()
+
+        assertEquals(listOf("yesterday", "today"), model.uiState.value.messages.map { it.id })
+        assertTrue(repository.sessionState.value.single().messageOrder.isEmpty())
+        assertEquals(0, repository.reorderCalls)
+    }
+
+    @Test fun newMessageStaysAtEndOfManualOrder() = runTest {
+        repository.sessionState.value = listOf(SessionRecord("s1", "排序", 1, 1))
+        repository.seedMessages(
+            listOf(
+                MessageRecord("a", "s1", "user", "A", createdAt = 1),
+                MessageRecord("b", "s1", "user", "B", createdAt = 2),
+            ),
+        )
+        advanceUntilIdle()
+
+        model.reorderMessage("b", "a")
+        advanceUntilIdle()
+        assertEquals(listOf("b", "a"), model.uiState.value.messages.map { it.id })
+
+        repository.sendMessage("s1", "新消息", emptyList(), null, null)
+        advanceUntilIdle()
+
+        assertEquals(listOf("b", "a"), model.uiState.value.messages.dropLast(1).map { it.id })
+        assertEquals("新消息", model.uiState.value.messages.last().rawContent)
+    }
 }
 
 private class FakeChatRepository : ChatRepository {
     val sessionState = MutableStateFlow<List<SessionRecord>>(emptyList())
     private val messageState = MutableStateFlow<List<MessageRecord>>(emptyList())
     private var counter = 0
+    var reorderCalls = 0
+
+    fun seedMessages(messages: List<MessageRecord>) {
+        messageState.value = messages
+    }
     var sendGate: CompletableDeferred<Unit>? = null
     var sendError: Exception? = null
     var cleanupError: SessionAttachmentCleanupException? = null
@@ -1587,6 +1671,16 @@ private class FakeChatRepository : ChatRepository {
             )
         }
         return id
+    }
+
+    override suspend fun reorderMessages(sessionId: String, orderedIds: List<String>): Boolean {
+        reorderCalls++
+        val current = sessionState.value.firstOrNull { it.id == sessionId } ?: return false
+        if (current.messageOrder == orderedIds) return false
+        sessionState.update { sessions ->
+            sessions.map { if (it.id == sessionId) it.copy(messageOrder = orderedIds) else it }
+        }
+        return true
     }
 
     override suspend fun forwardMessages(

@@ -89,6 +89,8 @@ private fun mergeConversations(first: SyncConversation, second: SyncConversation
         messageMerges = mergeUnion(primary.messageMerges, secondary.messageMerges, MessageMergeRecord::messageId) { mine, _ -> mine },
         document = newerDocument(primary.document, secondary.document),
         reminders = mergeUnion(primary.reminders, secondary.reminders, ReminderRecord::id, ::newerReminder),
+        // 手动顺序跟随更新时间较新的会话；新并入且未列出的消息由展示顺序函数按时间追加。
+        messageOrder = primary.messageOrder,
     ).canonical()
 }
 

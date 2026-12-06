@@ -112,6 +112,33 @@ class SyncRecordsTest {
         assertNull(ordered.reminders.single { it.id == "r2" }.messageId)
     }
 
+    @Test fun emptyMessageOrderStaysOffTheWireAndKeepsDigest() {
+        val base = RecordPayload(sessions = listOf(session), messages = listOf(message))
+        val wire = project(base)
+
+        assertEquals(emptyList<String>(), wire.messageOrder)
+        assertFalse(syncJson.encodeToString(wire).contains("messageOrder"))
+        assertEquals(project(base.copy(sessions = listOf(session.copy(lastOpenedAt = 99)))).digest(), wire.digest())
+    }
+
+    @Test fun messageOrderSurvivesSyncRoundTrip() {
+        val ordered = session.copy(messageOrder = listOf("second", "first"))
+        val payload = RecordPayload(
+            sessions = listOf(ordered),
+            messages = listOf(message, message.copy(id = "second", rawContent = "第二条")),
+        )
+
+        val wire = project(payload)
+
+        assertEquals(listOf("second", "first"), wire.messageOrder)
+        assertTrue(syncJson.encodeToString(wire).contains("\"messageOrder\""))
+        assertNotEquals(project(payload.copy(sessions = listOf(session))).digest(), wire.digest())
+        assertEquals(
+            listOf("second", "first"),
+            wire.toSession { error("no attachments") }.session.messageOrder,
+        )
+    }
+
     @Test fun deletedMessagesSyncOnlyTombstones() {
         val attachment = MessageAttachment("image-id", "image", "attachments/a.png", "image/png", 3, createdAt = 2)
         val deleted = message.copy(

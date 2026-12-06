@@ -243,10 +243,24 @@ function renderSharePage(conversation: SyncObject): string {
   const formats = collectFormats(conversation.reactions);
   const quotes = collectQuotes(conversation.quotes);
   const messages = (Array.isArray(conversation.messages) ? conversation.messages : []) as unknown[];
+  // 手动拖拽顺序优先；未出现在顺序中的消息按时间追加，与客户端展示规则一致。
+  const orderIndex = new Map<string, number>();
+  if (Array.isArray(conversation.messageOrder)) {
+    for (const id of conversation.messageOrder) {
+      if (typeof id === 'string' && !orderIndex.has(id)) orderIndex.set(id, orderIndex.size);
+    }
+  }
   const entries = messages
     .map((value) => pickMessage(value, formats, quotes))
     .filter((message): message is MessageEntry => message !== null && !message.isDeleted)
-    .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    .sort((a, b) => {
+      const left = orderIndex.get(a.id);
+      const right = orderIndex.get(b.id);
+      if (left !== undefined && right !== undefined && left !== right) return left - right;
+      if (left !== undefined && right === undefined) return -1;
+      if (left === undefined && right !== undefined) return 1;
+      return a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    });
 
   const rendered: Array<[number, string, string | null]> = [];
   for (const message of entries) {
@@ -295,6 +309,13 @@ function renderSharePage(conversation: SyncObject): string {
 <script>
 (function () {
   var data = ${payload};
+  // 拖动排序只在同一天内生效：按访问者本地日期稳定分组，保留组内手动顺序。
+  data.sort(function (a, b) {
+    var da = new Date(a[0]), db = new Date(b[0]);
+    return (da.getFullYear() - db.getFullYear()) ||
+      (da.getMonth() - db.getMonth()) ||
+      (da.getDate() - db.getDate());
+  });
   function two(n) { return n < 10 ? '0' + n : '' + n; }
   function hhmm(ts) { var d = new Date(ts); return two(d.getHours()) + ':' + two(d.getMinutes()); }
   function day(ts) { var d = new Date(ts); return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日'; }

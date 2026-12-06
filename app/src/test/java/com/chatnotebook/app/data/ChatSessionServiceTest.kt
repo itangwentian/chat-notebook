@@ -3,6 +3,7 @@ package com.chatnotebook.app.data
 import androidx.room.Room
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -224,6 +225,36 @@ class ChatSessionServiceTest {
         val visible = repository.current().sessions.filter { !it.isDeleted }.associateBy { it.title }
         assertEquals(setOf("极其重要", "草稿"), visible.keys)
         assertEquals(draftId, visible.getValue("草稿").id)
+    }
+
+    @Test fun reorderingPersistsAcceptedIdsAndIgnoresUnknown() = runBlocking {
+        val store = MemorySnapshotStore()
+        var tick = 100L
+        val database = newDatabase()
+        try {
+            val repository = RecordRepository(store, database)
+            repository.ensureWritable()
+            var counter = 0
+            val service = ChatSessionService(repository, now = { tick++ }, newId = { "id${++counter}" })
+            val session = service.create("排序")
+            val a = service.send(session, "a")!!
+            val b = service.send(session, "b")!!
+            val c = service.send(session, "c")!!
+
+            assertTrue(service.reorderMessages(session, listOf(c, "missing", a, a, b)))
+
+            assertEquals(
+                listOf(c, a, b),
+                repository.current().sessions.single { it.id == session }.messageOrder,
+            )
+            assertEquals(
+                listOf(c, a, b),
+                RecordRepository(store, newDatabase()).restore().sessions.single().messageOrder,
+            )
+            assertFalse(service.reorderMessages(session, listOf(c, a, b)))
+        } finally {
+            database.close()
+        }
     }
 
     private fun image(name: String) =

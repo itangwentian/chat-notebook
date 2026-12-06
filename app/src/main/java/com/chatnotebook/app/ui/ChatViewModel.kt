@@ -18,6 +18,7 @@ import com.chatnotebook.app.data.ReminderRecord
 import com.chatnotebook.app.data.ReminderSaveOutcome
 import com.chatnotebook.app.data.SessionAttachmentCleanupException
 import com.chatnotebook.app.data.SessionDocumentRecord
+import com.chatnotebook.app.data.SessionMessageOrder
 import com.chatnotebook.app.data.SessionRecord
 import com.chatnotebook.app.data.sync.CloudApiException
 import com.chatnotebook.app.data.sync.ShareLinkStatus
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -136,7 +138,7 @@ data class ChatUiState(
 internal fun ChatUiState.selectedForwardMessages(): List<MessageRecord> =
     messages.filter {
         it.id in selectedMessages && it.sessionId == activeSessionId && !it.isDeleted
-    }.sortedWith(compareBy<MessageRecord> { it.createdAt }.thenBy { it.id })
+    }
 
 private fun ShareLinkStatus.toSharePage(): SharePageState = when {
     token == null -> SharePageState.NeverShared(sessionSynced)
@@ -280,7 +282,18 @@ class ChatViewModel(
         }
         viewModelScope.launch {
             _uiState.map { it.activeSessionId }.distinctUntilChanged()
-                .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else repository.messages(id) }
+                .flatMapLatest { id ->
+                    if (id == null) {
+                        flowOf(emptyList())
+                    } else {
+                        combine(repository.messages(id), repository.sessions) { messages, sessions ->
+                            SessionMessageOrder.ordered(
+                                messages,
+                                sessions.firstOrNull { it.id == id }?.messageOrder.orEmpty(),
+                            )
+                        }
+                    }
+                }
                 .collect { messages ->
                     val pending = pendingScroll
                     val current = _uiState.value
@@ -686,8 +699,10 @@ class ChatViewModel(
         viewModelScope.launch {
             runCatching { repository.messages(sessionId).first() to repository.reactions(sessionId).first() }
                 .onSuccess { (local, reactions) ->
-                    val visible = local.filterNot { it.isDeleted }
-                        .sortedWith(compareBy<MessageRecord> { it.createdAt }.thenBy { it.id })
+                    val visible = SessionMessageOrder.ordered(
+                        local.filterNot { it.isDeleted },
+                        session.messageOrder,
+                    )
                     val formats = reactions.mapNotNull { (messageId, records) ->
                         records.firstNotNullOfOrNull { BubbleFormat.fromId(it.emoji) }?.let { messageId to it }
                     }.toMap()
@@ -1176,6 +1191,28 @@ class ChatViewModel(
     fun applyBubbleFormat(messageId: String, formatId: String?) {
         runAction {
             repository.setBubbleFormat(messageId, formatId)
+        }
+    }
+
+    /** 提交一次拖拽排序：按当前展示顺序计算目标位置并乐观更新，随后持久化。 */
+    fun reorderMessage(messageId: String, targetMessageId: String) {
+        val current = _uiState.value
+        val sessionId = current.activeSessionId ?: return
+        if (current.multiSelect) return
+        val order = current.sessions.firstOrNull { it.id == sessionId }?.messageOrder.orEmpty()
+        val moved = SessionMessageOrder.moved(current.messages, order, messageId, targetMessageId) ?: return
+        _uiState.update { state ->
+            if (state.activeSessionId == sessionId) {
+                state.copy(messages = SessionMessageOrder.ordered(state.messages, moved))
+            } else {
+                state
+            }
+        }
+        viewModelScope.launch {
+            runCatching { repository.reorderMessages(sessionId, moved) }
+                .onFailure { error ->
+                    _uiState.update { it.copy(notice = error.message ?: "排序保存失败，请重试") }
+                }
         }
     }
 

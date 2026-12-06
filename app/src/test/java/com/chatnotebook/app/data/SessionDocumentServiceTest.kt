@@ -124,4 +124,32 @@ class SessionDocumentServiceTest {
         assertTrue(!document.content.contains("用户"))
     }
 
+    @Test fun transcriptFollowsManualOrder() {
+        val messages = listOf(
+            MessageRecord("m1", "s", "user", "提问", createdAt = 1_700_000_000_000),
+            MessageRecord("m2", "s", "assistant", "答复", createdAt = 1_700_000_060_000),
+        )
+
+        val transcript = service.transcript(messages, messageOrder = listOf("m2", "m1"))
+
+        assertTrue(transcript.indexOf("答复") < transcript.indexOf("提问"))
+    }
+
+    @Test fun localDocumentFollowsManualOrderAndDeduplicatesLaterOccurrence() {
+        val messages = listOf(
+            MessageRecord("m1", "s", "user", "第一条", createdAt = 1_700_000_000_000),
+            MessageRecord("m2", "s", "user", "重复内容", createdAt = 1_700_000_030_000),
+            MessageRecord("m3", "s", "user", "重复内容", createdAt = 1_700_000_060_000),
+        )
+        val session = SessionRecord("s", "工作", 1, 1, messageOrder = listOf("m3", "m1", "m2"))
+
+        val document = service.generateLocal(session, messages)
+
+        assertTrue(
+            document.content.indexOf("『06:14』重复内容") < document.content.indexOf("『06:13』第一条"),
+        )
+        assertEquals(1, Regex("重复内容").findAll(document.content).count())
+        assertEquals(2, document.messageCount)
+    }
+
     }

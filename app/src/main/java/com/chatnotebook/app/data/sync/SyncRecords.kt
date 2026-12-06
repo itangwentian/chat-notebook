@@ -106,6 +106,9 @@ internal data class SyncConversation(
     val document: SessionDocumentRecord?,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val reminders: List<ReminderRecord> = emptyList(),
+    /** 手动拖拽后的消息展示顺序；空顺序不写出该字段，兼容旧载荷。 */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val messageOrder: List<String> = emptyList(),
 ) {
     fun canonical() = copy(
         messages = messages.sortedBy { it.id },
@@ -126,7 +129,7 @@ internal data class SyncConversation(
         messages.flatMap { message -> message.attachments.map { it.content } }.toSet()
 
     fun toSession(attachmentPath: (AttachmentContent) -> String) = SessionFilePayload(
-        session = SessionRecord(id, title, createdAt, updatedAt),
+        session = SessionRecord(id, title, createdAt, updatedAt, messageOrder = messageOrder),
         messages = messages.map { it.toRecord(id, attachmentPath) },
         editHistory = editHistory,
         quotes = quotes,
@@ -192,6 +195,7 @@ internal fun SessionFilePayload.toSyncConversation(
     messageMerges = messageMerges,
     document = sessionDocument,
     reminders = reminders,
+    messageOrder = session.messageOrder,
     ).canonical()
 }
 

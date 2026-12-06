@@ -32,6 +32,7 @@ const CONVERSATION_KEYS = new Set([
   'messageMerges',
   'document',
   'reminders',
+  'messageOrder',
 ]);
 
 const MESSAGE_KEYS = new Set([
@@ -608,7 +609,22 @@ export class SyncService {
     if (conversation.reminders !== undefined) {
       this.assertList(conversation.reminders, '提醒');
     }
+    if (conversation.messageOrder !== undefined) {
+      this.assertMessageOrder(conversation.messageOrder);
+    }
     return { conversation, skipped };
+  }
+
+  /** 手动顺序必须是去重后的消息 ID 字符串数组，数量不超过消息上限。 */
+  private assertMessageOrder(value: unknown): void {
+    this.assertArray(value, '消息顺序', MAX_MESSAGES);
+    const seen = new Set<string>();
+    for (const item of value as unknown[]) {
+      if (typeof item !== 'string' || item.length === 0 || item.length > 128 || seen.has(item)) {
+        throw new ApiError(400, 'invalid_payload', '消息顺序不正确');
+      }
+      seen.add(item);
+    }
   }
 
   private projectConversation(conversation: SyncObject, skipped: ReadonlySet<string>, previous?: SyncObject): SyncObject {

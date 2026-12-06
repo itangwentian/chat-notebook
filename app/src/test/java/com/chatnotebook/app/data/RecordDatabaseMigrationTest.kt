@@ -70,6 +70,7 @@ class RecordDatabaseMigrationTest {
                 RecordDatabase.MIGRATION_7_8,
                 RecordDatabase.MIGRATION_8_9,
                 RecordDatabase.MIGRATION_9_10,
+                RecordDatabase.MIGRATION_10_11,
             )
             .allowMainThreadQueries()
             .build()
@@ -100,6 +101,11 @@ class RecordDatabaseMigrationTest {
                 .use { cursor ->
                     assertTrue(cursor.moveToFirst())
                     assertEquals(0, cursor.getInt(0))
+                }
+            room.openHelper.readableDatabase.query("SELECT messageOrderJson FROM sessions WHERE id = 's1'")
+                .use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("", cursor.getString(0))
                 }
         } finally {
             room.close()

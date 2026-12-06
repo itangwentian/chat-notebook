@@ -483,6 +483,56 @@ describe('访客页渲染', () => {
     // 正文链接保持可点击，但不再使用下划线样式。
     expect(page.body).not.toContain('text-decoration: underline');
   });
+it('按手动消息顺序渲染，未列出的消息按时间追加并保留链接卡片', async () => {
+    const { ctx, token } = await ready();
+    const base = 1_700_000_000_000;
+    const message = (id: string, text: string, createdAt: number, extra: Record<string, unknown> = {}) => ({
+      id,
+      role: 'user',
+      rawContent: text,
+      currentContent: text,
+      contentVersion: 1,
+      createdAt,
+      updatedAt: createdAt,
+      isDeleted: false,
+      formatSegments: [],
+      attachments: [],
+      ...extra,
+    });
+    const payload = conversation('note-order', {
+      title: '手动顺序',
+      messageOrder: ['note-order-m3', 'note-order-m1'],
+      messages: [
+        message('note-order-m1', '第一条', base),
+        message('note-order-m2', '第二条', base + 1_000, {
+          linkCard: {
+            url: 'https://example.com/order',
+            title: '示例文章',
+            siteName: 'example.com',
+            description: '顺序样例',
+          },
+        }),
+        message('note-order-m3', '第三条', base + 2_000),
+      ],
+    });
+    await putNote(ctx, token, 'note-order', payload);
+    const created = await ctx.app.inject({
+      method: 'POST',
+      url: '/v1/share/note-order',
+      headers: authHeaders(token),
+    });
+    const link = created.json() as { token: string };
+
+    const page = await ctx.app.inject({ method: 'GET', url: `/share/${link.token}` });
+    expect(page.statusCode, page.body).toBe(200);
+    const third = page.body.indexOf('第三条');
+    const first = page.body.indexOf('第一条');
+    const second = page.body.indexOf('第二条');
+    expect(third).toBeGreaterThanOrEqual(0);
+    expect(third).toBeLessThan(first);
+    expect(first).toBeLessThan(second);
+    expect(page.body).toContain('示例文章');
+  });
 });
 
 describe('删除保护', () => {

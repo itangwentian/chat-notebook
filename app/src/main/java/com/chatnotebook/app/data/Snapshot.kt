@@ -9,6 +9,7 @@ import java.security.MessageDigest
 const val ATTACHMENT_DIRECTORY = "attachments/"
 val ATTACHMENT_KINDS: Set<String> = setOf("image", "audio", "file")
 
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 @Serializable
 data class SessionRecord(
     val id: String,
@@ -17,6 +18,9 @@ data class SessionRecord(
     val updatedAt: Long,
     val isDeleted: Boolean = false,
     val lastOpenedAt: Long = createdAt,
+    /** 手动拖拽后的消息展示顺序；空表示按时间展示，旧记录不写出该字段。 */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val messageOrder: List<String> = emptyList(),
 )
 
 @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
