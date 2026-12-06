@@ -225,8 +225,17 @@ interface MessageEntry {
   formatId: string | null;
   /** 引用预览文本；为空字符串表示被引用消息已删除。 */
   quote: string | null;
+  /** 同步载荷中的链接卡片；历史记录或抓取失败时为 null。 */
+  linkCard: LinkCardEntry | null;
   isDeleted: boolean;
   createdAt: number;
+}
+
+interface LinkCardEntry {
+  url: string;
+  title: string;
+  siteName: string;
+  description: string;
 }
 
 function renderSharePage(conversation: SyncObject): string {
@@ -242,10 +251,11 @@ function renderSharePage(conversation: SyncObject): string {
   const rendered: Array<[number, string, string | null]> = [];
   for (const message of entries) {
     const html = renderMessageText(message);
-    if (html === null && message.quote === null) continue;
+    const cardHtml = renderLinkCard(message.linkCard);
+    if (html === null && cardHtml === null && message.quote === null) continue;
     const quoteHtml =
       message.quote === null ? null : escapeHtml(message.quote.length > 0 ? message.quote : '原消息已删除');
-    rendered.push([message.createdAt, html ?? '', quoteHtml]);
+    rendered.push([message.createdAt, (html ?? '') + (cardHtml ?? ''), quoteHtml]);
   }
   // 日期分组与「HH:mm」全部交给浏览器按访问者本地时区计算，
   // 保证与客户端预览（设备时区）对同一同步版本展示一致。
@@ -267,6 +277,13 @@ function renderSharePage(conversation: SyncObject): string {
   .quote { margin: 0 0 6px; padding: 6px 8px; border-left: 3px solid #d8d8d4; border-radius: 4px; background: #f5f5f2; color: #666; font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .quote:empty { display: none; }
   .text { white-space: pre-wrap; overflow-wrap: break-word; }
+  .text a, .link-url { color: #2f6fdb; text-decoration: underline; }
+  .link-card { display: block; margin-top: 8px; padding: 10px 12px; border: 1px solid #e4e4e0; border-radius: 10px; background: #fbfbf9; color: inherit; text-decoration: none; }
+  .link-card:hover { background: #f3f3ef; }
+  .link-title { display: block; font-weight: 600; overflow-wrap: break-word; }
+  .link-desc { display: -webkit-box; margin-top: 4px; color: #666; font-size: 14px; line-height: 1.5; overflow: hidden; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+  .link-site { display: block; margin-top: 6px; color: #999; font-size: 12px; }
+  .link-url { display: block; margin-top: 2px; font-size: 12px; overflow-wrap: break-word; }
 </style>
 </head>
 <body>
@@ -406,9 +423,37 @@ function pickMessage(
     formatSegments: segments,
     formatId: formats.get(raw.id) ?? null,
     quote: quotes.get(raw.id) ?? null,
+    linkCard: pickLinkCard(raw.linkCard),
     isDeleted: raw.isDeleted as boolean,
     createdAt: raw.createdAt as number,
   };
+}
+
+/** 解析同步载荷里的链接卡片；链接必须是 http/https，否则整张卡片不展示。 */
+function pickLinkCard(value: unknown): LinkCardEntry | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.url !== 'string' || !isHttpUrl(raw.url)) return null;
+  if (typeof raw.title !== 'string' || raw.title.trim().length === 0) return null;
+  return {
+    url: raw.url,
+    title: truncateText(raw.title, 120),
+    siteName: typeof raw.siteName === 'string' ? truncateText(raw.siteName, 60) : '',
+    description: typeof raw.description === 'string' ? truncateText(raw.description, 160) : '',
+  };
+}
+
+function truncateText(text: string, limit: number): string {
+  return text.slice(0, limit).trimEnd();
+}
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 /** 与客户端一致的格式解析：任意未知片段或重复片段都视为无效，按纯文本渲染。 */
@@ -438,13 +483,54 @@ function parseFormat(formatId: string | null): { bold: boolean; italic: boolean;
 
 /** 单条消息正文的 HTML；返回 null 表示没有可展示的文字。 */
 function renderMessageText(message: MessageEntry): string | null {
+  // 正文与卡片链接完全相同时只显示卡片，避免重复一行链接原文。
+  if (message.linkCard !== null && message.currentContent.trim() === message.linkCard.url) return null;
   if (message.formatSegments.length > 0) {
-    const parts = message.formatSegments.map((segment) => applyFormat(escapeHtml(segment.text), parseFormat(segment.formatId)));
+    const parts = message.formatSegments.map((segment) => applyFormat(renderPlainText(segment.text), parseFormat(segment.formatId)));
     if (parts.every((part) => part === '')) return null;
     return parts.join('<br>');
   }
   if (message.currentContent.length === 0) return null;
-  return applyFormat(escapeHtml(message.currentContent), parseFormat(message.formatId));
+  return applyFormat(renderPlainText(message.currentContent), parseFormat(message.formatId));
+}
+
+/** 链接卡片：整块可点击，展示标题、简介、站点与链接地址。 */
+function renderLinkCard(card: LinkCardEntry | null): string | null {
+  if (card === null) return null;
+  const site = card.siteName.trim();
+  const description = card.description.trim();
+  const siteHtml = site.length > 0 ? `<span class="link-site">${escapeHtml(site)}</span>` : '';
+  const descriptionHtml =
+    description.length > 0 ? `<span class="link-desc">${escapeHtml(description)}</span>` : '';
+  return (
+    `<a class="link-card" href="${escapeHtml(card.url)}" target="_blank" rel="noopener noreferrer">` +
+    `<span class="link-title">${escapeHtml(card.title)}</span>` +
+    descriptionHtml +
+    siteHtml +
+    `<span class="link-url">${escapeHtml(card.url)}</span>` +
+    `</a>`
+  );
+}
+
+/** 把纯文本中的 http/https 链接渲染为可点击外链，其余内容保持转义。 */
+function renderPlainText(text: string): string {
+  let result = '';
+  let lastIndex = 0;
+  for (const match of text.matchAll(INLINE_URL)) {
+    const index = match.index ?? 0;
+    const raw = match[0];
+    const url = raw.replace(URL_TRAILING, '');
+    result += escapeHtml(text.slice(lastIndex, index));
+    if (isHttpUrl(url)) {
+      result += `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a>`;
+      result += escapeHtml(raw.slice(url.length));
+    } else {
+      result += escapeHtml(raw);
+    }
+    lastIndex = index + raw.length;
+  }
+  result += escapeHtml(text.slice(lastIndex));
+  return result;
 }
 
 function applyFormat(
@@ -468,3 +554,7 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
+
+const INLINE_URL = /https?:\/\/[^\s<>"']+/gi;
+/** 与应用一致：链接末尾的空白、句读标点与中文标点不计入地址。 */
+const URL_TRAILING = /[\s。，；：！？、）》】」』,.;:!?'"\u4e00-\u9fff]+$/;

@@ -388,6 +388,78 @@ describe('访客页渲染', () => {
     expect(page.body).toContain('-webkit-line-clamp: 2');
     expect(page.body).toContain('<div class="quote"></div>');
   });
+
+  it('链接消息渲染为可点击的标题与正文卡片', async () => {
+    const { ctx, token } = await ready();
+    const payload = conversation('note-8', {
+      title: '链接分享',
+      messages: [
+        {
+          id: 'note-8-m1',
+          role: 'user',
+          rawContent: 'https://117-55-225-216.sslip.io:9443/',
+          currentContent: 'https://117-55-225-216.sslip.io:9443/',
+          contentVersion: 1,
+          createdAt: 1_700_000_000_000,
+          updatedAt: 1_700_000_000_000,
+          isDeleted: false,
+          formatSegments: [],
+          attachments: [],
+          linkCard: {
+            url: 'https://117-55-225-216.sslip.io:9443/',
+            title: '全球早知道｜2026-12-06',
+            siteName: '117-55-225-216.sslip.io',
+            description: '今天的要点都在这里。<b>',
+          },
+        },
+        {
+          id: 'note-8-m2',
+          role: 'user',
+          rawContent: '详见 https://example.com/a。',
+          currentContent: '详见 https://example.com/a。',
+          contentVersion: 1,
+          createdAt: 1_700_000_000_001,
+          updatedAt: 1_700_000_000_001,
+          isDeleted: false,
+          formatSegments: [],
+          attachments: [],
+          // 能通过同步校验但不是合法 http 地址的卡片必须被忽略，不能进入页面。
+          linkCard: { url: 'http://', title: '危险卡片', siteName: '', description: '' },
+        },
+        {
+          id: 'note-8-m3',
+          role: 'user',
+          rawContent: '另一个链接 https://example.com/b。后续',
+          currentContent: '另一个链接 https://example.com/b。后续',
+          contentVersion: 1,
+          createdAt: 1_700_000_000_002,
+          updatedAt: 1_700_000_000_002,
+          isDeleted: false,
+          formatSegments: [],
+          attachments: [],
+        },
+      ],
+    });
+    await putNote(ctx, token, 'note-8', payload);
+    const created = await ctx.app.inject({ method: 'POST', url: '/v1/share/note-8', headers: authHeaders(token) });
+    const link = created.json() as { token: string };
+
+    const page = await ctx.app.inject({ method: 'GET', url: `/share/${link.token}` });
+    expect(page.statusCode, page.body).toBe(200);
+    // 卡片以 JSON 转义形式内嵌，展示标题、简介与可点击链接。
+    expect(page.body).toContain('全球早知道｜2026-12-06');
+    expect(page.body).toContain('今天的要点都在这里。&lt;b&gt;');
+    expect(page.body).toContain(
+      '\\u003ca class=\\"link-card\\" href=\\"https://117-55-225-216.sslip.io:9443/\\"',
+    );
+    expect(page.body).toContain('rel=\\"noopener noreferrer\\"');
+    // 正文与卡片链接相同：链接只出现在卡片的 href 与地址行，不额外渲染原文。
+    expect(page.body.split('https://117-55-225-216.sslip.io:9443/').length - 1).toBe(2);
+    // 非法链接的卡片被忽略，正文中的 http 链接仍按文字展示并转为可点击外链。
+    expect(page.body).not.toContain('危险卡片');
+    expect(page.body).toContain('\\u003ca href=\\"https://example.com/a\\"');
+    expect(page.body).toContain('\\u003ca href=\\"https://example.com/b\\"');
+  });
 });
 
 describe('删除保护', () => {
