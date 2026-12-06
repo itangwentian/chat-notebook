@@ -480,6 +480,8 @@ describe('访客页渲染', () => {
     expect(page.body).not.toContain('危险卡片');
     expect(page.body).toContain('\\u003ca href=\\"https://example.com/a\\"');
     expect(page.body).toContain('\\u003ca href=\\"https://example.com/b\\"');
+    // 正文链接保持可点击，但不再使用下划线样式。
+    expect(page.body).not.toContain('text-decoration: underline');
   });
 });
 

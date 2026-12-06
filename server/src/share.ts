@@ -277,7 +277,8 @@ function renderSharePage(conversation: SyncObject): string {
   .quote { margin: 0 0 6px; padding: 6px 8px; border-left: 3px solid #d8d8d4; border-radius: 4px; background: #f5f5f2; color: #666; font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .quote:empty { display: none; }
   .text { white-space: pre-wrap; overflow-wrap: break-word; }
-  .text a, .link-url { color: #2f6fdb; text-decoration: underline; }
+  .text a, .link-url { color: #2f6fdb; }
+  .text a.link-card { color: inherit; }
   .link-card { display: block; margin-top: 8px; padding: 10px 12px; border: 1px solid #e4e4e0; border-radius: 10px; background: #fbfbf9; color: inherit; text-decoration: none; }
   .link-card:hover { background: #f3f3ef; }
   .link-title { display: block; font-weight: 600; overflow-wrap: break-word; }
