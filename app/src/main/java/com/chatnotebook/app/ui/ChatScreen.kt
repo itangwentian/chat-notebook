@@ -28,7 +28,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -122,6 +121,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -914,32 +914,57 @@ private fun MessageBubble(
         Modifier
     } else {
         Modifier.pointerInput(message.id, swipeEnabled) {
-            detectHorizontalDragGestures(
-                onDragStart = { onHandleReveal(true) },
-                onHorizontalDrag = { change, dragAmount ->
-                    change.consume()
-                    scope.launch {
-                        swipeOffset.snapTo((swipeOffset.value - dragAmount).coerceIn(0f, maxSwipePx))
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val touchSlop = viewConfiguration.touchSlop
+                var captured = false
+                var totalX = 0f
+                var canceled = false
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) break
+                    if (change.isConsumed) {
+                        canceled = true
+                        break
                     }
-                },
-                onDragEnd = {
-                    scope.launch {
-                        if (swipeOffset.value >= maxSwipePx / 2f) {
-                            swipeOffset.animateTo(maxSwipePx)
-                            onHandleReveal(true)
-                        } else {
-                            swipeOffset.animateTo(0f)
-                            onHandleReveal(false)
+                    val dx = change.positionChange().x
+                    var delta = 0f
+                    if (!captured) {
+                        totalX += dx
+                        if (abs(totalX) <= touchSlop) continue
+                        // 未露出按钮时只接管左滑，右滑放行给外层抽屉；已露出时右滑用于收起。
+                        if (totalX > 0f && swipeOffset.value <= 0f) break
+                        captured = true
+                        onHandleReveal(true)
+                        delta = totalX
+                        totalX = 0f
+                    } else {
+                        delta = dx
+                    }
+                    change.consume()
+                    if (delta != 0f) {
+                        scope.launch {
+                            swipeOffset.snapTo(
+                                (swipeOffset.value - delta).coerceIn(0f, maxSwipePx),
+                            )
                         }
                     }
-                },
-                onDragCancel = {
-                    scope.launch {
+                }
+                if (!captured) return@awaitEachGesture
+                scope.launch {
+                    if (canceled) {
+                        swipeOffset.animateTo(0f)
+                        onHandleReveal(false)
+                    } else if (swipeOffset.value >= maxSwipePx / 2f) {
+                        swipeOffset.animateTo(maxSwipePx)
+                        onHandleReveal(true)
+                    } else {
                         swipeOffset.animateTo(0f)
                         onHandleReveal(false)
                     }
-                },
-            )
+                }
+            }
         }
     }
     val format = reactions.firstNotNullOfOrNull { BubbleFormat.fromId(it.emoji) }

@@ -998,6 +998,22 @@ class ChatScreenTest {
     }
 
     @Test
+    fun swipingAssistantBubbleRightFromLeftEdgeOpensDrawer() {
+        val assistant = MessageRecord("m2", "s1", "assistant", "助手回复", createdAt = 2)
+        compose.setContent {
+            MaterialTheme {
+                ChatScreen(state.copy(messages = state.messages + assistant), ChatActions())
+            }
+        }
+
+        compose.onNodeWithTag("message_m2").performTouchInput {
+            swipeRight(startX = 0f, endX = width * 2f)
+        }
+
+        compose.onNodeWithTag("new_chat").assertIsDisplayed()
+    }
+
+    @Test
     fun appendedMessageScrollsIntoViewEvenWhenReadingOlderMessages() {
         val messages = (1..30).map { index ->
             MessageRecord("m$index", "s1", "user", "消息$index", createdAt = index.toLong())

@@ -1,6 +1,8 @@
 package com.chatnotebook.app.ui
 
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -107,13 +109,7 @@ fun SettingsScreen(
             AboutSection(
                 onOpenPrivacy = { legalDocument = LegalDocument.PrivacyPolicy },
                 onOpenAgreement = { legalDocument = LegalDocument.UserAgreement },
-                onOpenWebsite = {
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(OFFICIAL_WEBSITE_URL)))
-                    }.onFailure {
-                        Toast.makeText(context, "无法打开官网", Toast.LENGTH_SHORT).show()
-                    }
-                },
+                onOpenWebsite = { openOfficialWebsite(context) },
             )
         }
     }
@@ -195,5 +191,32 @@ private fun AboutSection(
                 }
             }
         }
+    }
+}
+
+/** 优先交给系统默认浏览器，避免落到不支持下载的内嵌浏览器。 */
+private fun openOfficialWebsite(context: Context) {
+    val uri = Uri.parse(OFFICIAL_WEBSITE_URL)
+    val defaultBrowser = runCatching {
+        context.packageManager.resolveActivity(
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER),
+            PackageManager.MATCH_DEFAULT_ONLY,
+        )?.activityInfo?.packageName
+    }.getOrNull()
+    val browserIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+        addCategory(Intent.CATEGORY_BROWSABLE)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (!defaultBrowser.isNullOrBlank()) setPackage(defaultBrowser)
+    }
+    val opened = runCatching { context.startActivity(browserIntent) }.isSuccess ||
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, uri)
+                    .addCategory(Intent.CATEGORY_BROWSABLE)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.isSuccess
+    if (!opened) {
+        Toast.makeText(context, "无法打开官网", Toast.LENGTH_SHORT).show()
     }
 }
