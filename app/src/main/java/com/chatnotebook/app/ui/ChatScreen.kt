@@ -1027,7 +1027,7 @@ private fun MessageBubble(
         Row(
             modifier = Modifier.fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 4.dp)
-                .then(swipeModifier),
+                .testTag("message_row_${message.id}"),
             horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1053,6 +1053,7 @@ private fun MessageBubble(
                     modifier = Modifier
                         .widthIn(max = 320.dp)
                         .testTag("message_${message.id}")
+                        .then(swipeModifier)
                         .combinedClickable(
                             onClick = {
                                 if (swipeOffset.value > 0f) {

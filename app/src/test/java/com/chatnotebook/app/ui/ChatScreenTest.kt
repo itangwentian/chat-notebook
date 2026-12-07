@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -1551,5 +1552,19 @@ class ChatScreenTest {
 
         compose.onNodeWithTag("drag_handle_m1").assertDoesNotExist()
         compose.onNodeWithText("已选择 1 条").assertIsDisplayed()
+    }
+
+    @Test
+    fun swipingOutsideBubbleButInsideRowDoesNotRevealDragHandle() {
+        compose.setContent {
+            MaterialTheme { ChatScreen(state, ChatActions()) }
+        }
+
+        compose.onNodeWithTag("message_row_m1").performTouchInput {
+            swipe(start = Offset(60f, centerY), end = Offset(2f, centerY))
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("drag_handle_m1").assertDoesNotExist()
     }
 }
