@@ -120,6 +120,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
@@ -915,13 +916,17 @@ private fun MessageBubble(
     } else {
         Modifier.pointerInput(message.id, swipeEnabled) {
             awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
+                // 在 Initial 阶段先于图片等可滚动子节点判定，避免横向滚动抢占排序手势。
+                val down = awaitFirstDown(
+                    requireUnconsumed = false,
+                    pass = PointerEventPass.Initial,
+                )
                 val touchSlop = viewConfiguration.touchSlop
                 var captured = false
                 var totalX = 0f
                 var canceled = false
                 while (true) {
-                    val event = awaitPointerEvent()
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                     if (!change.pressed) break
                     if (change.isConsumed) {

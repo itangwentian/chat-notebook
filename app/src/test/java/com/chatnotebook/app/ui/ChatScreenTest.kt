@@ -1567,4 +1567,20 @@ class ChatScreenTest {
 
         compose.onNodeWithTag("drag_handle_m1").assertDoesNotExist()
     }
+
+    @Test
+    fun swipingOnImageInsideBubbleRevealsDragHandle() {
+        val image = MessageAttachment("img1", "image", "attachments/img1.jpg", "image/jpeg", 3, 0, 1)
+        val withImage = state.messages.single().copy(attachments = listOf(image))
+        compose.setContent {
+            MaterialTheme {
+                ChatScreen(state.copy(messages = listOf(withImage)), ChatActions())
+            }
+        }
+
+        compose.onNodeWithTag("message_image_img1").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("drag_handle_m1").assertExists()
+    }
 }
