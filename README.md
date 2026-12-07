@@ -2,7 +2,7 @@
 
 本地优先的 Android 对话记录、导出与分享应用。日常对话保存在用户自己选择的本地文档目录中，不依赖云端账号，也不需要联网：记录、提醒与导出全部在本机完成；公开分享与云端同步为可选项，默认关闭。
 
-[开源仓库](https://github.com/itangwentian/chat-notebook) · [最新版本 v1.4.8](https://github.com/itangwentian/chat-notebook/releases/latest) · MIT License · Android 8.0（API 26）及以上
+[开源仓库](https://github.com/itangwentian/chat-notebook) · [最新版本 v1.5.0](https://github.com/itangwentian/chat-notebook/releases/latest) · MIT License · Android 8.0（API 26）及以上
 
 设计目标是：数据归用户所有，内容全程在本机处理，导出结果清晰可读、便于留存与分享。
 
@@ -88,7 +88,7 @@
 
 ### 局域网同步
 
-- 两台设备登录同一云端账户后，在同一局域网内通过 mDNS 发现与子网扫描双通道自动发现并互信，无需扫码配对；路由器屏蔽多播时子网扫描仍可生效。连接使用同一账户私钥加密，服务器只同步设备注册表与在线状态。
+- 两台设备登录同一云端账户后，在同一局域网内通过 mDNS 发现与子网扫描双通道自动发现并互信，无需手动设置；路由器屏蔽多播时子网扫描仍可生效。连接使用同一账户私钥加密，服务器只同步设备注册表与在线状态。
 - 两端打开应用时自动交换新增与变更的对话、消息手动顺序、删除标记和缺失附件。
 - 手动顺序随会话同步，两端按本地日期分组并保持相同的同日顺序。
 - 初次同步保留双方已有笔记；并发编辑按并集合并到同一对话，删除优先且不生成冲突副本。
@@ -124,7 +124,7 @@
 
 ## 技术栈
 
-Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.4.8（versionCode 54）。
+Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.5.0（versionCode 56）。
 
 云同步服务端位于 `server/`，使用 Node.js 22、TypeScript、Fastify、better-sqlite3 与 zod，可独立构建和测试，不参与 Android 构建。需求与变更由 OpenSpec 管理。
 
@@ -208,6 +208,7 @@ git push
 
 ## 更新记录
 
+- r50 · 2026-12-07：气泡左滑排序仅在气泡范围内触发，图片区域内左滑同样可露出排序按钮，发布 1.5.0。
 - r49 · 2026-12-06：修复气泡区域左滑手势覆盖右滑，恢复右滑打开侧边栏；设置页「打开官网」改为调用系统浏览器打开，避免被应用内 WebView 拦截。
 - r48 · 2026-12-06：设置页在「隐私政策」「用户协议」旁增加「打开官网」，官网地址集中到配置常量，后续调整只需修改一处。
 - r47 · 2026-12-06：聊天气泡支持左滑露出拖拽按钮，按住可直接上下拖动排序，但仅限同一天内的消息；手动顺序持久化并同步用于导出、分享预览、访客页与两端同步；日期标题按本地日期分组，每天只出现一次；Room 数据库升级到 11。
