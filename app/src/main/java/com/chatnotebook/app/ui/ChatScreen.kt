@@ -903,6 +903,8 @@ private fun MessageBubble(
     val isUser = message.role == "user"
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    // 竖屏沿用 320dp 上限；横屏等宽屏场景按当前屏幕宽度放宽到 61.8%，避免气泡过窄。
+    val maxBubbleWidth = maxOf(320f, LocalConfiguration.current.screenWidthDp * 0.618f).dp
     val maxSwipePx = with(density) { 56.dp.toPx() }
     val swipeOffset = remember(message.id) { Animatable(0f) }
     // 同一时刻只允许一个气泡露出排序按钮；失去露出资格、进入多选或禁用时收起。
@@ -1056,7 +1058,7 @@ private fun MessageBubble(
                         null
                     },
                     modifier = Modifier
-                        .widthIn(max = 320.dp)
+                        .widthIn(max = maxBubbleWidth)
                         .testTag("message_${message.id}")
                         .then(swipeModifier)
                         .combinedClickable(
