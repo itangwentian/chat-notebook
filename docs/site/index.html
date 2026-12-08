@@ -330,7 +330,7 @@ footer{border-top:1px solid var(--line);padding:52px 0 40px;background:var(--pap
     <h1 class="serif reveal">把对话留在<br><em>自己的设备</em>里</h1>
     <p class="lede reveal">聊天笔记是一款 Android 端的对话记录、导出与分享应用。记录、提醒与导出在本机完成，不依赖云端账号；公开分享与云端同步可选，默认关闭。</p>
     <div class="hero-actions reveal">
-      <a class="btn btn-primary" href="https://gitee.com/vetang/chat_notebook_release_apk/raw/releases/v1.5.0/chat_notebook-1.5.0.apk">
+      <a class="btn btn-primary" href="https://gitee.com/vetang/chat_notebook_release_apk/raw/releases/v1.5.1/chat_notebook-1.5.1.apk">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13m0 0 5-5m-5 5-5-5"/><path d="M4 21h16"/></svg>
         下载 Android 版
       </a>
@@ -422,6 +422,8 @@ footer{border-top:1px solid var(--line);padding:52px 0 40px;background:var(--pap
         <p>图片、语音保存在记录目录的 attachments 下，并以 .nomedia 避免进入系统相册。附件按内容 SHA-256 命名，相同内容只存一份。</p>
         <ul>
           <li>图片可保存到相册或转发</li>
+          <li>分享进来的文件显示文件名与类型，点击用系统应用打开</li>
+          <li>应用内添加附件仅提供图片与录音，语音最长 60 秒</li>
           <li>删除对话只清理无人引用的附件</li>
         </ul>
       </article>
@@ -454,6 +456,16 @@ footer{border-top:1px solid var(--line);padding:52px 0 40px;background:var(--pap
           <li>创建身份时生成 12 个英文助记词，可在新设备恢复同一账户</li>
           <li>查看或导出助记词前需通过系统身份验证</li>
           <li>服务端可自行部署，实现位于仓库 server/ 目录</li>
+        </ul>
+      </article>
+
+      <article class="card reveal">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.36a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.64 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.64h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.36 9v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51.99Z"/></svg></div>
+        <h3>设置与关于</h3>
+        <p>设置页集中管理云端同步、局域网同步、应用更新与记录目录；更换目录后按新目录读写笔记与附件。底部关于卡片提供隐私政策、用户协议与「打开官网」，官网通过系统默认浏览器打开。</p>
+        <ul>
+          <li>关于卡片展示当前版本、作者、邮箱与备案号</li>
+          <li>可随时更换记录目录，或暂停两类同步</li>
         </ul>
       </article>
 
@@ -541,9 +553,9 @@ footer{border-top:1px solid var(--line);padding:52px 0 40px;background:var(--pap
         <h2>立即开始记录</h2>
         <p>安装包由项目仓库直接发布，提供 Gitee 直链与 GitHub Releases 两个入口，国内网络建议优先使用 Gitee。应用启动或回到前台时会自动检查新版本，前台期间也会定时复查，发现更新后在侧边栏提示。</p>
         <div class="dl-buttons">
-          <a class="btn btn-primary" href="https://gitee.com/vetang/chat_notebook_release_apk/raw/releases/v1.5.0/chat_notebook-1.5.0.apk">
+          <a class="btn btn-primary" href="https://gitee.com/vetang/chat_notebook_release_apk/raw/releases/v1.5.1/chat_notebook-1.5.1.apk">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13m0 0 5-5m-5 5-5-5"/><path d="M4 21h16"/></svg>
-            下载 APK · 1.5.0
+            下载 APK · 1.5.1
           </a>
           <a class="btn btn-ghost" href="https://github.com/itangwentian/chat-notebook/releases" target="_blank" rel="noopener">
             <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.68-1.28-1.68-1.04-.72.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.04 0 0 .96-.31 3.15 1.18a10.9 10.9 0 0 1 5.74 0c2.18-1.49 3.14-1.18 3.14-1.18.63 1.58.24 2.75.12 3.04.73.81 1.18 1.83 1.18 3.09 0 4.41-2.7 5.39-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5Z"/></svg>
@@ -557,8 +569,8 @@ footer{border-top:1px solid var(--line);padding:52px 0 40px;background:var(--pap
       </div>
       <aside class="dl-side">
         <div class="version-tag"><i></i>当前版本</div>
-        <div class="ver">v1.5.0</div>
-        <div class="date">versionCode 56 · 更新于 2026-12-07</div>
+        <div class="ver">v1.5.1</div>
+        <div class="date">versionCode 57 · 更新于 2026-12-08</div>
         <div class="spec"><span>安装包大小</span><span>约 10.0 MB</span></div>
         <div class="spec"><span>系统要求</span><span>Android 8.0+</span></div>
         <div class="spec"><span>最低 API</span><span>26</span></div>
@@ -649,7 +661,7 @@ footer{border-top:1px solid var(--line);padding:52px 0 40px;background:var(--pap
         </div>
         <div class="foot-col">
           <h4>下载</h4>
-          <a href="https://gitee.com/vetang/chat_notebook_release_apk/raw/releases/v1.5.0/chat_notebook-1.5.0.apk">Gitee 直链（1.5.0）</a>
+          <a href="https://gitee.com/vetang/chat_notebook_release_apk/raw/releases/v1.5.1/chat_notebook-1.5.1.apk">Gitee 直链（1.5.1）</a>
           <a href="https://gitee.com/vetang/chat_notebook_release_apk" target="_blank" rel="noopener">Gitee 发布仓库</a>
         </div>
         <div class="foot-col">
