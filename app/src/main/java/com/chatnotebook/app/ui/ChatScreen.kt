@@ -620,17 +620,16 @@ private fun MessageList(
         }
     }
 
-    // 末条气泡可能高于视口：scrollToItem 只能对齐到该气泡顶部，需继续滚动直到真正贴底。
+    // 末条气泡可能高于视口：scrollToItem 只能对齐到该气泡顶部，需再补足剩余距离，一次性贴底。
     suspend fun scrollListToBottom(animated: Boolean) {
         if (listCount == 0) return
         val lastIndex = (listCount - 1).coerceAtLeast(0)
         if (animated) listState.animateScrollToItem(lastIndex) else listState.scrollToItem(lastIndex)
-        var guard = 0
-        while (listState.canScrollForward && guard++ < 32) {
-            val viewport = listState.layoutInfo.viewportSize.height
-            if (viewport <= 0) break
-            if (animated) listState.animateScrollBy(viewport.toFloat()) else listState.scrollBy(viewport.toFloat())
-        }
+        val info = listState.layoutInfo
+        val lastItem = info.visibleItemsInfo.lastOrNull() ?: return
+        val remaining = lastItem.offset + lastItem.size - info.viewportEndOffset
+        if (remaining <= 0) return
+        if (animated) listState.animateScrollBy(remaining.toFloat()) else listState.scrollBy(remaining.toFloat())
     }
 
     LaunchedEffect(state.activeSessionId, state.scrollSignal, listCount) {
@@ -651,7 +650,8 @@ private fun MessageList(
             if (target != null) {
                 listState.animateScrollToItem(target.coerceIn(0, listCount - 1))
             } else {
-                scrollListToBottom(animated = true)
+                // 打开或切换会话时直接贴底，避免超高末条气泡出现多段滚动动画。
+                scrollListToBottom(animated = !switched)
             }
         }
     }

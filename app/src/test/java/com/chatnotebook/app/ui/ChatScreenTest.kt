@@ -101,7 +101,7 @@ class ChatScreenTest {
     }
 
     @Test
-    fun openingChatScrollsTallLastBubbleToBottom() {
+    fun openingChatLandsAtBottomImmediatelyForTallLastBubble() {
         val longText = (1..120).joinToString("\n") { "第 $it 行" }
         val tall = state.copy(
             messages = listOf(
@@ -109,14 +109,16 @@ class ChatScreenTest {
                 MessageRecord("m2", "s1", "assistant", longText, createdAt = 1_700_000_100_000),
             ),
         )
+        // 手动推进时钟：若打开时依赖逐段滚动动画，少量帧内不可能已经贴底。
+        compose.mainClock.autoAdvance = false
         compose.setContent {
             MaterialTheme { ChatScreen(tall, ChatActions()) }
         }
-        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(64)
 
         val root = compose.onRoot().getUnclippedBoundsInRoot()
         val bubble = compose.onNodeWithTag("message_m2").getUnclippedBoundsInRoot()
-        assertTrue("超高气泡应滚动至底部，顶部已移出视口", bubble.top < root.top)
+        assertTrue("超高气泡应直接贴底，顶部已移出视口", bubble.top < root.top)
         assertTrue("超高气泡底部应完整显示在视口内", bubble.bottom < root.bottom)
     }
 
