@@ -1,9 +1,13 @@
 package com.chatnotebook.app.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -132,6 +136,9 @@ class SettingsScreenTest {
         compose.setContent {
             MaterialTheme {
                 SettingsScreen(
+                    cloudContent = {
+                        Text("云端同步", modifier = Modifier.testTag("cloud_probe"))
+                    },
                     updateContent = {
                         UpdatePanel(checker = { AppUpdate("1.1.6", "https://example.com/app.apk", 1024) })
                     },
@@ -142,5 +149,9 @@ class SettingsScreenTest {
         compose.onNodeWithText("发现新版本 1.1.6").assertIsDisplayed()
         compose.onNodeWithTag("update_install").assertIsDisplayed()
         compose.onNodeWithText("点击更新").assertIsDisplayed()
+        // 有可更新版本时，更新内容需置顶展示在其它设置内容之前。
+        val updateTop = compose.onNodeWithTag("update_section").getUnclippedBoundsInRoot().top
+        val cloudTop = compose.onNodeWithTag("cloud_probe").getUnclippedBoundsInRoot().top
+        assertTrue("更新内容应位于设置页最上方", updateTop < cloudTop)
     }
 }

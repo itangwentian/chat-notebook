@@ -2,7 +2,7 @@
 
 本地优先的 Android 对话记录、导出与分享应用。日常对话保存在用户自己选择的本地文档目录中，不依赖云端账号，也不需要联网：记录、提醒与导出全部在本机完成；公开分享与云端同步为可选项，默认关闭。
 
-[开源仓库](https://github.com/itangwentian/chat-notebook) · [最新版本 v1.5.3](https://github.com/itangwentian/chat-notebook/releases/latest) · MIT License · Android 8.0（API 26）及以上
+[开源仓库](https://github.com/itangwentian/chat-notebook) · [最新版本 v1.5.4](https://github.com/itangwentian/chat-notebook/releases/latest) · MIT License · Android 8.0（API 26）及以上
 
 设计目标是：数据归用户所有，内容全程在本机处理，导出结果清晰可读、便于留存与分享。
 
@@ -85,7 +85,7 @@
 ### 应用更新
 
 - 每次启动进入主界面后，在后台静默检查 GitHub 与 Gitee 的最新版本；应用长期停留前台时会定期复查，连续失败会延后重试，不弹窗打断记录。发现新版本时左侧侧边栏的「设置」齿轮变为红色，并在文字右下角显示小号「有新版本」标记。
-- 设置页可手动检查更新；存在新版本时显示下载入口，下载完成后调起系统安装，主下载地址失败时可切换另一来源。
+- 设置页可手动检查更新；存在新版本时显示下载入口并置顶于设置页最上方，下载完成后调起系统安装，主下载地址失败时可切换另一来源。
 - 更新检查在用户同意隐私政策后才发起，没有新版本或来源不可达时界面保持原有样式。
 
 ### 局域网同步
@@ -131,7 +131,7 @@
 
 ## 技术栈
 
-Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.5.3（versionCode 59）。
+Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.5.4（versionCode 60）。
 
 云同步服务端位于 `server/`，使用 Node.js 22、TypeScript、Fastify、better-sqlite3 与 zod，可独立构建和测试，不参与 Android 构建。需求与变更由 OpenSpec 管理。
 
@@ -215,6 +215,7 @@ git push
 
 ## 更新记录
 
+- r54 · 2026-12-09：有可更新版本时，更新入口置顶显示在设置页最上方，发布 1.5.4。
 - r53 · 2026-12-09：打开或切换会话时直接贴底，超高末条气泡不再需要分段滚动，发布 1.5.3。
 - r52 · 2026-12-09：修复末条气泡高于视口时打开对话无法自动滚动到底部的问题，发布 1.5.2。
 - r51 · 2026-12-08：横屏等宽屏场景下气泡最大宽度按当前屏幕宽度的 61.8% 放宽，竖屏仍保持 320dp，发布 1.5.1。

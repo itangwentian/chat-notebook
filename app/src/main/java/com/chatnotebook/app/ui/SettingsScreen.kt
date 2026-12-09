@@ -102,10 +102,11 @@ fun SettingsScreen(
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()),
         ) {
+            // 有可更新版本时置顶展示，无更新时该内容不渲染。
+            updateContent()
             cloudContent()
             syncContent()
             storageContent()
-            updateContent()
             AboutSection(
                 onOpenPrivacy = { legalDocument = LegalDocument.PrivacyPolicy },
                 onOpenAgreement = { legalDocument = LegalDocument.UserAgreement },
