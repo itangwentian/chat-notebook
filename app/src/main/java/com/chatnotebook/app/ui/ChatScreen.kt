@@ -25,6 +25,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -619,6 +620,19 @@ private fun MessageList(
         }
     }
 
+    // 末条气泡可能高于视口：scrollToItem 只能对齐到该气泡顶部，需继续滚动直到真正贴底。
+    suspend fun scrollListToBottom(animated: Boolean) {
+        if (listCount == 0) return
+        val lastIndex = (listCount - 1).coerceAtLeast(0)
+        if (animated) listState.animateScrollToItem(lastIndex) else listState.scrollToItem(lastIndex)
+        var guard = 0
+        while (listState.canScrollForward && guard++ < 32) {
+            val viewport = listState.layoutInfo.viewportSize.height
+            if (viewport <= 0) break
+            if (animated) listState.animateScrollBy(viewport.toFloat()) else listState.scrollBy(viewport.toFloat())
+        }
+    }
+
     LaunchedEffect(state.activeSessionId, state.scrollSignal, listCount) {
         if (listCount == 0) {
             previousItemCount = 0
@@ -634,7 +648,11 @@ private fun MessageList(
             val target = state.scrollTargetId?.let { id ->
                 itemIndexOf(ordered, id, state.reminderSuggestions, zone)
             }
-            listState.animateScrollToItem((target ?: listCount - 1).coerceIn(0, listCount - 1))
+            if (target != null) {
+                listState.animateScrollToItem(target.coerceIn(0, listCount - 1))
+            } else {
+                scrollListToBottom(animated = true)
+            }
         }
     }
 
@@ -646,7 +664,7 @@ private fun MessageList(
         val index = itemIndexOf(ordered, id, state.reminderSuggestions, zone) ?: return@LaunchedEffect
         val visible = listState.layoutInfo.visibleItemsInfo
         if (visible.isNotEmpty() && visible.last().index == index) {
-            listState.animateScrollToItem(listCount - 1)
+            scrollListToBottom(animated = true)
         }
     }
     var atBottomBeforeIme by remember { mutableStateOf(true) }
@@ -656,7 +674,7 @@ private fun MessageList(
     // 键盘弹出动画期间，输入法高度每帧变化都会触发一次贴底；动画结束后不再干预，手动滚动不会被拉回。
     LaunchedEffect(imeBottom) {
         if (imeBottom > 0 && itemCount > 0 && atBottomBeforeIme) {
-            listState.scrollToItem(listCount - 1)
+            scrollListToBottom(animated = false)
         }
     }
 

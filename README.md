@@ -2,7 +2,7 @@
 
 本地优先的 Android 对话记录、导出与分享应用。日常对话保存在用户自己选择的本地文档目录中，不依赖云端账号，也不需要联网：记录、提醒与导出全部在本机完成；公开分享与云端同步为可选项，默认关闭。
 
-[开源仓库](https://github.com/itangwentian/chat-notebook) · [最新版本 v1.5.1](https://github.com/itangwentian/chat-notebook/releases/latest) · MIT License · Android 8.0（API 26）及以上
+[开源仓库](https://github.com/itangwentian/chat-notebook) · [最新版本 v1.5.2](https://github.com/itangwentian/chat-notebook/releases/latest) · MIT License · Android 8.0（API 26）及以上
 
 设计目标是：数据归用户所有，内容全程在本机处理，导出结果清晰可读、便于留存与分享。
 
@@ -131,7 +131,7 @@
 
 ## 技术栈
 
-Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.5.1（versionCode 57）。
+Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.5.2（versionCode 58）。
 
 云同步服务端位于 `server/`，使用 Node.js 22、TypeScript、Fastify、better-sqlite3 与 zod，可独立构建和测试，不参与 Android 构建。需求与变更由 OpenSpec 管理。
 
@@ -215,6 +215,7 @@ git push
 
 ## 更新记录
 
+- r52 · 2026-12-09：修复末条气泡高于视口时打开对话无法自动滚动到底部的问题，发布 1.5.2。
 - r51 · 2026-12-08：横屏等宽屏场景下气泡最大宽度按当前屏幕宽度的 61.8% 放宽，竖屏仍保持 320dp，发布 1.5.1。
 - r50 · 2026-12-07：气泡左滑排序仅在气泡范围内触发，图片区域内左滑同样可露出排序按钮，发布 1.5.0。
 - r49 · 2026-12-06：修复气泡区域左滑手势覆盖右滑，恢复右滑打开侧边栏；设置页「打开官网」改为调用系统浏览器打开，避免被应用内 WebView 拦截。

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -97,6 +98,26 @@ class ChatScreenTest {
         compose.onNodeWithTag("image_button").assertIsEnabled()
         compose.onNodeWithTag("send_button").assertDoesNotExist()
         compose.onNodeWithTag("composer").assertIsDisplayed()
+    }
+
+    @Test
+    fun openingChatScrollsTallLastBubbleToBottom() {
+        val longText = (1..120).joinToString("\n") { "第 $it 行" }
+        val tall = state.copy(
+            messages = listOf(
+                MessageRecord("m1", "s1", "user", "今天要买牛奶", createdAt = 1_700_000_000_000),
+                MessageRecord("m2", "s1", "assistant", longText, createdAt = 1_700_000_100_000),
+            ),
+        )
+        compose.setContent {
+            MaterialTheme { ChatScreen(tall, ChatActions()) }
+        }
+        compose.waitForIdle()
+
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        val bubble = compose.onNodeWithTag("message_m2").getUnclippedBoundsInRoot()
+        assertTrue("超高气泡应滚动至底部，顶部已移出视口", bubble.top < root.top)
+        assertTrue("超高气泡底部应完整显示在视口内", bubble.bottom < root.bottom)
     }
 
     @Test
