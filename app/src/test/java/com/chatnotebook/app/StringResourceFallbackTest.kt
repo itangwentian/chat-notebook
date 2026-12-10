@@ -1,5 +1,6 @@
 package com.chatnotebook.app
 
+import com.chatnotebook.app.data.AndroidAppStrings
 import com.chatnotebook.app.data.LocalizationLanguage
 import com.chatnotebook.app.data.LocalizedFormats
 import java.util.Locale
@@ -39,5 +40,16 @@ class StringResourceFallbackTest {
         assertEquals("Chat Notes", context.getString(R.string.app_name))
         assertEquals(Locale.FRENCH.language, context.resources.configuration.locales[0].language)
         assertEquals(LocalizationLanguage.English, LocalizedFormats.languageOf(Locale.FRENCH))
+    }
+
+    /** 无参取格式模板时返回原文，避免 String.format 缺参崩溃导致目录初始化失败。 */
+    @Test
+    @Config(qualifiers = "en")
+    fun `format template is returned verbatim without arguments`() {
+        val context = RuntimeEnvironment.getApplication()
+        val strings = AndroidAppStrings(context)
+        assertEquals("%1\$s: %2\$s", strings.get(R.string.merged_assistant_segment))
+        assertEquals("%1\$d messages", strings.get(R.string.document_message_count))
+        assertEquals("3 messages", strings.get(R.string.document_message_count, 3))
     }
 }
