@@ -543,7 +543,7 @@
     const distributions = $('distributions');
     distributions.replaceChildren(
       renderDistribution('App 版本分布', distribution(accounts, 'appVersion')),
-      renderDistribution('设备型号分布', distribution(accounts, 'deviceModel')),
+      renderDistribution('设备分布', distribution(accounts, 'deviceName')),
       renderDistribution('平台分布', distribution(accounts, 'platform'))
     );
 
