@@ -56,6 +56,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    // 仅保留支持的三语资源，减少包体中第三方库的其余语言资源，控制安装包体积。
+    androidResources {
+        localeFilters += setOf("en", "zh", "ja")
+    }
     buildFeatures {
         compose = true
         buildConfig = true
