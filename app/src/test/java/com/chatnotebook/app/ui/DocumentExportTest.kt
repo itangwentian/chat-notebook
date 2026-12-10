@@ -2,6 +2,7 @@ package com.chatnotebook.app.ui
 
 import android.graphics.Bitmap
 import android.net.Uri
+import com.chatnotebook.app.data.AndroidAppStrings
 import com.chatnotebook.app.data.DocumentBlock
 import com.chatnotebook.app.data.MessageAttachment
 import java.io.File
@@ -85,6 +86,66 @@ class DocumentExportTest {
 
         assertTrue(result.isSuccess)
         assertEquals("# 工作\n\n『06:13』看文字", target.readText())
+    }
+
+    @Test @Config(qualifiers = "en-rUS")
+    fun englishExportUsesLocalizedLabelsFileNameAndImageAlt() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val strings = AndroidAppStrings(app)
+        assertEquals("Export MD", strings.get(DocumentExportFormat.Markdown.labelRes))
+        assertEquals("Export PNG", strings.get(DocumentExportFormat.Png.labelRes))
+        assertEquals(
+            "Chat digest-19700101-0800.md",
+            DocumentExporter.defaultFileName(
+                "   ",
+                DocumentExportFormat.Markdown,
+                0L,
+                fallbackTitle = strings.get(com.chatnotebook.app.R.string.document_default_title),
+            ),
+        )
+
+        val source = imageFile()
+        val target = folder.newFile("english.md")
+        val result = DocumentExporter.export(
+            context(),
+            Uri.fromFile(target),
+            DocumentExportFormat.Markdown,
+            content = "# Work",
+            blocks = listOf(
+                DocumentBlock.Text("# Work"),
+                DocumentBlock.Images("m1", listOf(attachment)),
+            ),
+            attachmentUri = { Uri.fromFile(source) },
+        )
+
+        assertTrue(result.isSuccess)
+        val text = target.readText()
+        assertTrue(text, text.contains("![Image](data:image/"))
+        assertTrue(text, text.none { it.code in 0x4E00..0x9FFF })
+    }
+
+    @Test @Config(qualifiers = "ja-rJP")
+    fun japaneseExportUsesLocalizedLabelsAndImageAlt() = runBlocking {
+        val strings = AndroidAppStrings(RuntimeEnvironment.getApplication())
+        assertEquals("MD を書き出し", strings.get(DocumentExportFormat.Markdown.labelRes))
+        assertEquals("PNG を書き出し", strings.get(DocumentExportFormat.Png.labelRes))
+
+        val source = imageFile()
+        val target = folder.newFile("japanese.md")
+        val result = DocumentExporter.export(
+            context(),
+            Uri.fromFile(target),
+            DocumentExportFormat.Markdown,
+            content = "# 仕事",
+            blocks = listOf(
+                DocumentBlock.Text("# 仕事"),
+                DocumentBlock.Images("m1", listOf(attachment)),
+            ),
+            attachmentUri = { Uri.fromFile(source) },
+        )
+
+        assertTrue(result.isSuccess)
+        assertTrue(target.readText().contains("![画像](data:image/"))
     }
 
     @Test fun pngExportWithImageProducesPng() = runBlocking {

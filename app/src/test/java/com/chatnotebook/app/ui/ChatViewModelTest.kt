@@ -1,6 +1,8 @@
 package com.chatnotebook.app.ui
 
 import android.net.Uri
+import com.chatnotebook.app.data.AndroidAppStrings
+import com.chatnotebook.app.data.AppStrings
 import com.chatnotebook.app.data.BubbleFormat
 import com.chatnotebook.app.data.ChatRepository
 import com.chatnotebook.app.data.EditRecord
@@ -51,6 +53,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -58,12 +61,14 @@ import org.robolectric.annotation.Config
 @Config(sdk = [26])
 class ChatViewModelTest {
     private lateinit var repository: FakeChatRepository
+    private lateinit var strings: AppStrings
     private lateinit var model: ChatViewModel
 
     @Before fun setup() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         repository = FakeChatRepository()
-        model = ChatViewModel(repository)
+        strings = AndroidAppStrings(RuntimeEnvironment.getApplication())
+        model = ChatViewModel(repository, strings)
     }
 
     @After fun tearDown() {
@@ -414,7 +419,7 @@ class ChatViewModelTest {
         repository.cachedShared = setOf(id)
         repository.shareState[id] = ShareLinkStatus("t1", "https://share.example/t1", enabled = true, sessionSynced = true)
 
-        val restarted = ChatViewModel(repository)
+        val restarted = ChatViewModel(repository, strings)
 
         assertEquals(setOf(id), restarted.uiState.value.sharedSessionIds)
     }
@@ -527,7 +532,7 @@ class ChatViewModelTest {
     @Test fun typedLinkBecomesCard() = runTest {
         val card = LinkCardRecord("https://example.com/a", "示例文章", "example.com")
         val preview = FakeLinkPreview(card)
-        val linked = ChatViewModel(repository, preview)
+        val linked = ChatViewModel(repository, strings, preview)
         linked.createSession()
         linked.updateInput(card.url)
 
@@ -542,7 +547,7 @@ class ChatViewModelTest {
 
     @Test fun typedLinkKeepsRawTextWhenPreviewFails() = runTest {
         val preview = FakeLinkPreview(null)
-        val linked = ChatViewModel(repository, preview)
+        val linked = ChatViewModel(repository, strings, preview)
         linked.createSession()
         linked.updateInput("https://example.com/a")
 
@@ -557,7 +562,7 @@ class ChatViewModelTest {
     @Test fun linkPreviewDoesNotBlockSendingAndUpdatesSameMessage() = runTest {
         val card = LinkCardRecord("https://example.com/a", "示例文章", "example.com")
         val preview = GatedLinkPreview(card)
-        val linked = ChatViewModel(repository, preview)
+        val linked = ChatViewModel(repository, strings, preview)
         linked.createSession()
         linked.updateInput(card.url)
 
@@ -580,7 +585,7 @@ class ChatViewModelTest {
 
     @Test fun editingLinkRefetchesOnlyWhenLinkChanges() = runTest {
         val preview = UrlLinkPreview()
-        val linked = ChatViewModel(repository, preview)
+        val linked = ChatViewModel(repository, strings, preview)
         linked.createSession()
         linked.updateInput("https://example.com/a")
         linked.send()
@@ -611,7 +616,7 @@ class ChatViewModelTest {
 
     @Test fun displayingMessagesDoesNotFetchLinkPreview() = runTest {
         val preview = UrlLinkPreview()
-        val linked = ChatViewModel(repository, preview)
+        val linked = ChatViewModel(repository, strings, preview)
         linked.createSession()
         val firstSession = linked.uiState.value.activeSessionId!!
         linked.updateInput("https://example.com/a")
@@ -911,7 +916,7 @@ class ChatViewModelTest {
 
         model.requestMessageReminder(message)
         model.saveReminder(future)
-        assertEquals("提醒已设置", model.uiState.value.notice)
+        assertEquals("提醒已设置，将在设定时间通知你", model.uiState.value.notice)
         assertNull(model.uiState.value.reminderTarget)
         assertNull(model.uiState.value.reminderPermission)
 
@@ -1065,7 +1070,7 @@ class ChatViewModelTest {
         repository.directoryReady.value = false
         repository.restoreResult = true
         repository.restoreGate = CompletableDeferred()
-        val restoring = ChatViewModel(repository)
+        val restoring = ChatViewModel(repository, strings)
 
         assertTrue(restoring.uiState.value.restoringDirectory)
         assertFalse(restoring.uiState.value.directoryReady)
@@ -1394,7 +1399,7 @@ class ChatViewModelTest {
     @Test fun sharedLinkBecomesCardWithFetchedTitle() = runTest {
         val card = LinkCardRecord("https://example.com/a", "示例文章", "example.com")
         val preview = FakeLinkPreview(card)
-        val linked = ChatViewModel(repository, preview)
+        val linked = ChatViewModel(repository, strings, preview)
         linked.createSession()
 
         linked.receiveShare(card.url, emptyList())
@@ -1411,7 +1416,7 @@ class ChatViewModelTest {
     @Test fun textWithLinkBecomesCardAndKeepsExplanation() = runTest {
         val card = LinkCardRecord("https://example.com/a", "示例", "example.com")
         val preview = FakeLinkPreview(card)
-        val linked = ChatViewModel(repository, preview)
+        val linked = ChatViewModel(repository, strings, preview)
         linked.createSession()
 
         linked.receiveShare("看这个 https://example.com/a", emptyList())
@@ -1429,7 +1434,7 @@ class ChatViewModelTest {
         val url = "https://117-55-225-216.sslip.io:9443/"
         val card = LinkCardRecord(url, "全球早知道｜2026-12-06", "117-55-225-216.sslip.io")
         val preview = FakeLinkPreview(card)
-        val linked = ChatViewModel(repository, preview)
+        val linked = ChatViewModel(repository, strings, preview)
         linked.createSession()
 
         linked.receiveShare(url, listOf(Uri.parse("content://media/cover")))
@@ -1464,7 +1469,7 @@ class ChatViewModelTest {
         repository.sessionState.value = listOf(
             SessionRecord("s1", "旧对话", createdAt = 1, updatedAt = 1, lastOpenedAt = 5),
         )
-        val restoring = ChatViewModel(repository)
+        val restoring = ChatViewModel(repository, strings)
         assertTrue(restoring.uiState.value.restoringDirectory)
 
         restoring.receiveShare("恢复后分享", emptyList())
@@ -1563,6 +1568,72 @@ class ChatViewModelTest {
 
         assertEquals(listOf("b", "a"), model.uiState.value.messages.dropLast(1).map { it.id })
         assertEquals("新消息", model.uiState.value.messages.last().rawContent)
+    }
+
+    @Test fun chineseQualifiersShowChineseAttachmentCleanupMessage() = runTest {
+        model.createSession()
+        val session = model.uiState.value.sessions.single()
+        model.createSession()
+        repository.cleanupError = SessionAttachmentCleanupException(
+            mapOf("attachments/locked.jpg" to IOException("Attachment file is read-only")),
+        )
+
+        model.requestDelete(session)
+        model.confirmDelete()
+
+        assertEquals("对话已删除，1 个附件清理失败", model.uiState.value.notice)
+    }
+
+    @Test @Config(qualifiers = "en-rUS")
+    fun englishQualifiersShowEnglishAttachmentCleanupMessage() = runTest {
+        model.createSession()
+        val session = model.uiState.value.sessions.single()
+        model.createSession()
+        repository.cleanupError = SessionAttachmentCleanupException(
+            mapOf("attachments/locked.jpg" to IOException("Attachment file is read-only")),
+        )
+
+        model.requestDelete(session)
+        model.confirmDelete()
+
+        val notice = model.uiState.value.notice.orEmpty()
+        assertTrue(notice, notice.contains("attachments could not be cleaned up"))
+        assertFalse(notice, notice.any { it.code in 0x4E00..0x9FFF })
+    }
+
+    @Test @Config(qualifiers = "ja-rJP")
+    fun japaneseQualifiersShowJapaneseAttachmentCleanupMessage() = runTest {
+        model.createSession()
+        val session = model.uiState.value.sessions.single()
+        model.createSession()
+        repository.cleanupError = SessionAttachmentCleanupException(
+            mapOf("attachments/locked.jpg" to IOException("Attachment file is read-only")),
+        )
+
+        model.requestDelete(session)
+        model.confirmDelete()
+
+        val notice = model.uiState.value.notice.orEmpty()
+        assertTrue(notice, notice.contains("添付ファイル"))
+        assertFalse(notice, notice.contains("附件清理失败"))
+    }
+
+    @Test @Config(qualifiers = "en-rUS")
+    fun englishQualifiersResolveUserMessageExceptionInsteadOfRawText() = runTest {
+        model.createSession()
+        val sessionId = model.uiState.value.activeSessionId!!
+        repository.sendError = com.chatnotebook.app.data.UserMessageException(
+            com.chatnotebook.app.R.string.directory_required_plain,
+        )
+
+        model.receiveShare("shared text", emptyList())
+        advanceUntilIdle()
+        model.confirmShareTarget(sessionId)
+        advanceUntilIdle()
+
+        val notice = model.uiState.value.notice.orEmpty()
+        assertTrue(notice, notice.contains("Choose a records directory first"))
+        assertFalse(notice, notice.any { it.code in 0x4E00..0x9FFF })
     }
 }
 

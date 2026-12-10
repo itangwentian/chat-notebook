@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Records directory -->
+    <string name="settings_storage_title">Records directory</string>
+    <string name="settings_storage_hint">Notes and attachments are saved in the folder you choose on this device.</string>
+    <string name="settings_change_directory">Change records directory</string>
+
+    <!-- About -->
+    <string name="settings_wechat_qr">WeChat QR code</string>
+    <string name="settings_version">Version %1$s</string>
+    <string name="settings_author">Author: Tang Wentian</string>
+    <string name="settings_email">Email: v-vetang@qq.com</string>
+    <string name="settings_icp">ICP number: %1$s</string>
+    <string name="settings_privacy_policy">Privacy policy</string>
+    <string name="settings_user_agreement">User agreement</string>
+    <string name="settings_open_website">Open website</string>
+    <string name="settings_open_website_failed">Unable to open the website</string>
+
+    <!-- Cloud sync -->
+    <string name="settings_cloud_title">Cloud sync</string>
+    <string name="settings_cloud_identity_created">Cloud identity created. Write down the 12 mnemonic words and store them offline.</string>
+    <string name="settings_cloud_identity_restored">Cloud identity restored and signed in</string>
+    <string name="settings_cloud_identity_restored_login_failed">Identity restored, but sign-in failed: %1$s. You can sign in manually later.</string>
+    <string name="settings_cloud_import_failed">Import failed: %1$s</string>
+    <string name="settings_cloud_import_default_error">Incorrect mnemonic</string>
+    <string name="settings_cloud_logged_in">Signed in to cloud</string>
+    <string name="settings_cloud_device_removed">Device removed</string>
+    <string name="settings_cloud_account_deleted">Cloud account deleted. Local notes are kept.</string>
+    <string name="settings_cloud_processing">Processing…</string>
+
+    <string name="settings_cloud_create_dialog_title">Create cloud identity?</string>
+    <string name="settings_cloud_create_dialog_message">A 12-word English mnemonic will be generated, and a P-256 key unique to this device will be derived from it. The mnemonic is the only way to recover the account. Write it down in order and keep it offline. If it is lost, the account cannot be recovered, but local notes and attachments are unaffected.</string>
+    <string name="settings_cloud_create_identity_action">Create identity</string>
+
+    <string name="settings_cloud_logout_dialog_title">Sign out of the cloud?</string>
+    <string name="settings_cloud_logout_dialog_message">The local token will be cleared and automatic sync will stop. Local notes and your cloud identity are kept, and you can sign in again at any time.</string>
+    <string name="settings_cloud_logout_action">Sign out</string>
+
+    <string name="settings_cloud_forget_dialog_title">Remove local cloud identity?</string>
+    <string name="settings_cloud_forget_dialog_message">This deletes the private key, mnemonic, and token stored on this device. If you have not written down the mnemonic, you will permanently lose access to this cloud account, but notes already synced to the cloud will not be deleted. Local notes and attachments are unaffected and remain available offline.</string>
+    <string name="settings_cloud_forget_action">Remove identity</string>
+
+    <string name="settings_cloud_delete_dialog_title">Delete cloud account?</string>
+    <string name="settings_cloud_delete_dialog_message">You will sign the challenge again and all notes and signed-in devices on the server will be deleted. Local notes are kept, but this cannot be undone.</string>
+    <string name="settings_cloud_delete_action">Delete cloud account</string>
+
+    <string name="settings_cloud_revoke_current_title">Clean up old sign-ins?</string>
+    <string name="settings_cloud_revoke_device_title">Sign out this device?</string>
+    <string name="settings_cloud_revoke_current_message">This immediately revokes %2$d old sign-in sessions for “%1$s” and keeps the current session.</string>
+    <string name="settings_cloud_revoke_device_message">This immediately revokes %2$d sign-in sessions for “%1$s”. This cannot be undone.</string>
+    <string name="settings_cloud_revoke_current_action">Clean up old sign-ins</string>
+    <string name="settings_cloud_revoke_device_action">Sign out this device</string>
+
+    <string name="settings_cloud_remove_dialog_title">Remove device?</string>
+    <string name="settings_cloud_remove_dialog_message">“%1$s” will be removed from the cloud device list and all of its sign-in sessions will be revoked. LAN sync on that device relies on the same private key, so it may still sync with you over the LAN after removal.</string>
+    <string name="settings_cloud_remove_action">Remove device</string>
+
+    <string name="settings_cloud_notice_text">Cloud sync saves note text to the server for multi-device sync. Only text is synced; images and voice are not uploaded. Once enabled, notes sync automatically on save and are reconciled once a minute.</string>
+    <string name="settings_cloud_notice_privacy">Accounts are identified by a key generated on this device, with no email or password. The private key is stored only on this device. If the 12 mnemonic words and private key are lost, the cloud account cannot be recovered, but local notes and attachments are unaffected. You are responsible for the security of local data.</string>
+    <string name="settings_cloud_accept_notice">Understand and enable</string>
+    <string name="settings_cloud_decline_notice">Not now</string>
+
+    <string name="settings_cloud_no_identity_hint">No cloud identity yet. After creation, a key pair that belongs only to you will be generated, and you can sign in to the same account on multiple devices.</string>
+    <string name="settings_cloud_create_identity">Create new identity</string>
+    <string name="settings_cloud_import_mnemonic">Import mnemonic</string>
+
+    <string name="settings_cloud_logged_out_hint">Identity created but not signed in to the cloud. Sign in to sync notes.</string>
+    <string name="settings_cloud_login">Sign in to cloud</string>
+    <string name="settings_cloud_view_mnemonic">View mnemonic</string>
+    <string name="settings_cloud_forget_identity">Remove local identity</string>
+    <string name="settings_cloud_legacy_mnemonic_notice">This identity was created before the mnemonic feature, so its mnemonic cannot be viewed or exported. After switching devices or clearing local data, this cloud account cannot be recovered.</string>
+
+    <string name="settings_cloud_last_success">Last synced %1$s</string>
+    <string name="settings_cloud_retry_at">Retry expected %1$s</string>
+    <string name="settings_cloud_usage">Cloud usage %1$s / %2$s</string>
+    <string name="settings_cloud_active_devices">%1$d active devices</string>
+    <string name="settings_cloud_active_devices_online">%1$d / %2$d active devices</string>
+    <string name="settings_sync_now">Sync now</string>
+    <string name="settings_resume_sync">Resume sync</string>
+    <string name="settings_pause_sync">Pause sync</string>
+    <string name="settings_cloud_refresh_usage">Refresh usage</string>
+    <string name="settings_cloud_logged_in_devices">Signed-in devices</string>
+    <string name="settings_cloud_current_device_suffix"> (current device)</string>
+    <string name="settings_cloud_device_online">Online · Last active %1$s</string>
+    <string name="settings_cloud_device_offline">Offline · Last active %1$s</string>
+    <string name="settings_cloud_last_active">Last active %1$s</string>
+    <string name="settings_cloud_no_devices">No device list available</string>
+    <string name="settings_cloud_unknown_device">Unknown device</string>
+
+    <string name="settings_cloud_status_off">Cloud sync is off</string>
+    <string name="settings_cloud_status_waiting">Waiting to sync</string>
+    <string name="settings_cloud_status_syncing">Syncing…</string>
+    <string name="settings_cloud_status_waiting_retry">Waiting to retry</string>
+    <string name="settings_cloud_status_paused">Cloud sync paused</string>
+    <string name="settings_cloud_status_needs_login">Sign-in required</string>
+
+    <string name="settings_cloud_import_dialog_hint">Enter or paste 12 English words separated by spaces or line breaks. Importing replaces the current identity on this device and signs in automatically. Local notes and attachments are unaffected.</string>
+    <string name="settings_cloud_mnemonic_label">12 mnemonic words</string>
+    <string name="settings_cloud_mnemonic_count">%1$d/12 words recognized</string>
+    <string name="settings_cloud_import_action">Import and sign in</string>
+
+    <string name="settings_cloud_mnemonic_dialog_title">Write down the mnemonic</string>
+    <string name="settings_cloud_mnemonic_dialog_hint">These 12 words are the only way to recover your cloud account. Write them down in order in an offline place. Do not screenshot them or send them to anyone.</string>
+    <string name="settings_cloud_mnemonic_copy">Copy mnemonic</string>
+    <string name="settings_cloud_mnemonic_copy_hint">Clear the clipboard promptly after copying.</string>
+    <string name="settings_cloud_mnemonic_confirm">I have written them down in order and stored them offline</string>
+    <string name="settings_cloud_mnemonic_done">Done</string>
+
+    <!-- LAN sync -->
+    <string name="settings_lan_title">LAN sync</string>
+    <string name="settings_lan_hint">Devices on the same account sync directly over the same LAN.</string>
+    <string name="settings_lan_identity_required">Create or import a cloud identity first</string>
+    <string name="settings_lan_paused">Sync paused</string>
+    <string name="settings_lan_searching">Looking for your devices…</string>
+    <string name="settings_lan_preparing">Preparing local discovery…</string>
+    <string name="settings_lan_connected">Connected to %1$d devices</string>
+</resources>

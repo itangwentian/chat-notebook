@@ -7,8 +7,10 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
+import androidx.annotation.StringRes
 import androidx.room.Room
 import com.chatnotebook.app.BuildConfig
+import com.chatnotebook.app.R
 import com.chatnotebook.app.data.sync.ClientInfoInterceptor
 import com.chatnotebook.app.data.sync.CLOUD_SYNC_SERVER
 import com.chatnotebook.app.data.sync.CloudIdentityStore
@@ -39,8 +41,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
-import java.io.IOException
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.UUID
 
 internal const val GENERIC_MIME = "application/octet-stream"
@@ -92,7 +94,7 @@ interface ChatRepository {
     fun hasSavedDirectory(): Boolean
     /** null: no directory was saved yet; false: a saved directory is no longer usable. */
     suspend fun restoreSavedDirectory(): Boolean?
-    suspend fun createSession(title: String = "新对话"): String
+    suspend fun createSession(title: String = ""): String
     suspend fun renameSession(id: String, title: String)
     suspend fun deleteSession(id: String)
     suspend fun markSessionOpened(id: String)
@@ -162,7 +164,29 @@ class PersistentChatRepository(
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : ChatRepository {
     private val appContext = context.applicationContext
-    internal val lanSync by lazy { LanSyncManager(appContext, lock, cloudIdentity) }
+    private val appStrings: AppStrings = AndroidAppStrings(appContext)
+    private val sessionLabels by lazy {
+        SessionLabels(
+            defaultTitle = appStrings.get(R.string.default_session_title),
+            importantTitle = appStrings.get(R.string.seed_important_title),
+            draftTitle = appStrings.get(R.string.seed_draft_title),
+            assistantName = appStrings.get(R.string.assistant_name),
+            assistantSegmentFormat = appStrings.get(R.string.merged_assistant_segment),
+        )
+    }
+    private val documentLabels by lazy {
+        DocumentLabels(
+            defaultTitle = appStrings.get(R.string.document_default_title),
+            messageCountFormat = appStrings.get(R.string.document_message_count),
+            timeRangeFormat = appStrings.get(R.string.document_time_range),
+            dayPattern = appStrings.get(R.string.document_day_pattern),
+            assistantLabel = appStrings.get(R.string.document_assistant_label),
+            systemLabel = appStrings.get(R.string.document_system_label),
+            roleSeparator = appStrings.get(R.string.document_role_separator),
+        )
+    }
+    private val documentLocale: Locale = Locale.forLanguageTag(LocalizedFormats.languageOf().tag)
+    internal val lanSync by lazy { LanSyncManager(appContext, lock, cloudIdentity, appStrings) }
     private val cloudIdentity by lazy { CloudIdentityStore(appContext) }
     internal val cloudSync by lazy {
         CloudSyncScheduler(
@@ -178,6 +202,7 @@ class PersistentChatRepository(
             ),
             device = deviceId(appContext),
             deviceName = deviceNameOf(appContext),
+            strings = appStrings,
         )
     }
     private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -338,7 +363,8 @@ class PersistentChatRepository(
                 }
                 try {
                     service.delete(id) { name ->
-                        val store = attachmentStore ?: throw IOException("记录目录不可用")
+                        val store = attachmentStore
+                            ?: throw UserMessageException(R.string.directory_unavailable)
                         store.delete(name)
                     }
                 } finally {
@@ -363,21 +389,24 @@ class PersistentChatRepository(
     ): Result<ReminderSaveOutcome> = withContext(io) {
         lock.withLock {
             val repository = records ?: return@withLock Result.failure(
-                IllegalStateException("请先选择记录目录"),
+                UserMessageException(R.string.directory_required_plain),
             )
             val now = System.currentTimeMillis()
             if (triggerAt <= now) {
-                return@withLock Result.failure(IllegalArgumentException("提醒时间必须晚于当前时间"))
+                return@withLock Result.failure(UserMessageException(R.string.reminder_past_time))
             }
             try {
                 var saved: ReminderRecord? = null
                 repository.update { before ->
-                    require(before.sessions.any { it.id == sessionId && !it.isDeleted }) { "对话不存在" }
-                    require(
-                        messageId == null || before.messages.any {
+                    if (before.sessions.none { it.id == sessionId && !it.isDeleted }) {
+                        throw UserMessageException(R.string.session_not_found)
+                    }
+                    if (messageId != null && before.messages.none {
                             it.id == messageId && it.sessionId == sessionId && !it.isDeleted
-                        },
-                    ) { "消息不存在" }
+                        }
+                    ) {
+                        throw UserMessageException(R.string.message_not_found)
+                    }
                     val timestamp = System.currentTimeMillis()
                     val record = ReminderRecord(
                         id = UUID.randomUUID().toString(),
@@ -408,7 +437,7 @@ class PersistentChatRepository(
     override suspend fun cancelReminder(id: String): Result<Unit> = withContext(io) {
         lock.withLock {
             val repository = records ?: return@withLock Result.failure(
-                IllegalStateException("请先选择记录目录"),
+                UserMessageException(R.string.directory_required_plain),
             )
             try {
                 repository.update { before ->
@@ -516,7 +545,7 @@ class PersistentChatRepository(
 
     override suspend fun importImage(uri: Uri): Result<MessageAttachment> = withContext(io) {
         val store = attachmentStore ?: return@withContext Result.failure(
-            IllegalStateException("请先选择记录目录"),
+            UserMessageException(R.string.directory_required_plain),
         )
         try {
             val resolverType = appContext.contentResolver.getType(uri)
@@ -528,8 +557,8 @@ class PersistentChatRepository(
             val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
                 ?.takeIf { it.isNotBlank() } ?: "jpg"
             val bytes = appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: throw IOException("无法读取所选图片")
-            require(bytes.isNotEmpty()) { "所选图片为空" }
+                ?: throw UserMessageException(R.string.attachment_image_read_failed)
+            if (bytes.isEmpty()) throw UserMessageException(R.string.attachment_image_empty)
             val id = UUID.randomUUID().toString()
             val name = store.writeReusing(bytes, extension)
             Result.success(
@@ -559,7 +588,7 @@ class PersistentChatRepository(
 
     override suspend fun importFile(uri: Uri): Result<MessageAttachment> = withContext(io) {
         val store = attachmentStore ?: return@withContext Result.failure(
-            IllegalStateException("请先选择记录目录"),
+            UserMessageException(R.string.directory_required_plain),
         )
         var temp: File? = null
         try {
@@ -570,14 +599,14 @@ class PersistentChatRepository(
                 ?.takeIf { it.isNotBlank() }
                 // 少数应用仍以 file:// 分享，查询不到展示名时退回路径末段。
                 ?: uri.lastPathSegment?.substringAfterLast('/')?.trim()?.takeIf { it.isNotBlank() }
-                ?: "文件"
+                ?: appContext.getString(R.string.attachment_default_file_name)
             val type = sharedFileType(displayName, resolver.getType(uri))
             val source = File.createTempFile("shared-file-", null, appContext.cacheDir)
             temp = source
             resolver.openInputStream(uri)?.use { input ->
                 source.outputStream().use { output -> input.copyTo(output) }
-            } ?: throw IOException("无法读取所选文件")
-            require(source.length() > 0L) { "所选文件为空" }
+            } ?: throw UserMessageException(R.string.attachment_file_read_failed)
+            if (source.length() <= 0L) throw UserMessageException(R.string.attachment_file_empty)
             val id = UUID.randomUUID().toString()
             val name = reuseOrWrite(store, source, type.extension)
             Result.success(
@@ -611,11 +640,11 @@ class PersistentChatRepository(
     override suspend fun importVoiceRecording(file: File, durationMs: Long): Result<MessageAttachment> =
         withContext(io) {
             val store = attachmentStore ?: return@withContext Result.failure(
-                IllegalStateException("请先选择记录目录"),
+                UserMessageException(R.string.directory_required_plain),
             )
             try {
                 val bytes = file.readBytes()
-                require(bytes.isNotEmpty()) { "录音为空" }
+                if (bytes.isEmpty()) throw UserMessageException(R.string.attachment_recording_empty)
                 val id = UUID.randomUUID().toString()
                 val name = store.writeReusing(bytes, "m4a")
                 Result.success(
@@ -660,7 +689,8 @@ class PersistentChatRepository(
     override suspend fun deleteMessages(messageIds: Set<String>) = withContext(io) {
         lock.withLock {
             chat().deleteMessages(messageIds) { name ->
-                val store = attachmentStore ?: throw IOException("记录目录不可用")
+                val store = attachmentStore
+                    ?: throw UserMessageException(R.string.directory_unavailable)
                 store.delete(name)
             }
         }
@@ -712,10 +742,12 @@ class PersistentChatRepository(
 
     override suspend fun organizeSession(sessionId: String): Result<Boolean> = withContext(io) {
         organizationLock.withLock {
-            val recordStore = records ?: return@withLock Result.failure(IllegalStateException("请先选择记录目录"))
+            val recordStore = records ?: return@withLock Result.failure(
+                UserMessageException(R.string.directory_required_plain),
+            )
             val snapshot = recordStore.current()
             val session = snapshot.sessions.firstOrNull { it.id == sessionId && !it.isDeleted }
-                ?: return@withLock Result.failure(IllegalArgumentException("对话不存在"))
+                ?: return@withLock Result.failure(UserMessageException(R.string.session_not_found))
             val messages = snapshot.messages
                 .filter { it.sessionId == sessionId && !it.isDeleted }
                 .sortedWith(compareBy<MessageRecord> { it.createdAt }.thenBy { it.id })
@@ -723,15 +755,19 @@ class PersistentChatRepository(
                 BubbleFormat.fromId(reaction.emoji)?.let { reaction.messageId to it }
             }.toMap()
             if (messages.isEmpty()) {
-                _organizationErrors.value = _organizationErrors.value + (sessionId to "暂无可整理的消息")
-                return@withLock Result.failure(IllegalStateException("暂无可整理的消息"))
+                val text = appContext.getString(R.string.organize_no_messages)
+                _organizationErrors.value = _organizationErrors.value + (sessionId to text)
+                return@withLock Result.failure(UserMessageException(R.string.organize_no_messages))
             }
             if (sessionId in _organizingSessions.value) return@withLock Result.success(false)
             _organizationErrors.value = _organizationErrors.value - sessionId
             _organizingSessions.value = _organizingSessions.value + sessionId
             organizationScope.launch {
                 try {
-                    val document = SessionDocumentService().generateLocal(session, messages, formats)
+                    val document = SessionDocumentService(
+                        labels = documentLabels,
+                        locale = documentLocale,
+                    ).generateLocal(session, messages, formats)
                     organizationLock.withLock {
                         if (recordStore.current().sessions.none { it.id == sessionId && !it.isDeleted }) {
                             return@launch
@@ -755,7 +791,7 @@ class PersistentChatRepository(
                     }
                 } catch (error: Exception) {
                     _organizationErrors.value = _organizationErrors.value +
-                        (sessionId to (error.message ?: "整理失败，请稍后重试"))
+                        (sessionId to error.userMessage(R.string.organize_failed_plain))
                 } finally {
                     organizationLock.withLock {
                         _organizingSessions.value = _organizingSessions.value - sessionId
@@ -830,7 +866,7 @@ class PersistentChatRepository(
         if (repository.current().llmConfigs.isNotEmpty()) {
             repository.update { it.copy(llmConfigs = emptyList()) }
         }
-        val service = ChatSessionService(repository)
+        val service = ChatSessionService(repository, labels = sessionLabels)
         chat = service
         records = repository
         attachmentStore = SafAttachmentStore(appContext, uri).also { it.protectExistingMedia() }
@@ -843,7 +879,18 @@ class PersistentChatRepository(
     }
 
     private fun chat(): ChatSessionService =
-        chat ?: throw IllegalStateException("请先选择记录目录")
+        chat ?: throw UserMessageException(R.string.directory_required_plain)
+
+    /** 把数据层错误按当前语言解析；内部异常的原始消息保留作为诊断信息。 */
+    private fun Throwable.userMessage(@StringRes fallback: Int): String = when (this) {
+        is UserMessageException -> appContext.getString(messageRes, *messageArgs)
+        is SessionAttachmentCleanupException -> when (messageRes) {
+            R.string.message_cleanup_failed ->
+                appContext.getString(R.string.message_cleanup_failed, failures.size)
+            else -> appContext.getString(R.string.session_cleanup_failed, failures.size)
+        }
+        else -> message ?: appContext.getString(fallback)
+    }
 
     private fun hasPersistedPermission(uri: Uri): Boolean =
         appContext.contentResolver.persistedUriPermissions.any {

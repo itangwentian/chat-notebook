@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 記録ディレクトリ -->
+    <string name="settings_storage_title">記録ディレクトリ</string>
+    <string name="settings_storage_hint">ノートと添付ファイルは、この端末で選択したフォルダーに保存されます。</string>
+    <string name="settings_change_directory">記録ディレクトリを変更</string>
+
+    <!-- アプリ情報 -->
+    <string name="settings_wechat_qr">WeChat QR コード</string>
+    <string name="settings_version">バージョン %1$s</string>
+    <string name="settings_author">作者：唐聞天</string>
+    <string name="settings_email">メール：v-vetang@qq.com</string>
+    <string name="settings_icp">ICP 登録番号：%1$s</string>
+    <string name="settings_privacy_policy">プライバシーポリシー</string>
+    <string name="settings_user_agreement">利用規約</string>
+    <string name="settings_open_website">公式サイトを開く</string>
+    <string name="settings_open_website_failed">公式サイトを開けません</string>
+
+    <!-- クラウド同期 -->
+    <string name="settings_cloud_title">クラウド同期</string>
+    <string name="settings_cloud_identity_created">クラウド ID を作成しました。12 個のニーモニックを書き留めてオフラインで保管してください</string>
+    <string name="settings_cloud_identity_restored">クラウド ID を復元してサインインしました</string>
+    <string name="settings_cloud_identity_restored_login_failed">ID は復元しましたが、サインインに失敗しました：%1$s。後で手動でサインインできます。</string>
+    <string name="settings_cloud_import_failed">インポートに失敗しました：%1$s</string>
+    <string name="settings_cloud_import_default_error">ニーモニックが正しくありません</string>
+    <string name="settings_cloud_logged_in">クラウドにサインインしました</string>
+    <string name="settings_cloud_device_removed">デバイスを削除しました</string>
+    <string name="settings_cloud_account_deleted">クラウドアカウントを削除しました。ローカルのノートは保持されます。</string>
+    <string name="settings_cloud_processing">処理中…</string>
+
+    <string name="settings_cloud_create_dialog_title">クラウド ID を作成しますか？</string>
+    <string name="settings_cloud_create_dialog_message">12 個の英単語からなるニーモニックを生成し、そこからこの端末専用の P-256 鍵を導出します。ニーモニックはアカウントを復元する唯一の手段です。順番どおりに書き留めてオフラインで保管してください。紛失するとアカウントは復元できませんが、ローカルのノートと添付ファイルには影響しません。</string>
+    <string name="settings_cloud_create_identity_action">ID を作成</string>
+
+    <string name="settings_cloud_logout_dialog_title">クラウドからサインアウトしますか？</string>
+    <string name="settings_cloud_logout_dialog_message">この端末のトークンを削除して自動同期を停止します。ローカルのノートとクラウド ID は保持され、いつでも再サインインできます。</string>
+    <string name="settings_cloud_logout_action">サインアウト</string>
+
+    <string name="settings_cloud_forget_dialog_title">ローカルのクラウド ID を削除しますか？</string>
+    <string name="settings_cloud_forget_dialog_message">この端末に保存された秘密鍵、ニーモニック、トークンを削除します。ニーモニックを書き留めていない場合、このクラウドアカウントへのアクセス権を永久に失いますが、同期済みのクラウドノートは削除されません。ローカルのノートと添付ファイルは影響を受けず、オフラインでも利用できます。</string>
+    <string name="settings_cloud_forget_action">ID を削除</string>
+
+    <string name="settings_cloud_delete_dialog_title">クラウドアカウントを削除しますか？</string>
+    <string name="settings_cloud_delete_dialog_message">署名チャレンジを再実行し、サーバー上のすべてのノートとサインイン中のデバイスを削除します。ローカルのノートは保持されますが、この操作は取り消せません。</string>
+    <string name="settings_cloud_delete_action">クラウドアカウントを削除</string>
+
+    <string name="settings_cloud_revoke_current_title">古いサインインを整理しますか？</string>
+    <string name="settings_cloud_revoke_device_title">このデバイスをサインアウトしますか？</string>
+    <string name="settings_cloud_revoke_current_message">「%1$s」の古いサインインセッション %2$d 件を直ちに失効させ、現在のサインインは保持します。</string>
+    <string name="settings_cloud_revoke_device_message">「%1$s」のサインインセッション %2$d 件を直ちに失効させます。この操作は取り消せません。</string>
+    <string name="settings_cloud_revoke_current_action">古いサインインを整理</string>
+    <string name="settings_cloud_revoke_device_action">このデバイスをサインアウト</string>
+
+    <string name="settings_cloud_remove_dialog_title">デバイスを削除しますか？</string>
+    <string name="settings_cloud_remove_dialog_message">「%1$s」をクラウドのデバイス一覧から削除し、そのすべてのサインインセッションを失効させます。このデバイスの LAN 同期は同じ秘密鍵に依存するため、削除後も LAN 内で同期できる可能性があります。</string>
+    <string name="settings_cloud_remove_action">デバイスを削除</string>
+
+    <string name="settings_cloud_notice_text">クラウド同期はノートのテキストをサーバーに保存し、複数デバイス間で同期します。同期するのはテキストのみで、画像や音声はアップロードしません。有効にすると保存時に自動同期し、1 分ごとに整合性を確認します。</string>
+    <string name="settings_cloud_notice_privacy">アカウントはこの端末で生成された鍵で識別され、メールアドレスやパスワードはありません。秘密鍵はこの端末にのみ保存されます。12 個のニーモニックと秘密鍵を失うとクラウドアカウントは復元できませんが、ローカルのノートと添付ファイルには影響しません。ローカルデータの安全はご自身で管理してください。</string>
+    <string name="settings_cloud_accept_notice">理解して有効化</string>
+    <string name="settings_cloud_decline_notice">今は有効化しない</string>
+
+    <string name="settings_cloud_no_identity_hint">クラウド ID はまだ作成されていません。作成すると、あなただけの鍵ペアが生成され、複数のデバイスで同じアカウントにサインインできます。</string>
+    <string name="settings_cloud_create_identity">新しい ID を作成</string>
+    <string name="settings_cloud_import_mnemonic">ニーモニックをインポート</string>
+
+    <string name="settings_cloud_logged_out_hint">ID は作成済みですが、クラウドにサインインしていません。サインインするとノートを同期できます。</string>
+    <string name="settings_cloud_login">クラウドにサインイン</string>
+    <string name="settings_cloud_view_mnemonic">ニーモニックを表示</string>
+    <string name="settings_cloud_forget_identity">ローカル ID を削除</string>
+    <string name="settings_cloud_legacy_mnemonic_notice">この ID はニーモニック機能より前に作成されたため、ニーモニックを表示・エクスポートできません。機種変更やローカルデータの消去後は、このクラウドアカウントを復元できません。</string>
+
+    <string name="settings_cloud_last_success">最終同期 %1$s</string>
+    <string name="settings_cloud_retry_at">%1$s 頃に再試行予定</string>
+    <string name="settings_cloud_usage">クラウド使用量 %1$s / %2$s</string>
+    <string name="settings_cloud_active_devices">アクティブなデバイス %1$d 台</string>
+    <string name="settings_cloud_active_devices_online">アクティブなデバイス %1$d / %2$d 台</string>
+    <string name="settings_sync_now">今すぐ同期</string>
+    <string name="settings_resume_sync">同期を再開</string>
+    <string name="settings_pause_sync">同期を一時停止</string>
+    <string name="settings_cloud_refresh_usage">使用量を更新</string>
+    <string name="settings_cloud_logged_in_devices">サインイン中のデバイス</string>
+    <string name="settings_cloud_current_device_suffix">（現在のデバイス）</string>
+    <string name="settings_cloud_device_online">オンライン · 最終アクティブ %1$s</string>
+    <string name="settings_cloud_device_offline">オフライン · 最終アクティブ %1$s</string>
+    <string name="settings_cloud_last_active">最終アクティブ %1$s</string>
+    <string name="settings_cloud_no_devices">デバイス一覧を取得できません</string>
+    <string name="settings_cloud_unknown_device">不明なデバイス</string>
+
+    <string name="settings_cloud_status_off">クラウド同期は無効です</string>
+    <string name="settings_cloud_status_waiting">同期待ち</string>
+    <string name="settings_cloud_status_syncing">同期中…</string>
+    <string name="settings_cloud_status_waiting_retry">再試行待ち</string>
+    <string name="settings_cloud_status_paused">クラウド同期は一時停止中です</string>
+    <string name="settings_cloud_status_needs_login">再サインインが必要です</string>
+
+    <string name="settings_cloud_import_dialog_hint">12 個の英単語をスペースまたは改行で区切って入力または貼り付けてください。インポートするとこの端末の現在の ID が置き換わり、自動的にサインインします。ローカルのノートと添付ファイルには影響しません。</string>
+    <string name="settings_cloud_mnemonic_label">12 個のニーモニック</string>
+    <string name="settings_cloud_mnemonic_count">%1$d/12 語を認識</string>
+    <string name="settings_cloud_import_action">インポートしてサインイン</string>
+
+    <string name="settings_cloud_mnemonic_dialog_title">ニーモニックを書き留める</string>
+    <string name="settings_cloud_mnemonic_dialog_hint">この 12 個の単語はクラウドアカウントを復元する唯一の手段です。オフラインの場所に順番どおりに書き留めてください。スクリーンショットを撮ったり他人に送ったりしないでください。</string>
+    <string name="settings_cloud_mnemonic_copy">ニーモニックをコピー</string>
+    <string name="settings_cloud_mnemonic_copy_hint">コピー後はクリップボードを速やかに消去してください。</string>
+    <string name="settings_cloud_mnemonic_confirm">順番に書き留めてオフラインで保管しました</string>
+    <string name="settings_cloud_mnemonic_done">完了</string>
+
+    <!-- LAN 同期 -->
+    <string name="settings_lan_title">ローカルネットワーク同期</string>
+    <string name="settings_lan_hint">同じアカウントのデバイスは同じ LAN 内で直接同期します。</string>
+    <string name="settings_lan_identity_required">先にクラウド ID を作成またはインポートしてください</string>
+    <string name="settings_lan_paused">同期は一時停止中です</string>
+    <string name="settings_lan_searching">自分のデバイスを検索中…</string>
+    <string name="settings_lan_preparing">ローカル検出を準備中…</string>
+    <string name="settings_lan_connected">%1$d 台のデバイスに接続済み</string>
+</resources>

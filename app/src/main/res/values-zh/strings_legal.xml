@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="legal_privacy_policy_title">隐私政策</string>
+    <string name="legal_user_agreement_title">用户协议</string>
+    <string name="legal_load_failed">文档加载失败，请稍后重试。</string>
+    <string name="legal_view_privacy_policy">查看《隐私政策》</string>
+    <string name="legal_view_user_agreement">查看《用户协议》</string>
+    <string name="privacy_welcome_title">欢迎使用聊天笔记</string>
+    <string name="privacy_intro">我们非常重视你的个人信息保护。请在使用前阅读并同意《隐私政策》和《用户协议》。</string>
+    <string name="privacy_summary">聊天笔记是一款本地记事工具。局域网同步默认关闭，开启后仅与登录同一云端账户、同处局域网且同时在线的设备直接交换笔记，图片与录音等附件不经过服务器。麦克风用于主动录音。应用无需注册，不集成广告或统计 SDK。</string>
+    <string name="privacy_agree">同意并继续</string>
+    <string name="privacy_exit">不同意并退出</string>
+</resources>

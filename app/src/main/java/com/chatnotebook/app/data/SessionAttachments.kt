@@ -1,11 +1,15 @@
 package com.chatnotebook.app.data
 
+import androidx.annotation.StringRes
+import com.chatnotebook.app.R
 import java.io.IOException
 
 internal class SessionAttachmentCleanupException(
     val failures: Map<String, Exception>,
-    message: String = "对话已删除，${failures.size} 个附件清理失败",
-) : IOException(message) {
+    @StringRes val messageRes: Int = R.string.session_cleanup_failed,
+) : IOException() {
+    val messageArgs: Array<Any> = arrayOf(failures.size)
+
     init {
         failures.values.forEach(::addSuppressed)
     }

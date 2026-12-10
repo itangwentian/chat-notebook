@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_merge">合并</string>
+    <string name="chat_forward">转发</string>
+    <string name="chat_reminder_suggestion">提醒建议</string>
+    <string name="chat_reminder_invite">%1$s提醒你</string>
+    <string name="chat_reminder_phrase_quoted">「%1$s」</string>
+    <string name="chat_ignore">忽略</string>
+    <string name="chat_create_reminder">创建日程</string>
+    <string name="chat_reminder_today">今天 %1$s</string>
+    <string name="chat_reminder_tomorrow">明天 %1$s</string>
+    <string name="chat_source">来源：%1$s</string>
+    <string name="chat_file_description">%1$s 文件</string>
+    <string name="chat_result_title">整理结果</string>
+    <string name="chat_result_title_of">%1$s · 整理结果</string>
+    <string name="chat_organizing">整理中…</string>
+    <string name="chat_no_result">尚未生成整理文档</string>
+    <string name="chat_generated_at">生成于 %1$s</string>
+    <string name="chat_message_count">共 %1$d 条消息</string>
+    <string name="chat_history_result">历史结果</string>
+    <string name="chat_sorted_by_modified">已按修改时间排序</string>
+    <string name="chat_sorted_by_created">已按创建时间排序</string>
+    <string name="chat_sort_current_created">当前按创建时间排序，点击切换为按修改时间</string>
+    <string name="chat_sort_current_modified">当前按修改时间排序，点击切换为按创建时间</string>
+    <string name="chat_shared_enabled">已开启分享</string>
+    <string name="chat_cancel_reminder">取消提醒</string>
+    <string name="chat_select_time">选择时间</string>
+    <string name="chat_merge_title">合并 %1$d 条消息</string>
+    <string name="chat_merge_hint">所选消息将替换为一条合并消息，原消息保留在记录文件中。</string>
+</resources>

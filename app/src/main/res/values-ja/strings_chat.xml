@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_merge">統合</string>
+    <string name="chat_forward">転送</string>
+    <string name="chat_reminder_suggestion">リマインダーの提案</string>
+    <string name="chat_reminder_invite">%1$s に通知</string>
+    <string name="chat_reminder_phrase_quoted">「%1$s」</string>
+    <string name="chat_ignore">無視</string>
+    <string name="chat_create_reminder">リマインダー作成</string>
+    <string name="chat_reminder_today">今日 %1$s</string>
+    <string name="chat_reminder_tomorrow">明日 %1$s</string>
+    <string name="chat_source">出典：%1$s</string>
+    <string name="chat_file_description">%1$s ファイル</string>
+    <string name="chat_result_title">整理結果</string>
+    <string name="chat_result_title_of">%1$s · 整理結果</string>
+    <string name="chat_organizing">整理中…</string>
+    <string name="chat_no_result">整理ドキュメントはまだありません</string>
+    <string name="chat_generated_at">%1$s に生成</string>
+    <string name="chat_message_count">全%1$d件</string>
+    <string name="chat_history_result">過去の結果</string>
+    <string name="chat_sorted_by_modified">更新日時順に並べ替えました</string>
+    <string name="chat_sorted_by_created">作成日時順に並べ替えました</string>
+    <string name="chat_sort_current_created">現在は作成日時順です。タップで更新日時順に切り替えます</string>
+    <string name="chat_sort_current_modified">現在は更新日時順です。タップで作成日時順に切り替えます</string>
+    <string name="chat_shared_enabled">共有中</string>
+    <string name="chat_cancel_reminder">リマインダーをキャンセル</string>
+    <string name="chat_select_time">時刻を選択</string>
+    <string name="chat_merge_title">%1$d件のメッセージを統合</string>
+    <string name="chat_merge_hint">選択したメッセージは1件の統合メッセージに置き換わります。元のメッセージは記録ファイルに残ります。</string>
+</resources>

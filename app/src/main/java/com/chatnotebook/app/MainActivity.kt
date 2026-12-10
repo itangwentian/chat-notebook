@@ -43,6 +43,8 @@ import com.chatnotebook.app.share.SharedContent
 import com.chatnotebook.app.share.SharedPayload
 import com.chatnotebook.app.share.WebViewLinkPreview
 import com.chatnotebook.app.update.UpdateCheck
+import com.chatnotebook.app.data.AndroidAppStrings
+import com.chatnotebook.app.data.UserMessageException
 import com.chatnotebook.app.ui.AppBackHandler
 import com.chatnotebook.app.ui.AttachmentOpening
 import com.chatnotebook.app.ui.ChatActions
@@ -231,7 +233,11 @@ class MainActivity : FragmentActivity() {
                     )
                 } else {
                 val model: ChatViewModel = viewModel(
-                    factory = ChatViewModel.factory(repository, linkPreview),
+                    factory = ChatViewModel.factory(
+                        repository,
+                        AndroidAppStrings(applicationContext),
+                        linkPreview,
+                    ),
                 )
                 val state by model.uiState.collectAsState()
                 // 前台检查结果用于侧边栏设置入口的红点提示；检查由 onStart 触发。
@@ -355,10 +361,13 @@ class MainActivity : FragmentActivity() {
                             request.blocks,
                             model::attachmentUri,
                         )
-                            .onSuccess { model.showNotice("已保存到所选位置") }
+                            .onSuccess { model.showNotice(getString(R.string.save_done)) }
                             .onFailure {
                                 discardEmptyDocument(uri)
-                                model.showNotice(it.message ?: "导出失败，请重试")
+                                val localized = (it as? UserMessageException)?.let { error ->
+                                    getString(error.messageRes, *error.messageArgs)
+                                }
+                                model.showNotice(localized ?: it.message ?: getString(R.string.export_failed))
                             }
                     }
                 }
@@ -411,7 +420,8 @@ class MainActivity : FragmentActivity() {
                             val document = state.resultDocument
                             if (document != null) {
                                 val title = state.sessions
-                                    .firstOrNull { it.id == state.resultSessionId }?.title ?: "整理结果"
+                                    .firstOrNull { it.id == state.resultSessionId }?.title
+                            ?: getString(R.string.organization_result_title)
                                 pendingExport = PendingExport(
                                     format = format,
                                     content = document.content,
@@ -429,7 +439,11 @@ class MainActivity : FragmentActivity() {
                                         type = format.mimeType
                                         putExtra(
                                             Intent.EXTRA_TITLE,
-                                            DocumentExporter.defaultFileName(title, format),
+                                            DocumentExporter.defaultFileName(
+                                                title,
+                                                format,
+                                                fallbackTitle = getString(R.string.organization_result_title),
+                                            ),
                                         )
                                     },
                                 )

@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 记录目录 -->
+    <string name="settings_storage_title">记录目录</string>
+    <string name="settings_storage_hint">笔记与附件保存在本机选择的文件夹。</string>
+    <string name="settings_change_directory">更换记录目录</string>
+
+    <!-- 关于 -->
+    <string name="settings_wechat_qr">微信二维码</string>
+    <string name="settings_version">版本 %1$s</string>
+    <string name="settings_author">作者：唐闻天</string>
+    <string name="settings_email">邮箱：v-vetang@qq.com</string>
+    <string name="settings_icp">备案号：%1$s</string>
+    <string name="settings_privacy_policy">隐私政策</string>
+    <string name="settings_user_agreement">用户协议</string>
+    <string name="settings_open_website">打开官网</string>
+    <string name="settings_open_website_failed">无法打开官网</string>
+
+    <!-- 云端同步 -->
+    <string name="settings_cloud_title">云端同步</string>
+    <string name="settings_cloud_identity_created">已创建云端身份，请抄写并离线保存 12 个助记词</string>
+    <string name="settings_cloud_identity_restored">已恢复云端身份并登录</string>
+    <string name="settings_cloud_identity_restored_login_failed">身份已恢复，但登录失败：%1$s；可稍后手动登录</string>
+    <string name="settings_cloud_import_failed">导入失败：%1$s</string>
+    <string name="settings_cloud_import_default_error">助记词不正确</string>
+    <string name="settings_cloud_logged_in">已登录云端</string>
+    <string name="settings_cloud_device_removed">已移除该设备</string>
+    <string name="settings_cloud_account_deleted">云端账户已删除，本机笔记保留</string>
+    <string name="settings_cloud_processing">处理中…</string>
+
+    <string name="settings_cloud_create_dialog_title">创建云端身份？</string>
+    <string name="settings_cloud_create_dialog_message">将生成 12 个英文助记词，并由它派生本机专用的 P-256 密钥。助记词是恢复账户的唯一凭据，请按顺序抄写并离线保存；丢失后无法找回账户，但不影响本机笔记与附件。</string>
+    <string name="settings_cloud_create_identity_action">创建身份</string>
+
+    <string name="settings_cloud_logout_dialog_title">退出云端登录？</string>
+    <string name="settings_cloud_logout_dialog_message">将清除本机令牌并停止自动同步，本机笔记与云端身份保留，可随时重新登录。</string>
+    <string name="settings_cloud_logout_action">退出登录</string>
+
+    <string name="settings_cloud_forget_dialog_title">清除本机云端身份？</string>
+    <string name="settings_cloud_forget_dialog_message">将删除本机保存的私钥、助记词与令牌。若尚未抄写助记词，将永久失去该云端账户的访问权，但云端已同步的笔记不会被删除。本机笔记与附件不受影响，仍可离线使用。</string>
+    <string name="settings_cloud_forget_action">清除身份</string>
+
+    <string name="settings_cloud_delete_dialog_title">删除云端账户？</string>
+    <string name="settings_cloud_delete_dialog_message">将重新挑战签名并删除服务器上的全部笔记与登录设备。本机笔记保留，但此操作不可撤销。</string>
+    <string name="settings_cloud_delete_action">删除云端账户</string>
+
+    <string name="settings_cloud_revoke_current_title">清理旧登录？</string>
+    <string name="settings_cloud_revoke_device_title">退出该设备？</string>
+    <string name="settings_cloud_revoke_current_message">将立即吊销「%1$s」的 %2$d 个旧登录会话，保留当前登录。</string>
+    <string name="settings_cloud_revoke_device_message">将立即吊销「%1$s」的 %2$d 个登录会话，此操作不可撤销。</string>
+    <string name="settings_cloud_revoke_current_action">清理旧登录</string>
+    <string name="settings_cloud_revoke_device_action">退出该设备</string>
+
+    <string name="settings_cloud_remove_dialog_title">移除设备？</string>
+    <string name="settings_cloud_remove_dialog_message">将从云端设备列表移除「%1$s」并吊销其全部登录会话。该设备的局域网同步依赖同一私钥，移除后仍可能在局域网内与你同步。</string>
+    <string name="settings_cloud_remove_action">移除设备</string>
+
+    <string name="settings_cloud_notice_text">云端同步把笔记文字保存到服务器，用于多设备同步。只同步文字，不上传图片与语音。开启后随保存自动同步，并每分钟校正一次。</string>
+    <string name="settings_cloud_notice_privacy">账户由本机生成的密钥标识，没有邮箱和密码；私钥只保存在本机。12 个助记词与私钥丢失后无法找回云端账户，但不影响本机笔记与附件。本地数据安全由你自行负责。</string>
+    <string name="settings_cloud_accept_notice">了解并启用</string>
+    <string name="settings_cloud_decline_notice">暂不启用</string>
+
+    <string name="settings_cloud_no_identity_hint">尚未创建云端身份。创建后会生成一对只属于你的密钥，可在多台设备登录同一账户。</string>
+    <string name="settings_cloud_create_identity">创建新身份</string>
+    <string name="settings_cloud_import_mnemonic">导入助记词</string>
+
+    <string name="settings_cloud_logged_out_hint">已创建身份，尚未登录云端。登录后才能同步笔记。</string>
+    <string name="settings_cloud_login">登录云端</string>
+    <string name="settings_cloud_view_mnemonic">查看助记词</string>
+    <string name="settings_cloud_forget_identity">清除本机身份</string>
+    <string name="settings_cloud_legacy_mnemonic_notice">当前身份创建于助记词功能之前，无法查看或导出助记词；换机或清除本机数据后将无法找回该云端账户。</string>
+
+    <string name="settings_cloud_last_success">最近成功同步 %1$s</string>
+    <string name="settings_cloud_retry_at">预计 %1$s 重试</string>
+    <string name="settings_cloud_usage">云端用量 %1$s / %2$s</string>
+    <string name="settings_cloud_active_devices">活跃设备 %1$d 台</string>
+    <string name="settings_cloud_active_devices_online">活跃设备 %1$d / %2$d 台</string>
+    <string name="settings_sync_now">立即同步</string>
+    <string name="settings_resume_sync">继续同步</string>
+    <string name="settings_pause_sync">暂停同步</string>
+    <string name="settings_cloud_refresh_usage">刷新用量</string>
+    <string name="settings_cloud_logged_in_devices">已登录设备</string>
+    <string name="settings_cloud_current_device_suffix">（当前设备）</string>
+    <string name="settings_cloud_device_online">在线 · 最近活跃 %1$s</string>
+    <string name="settings_cloud_device_offline">离线 · 最近活跃 %1$s</string>
+    <string name="settings_cloud_last_active">最近活跃 %1$s</string>
+    <string name="settings_cloud_no_devices">暂未获取到设备列表</string>
+    <string name="settings_cloud_unknown_device">未知设备</string>
+
+    <string name="settings_cloud_status_off">云端同步未启用</string>
+    <string name="settings_cloud_status_waiting">等待同步</string>
+    <string name="settings_cloud_status_syncing">正在同步…</string>
+    <string name="settings_cloud_status_waiting_retry">等待重试</string>
+    <string name="settings_cloud_status_paused">已暂停云端同步</string>
+    <string name="settings_cloud_status_needs_login">需要重新登录</string>
+
+    <string name="settings_cloud_import_dialog_hint">输入或粘贴 12 个英文单词，用空格或换行分隔。导入会替换本机当前身份并自动登录，本机笔记与附件不受影响。</string>
+    <string name="settings_cloud_mnemonic_label">12 个助记词</string>
+    <string name="settings_cloud_mnemonic_count">已识别 %1$d/12 个单词</string>
+    <string name="settings_cloud_import_action">导入并登录</string>
+
+    <string name="settings_cloud_mnemonic_dialog_title">抄写助记词</string>
+    <string name="settings_cloud_mnemonic_dialog_hint">这 12 个单词是恢复云端账户的唯一凭据。请按顺序抄写到离线位置，不要截图或发送给他人。</string>
+    <string name="settings_cloud_mnemonic_copy">复制助记词</string>
+    <string name="settings_cloud_mnemonic_copy_hint">复制后请及时清空剪贴板。</string>
+    <string name="settings_cloud_mnemonic_confirm">我已按顺序抄写并离线保存</string>
+    <string name="settings_cloud_mnemonic_done">完成</string>
+
+    <!-- 局域网同步 -->
+    <string name="settings_lan_title">局域网同步</string>
+    <string name="settings_lan_hint">同一账户的设备在同一局域网内直接同步。</string>
+    <string name="settings_lan_identity_required">需先创建或导入云端身份</string>
+    <string name="settings_lan_paused">同步已暂停</string>
+    <string name="settings_lan_searching">正在寻找自己的设备…</string>
+    <string name="settings_lan_preparing">正在准备局域网发现…</string>
+    <string name="settings_lan_connected">已连接 %1$d 台设备</string>
+</resources>

@@ -1,5 +1,7 @@
 package com.chatnotebook.app.data.sync
 
+import com.chatnotebook.app.R
+import com.chatnotebook.app.data.AppStrings
 import com.chatnotebook.app.data.BubbleFormat
 import com.chatnotebook.app.data.MessageRecord
 import com.chatnotebook.app.data.RecordRepository
@@ -53,20 +55,23 @@ internal class CloudSyncManager(
     private val api: CloudApi,
     private val device: String,
     private val deviceName: String,
+    private val strings: AppStrings,
     /** 手动退出登录后抑制自动登录，避免把用户主动退出立即撤销。 */
     private val autoLoginBlocked: () -> Boolean = { false },
 ) {
     fun hasSession(): Boolean = identity.tokens() != null
 
     suspend fun logIn(): CloudIdentity = withContext(Dispatchers.IO) {
-        val accountId = checkNotNull(identity.accountId) { "尚未创建云端身份" }
-        val publicKey = checkNotNull(identity.publicKey) { "尚未创建云端身份" }
-        check(api.register(publicKey, deviceName).accountId == accountId) { "服务端返回的账户标识不一致" }
+        val accountId = checkNotNull(identity.accountId) { strings.get(R.string.cloud_identity_missing) }
+        val publicKey = checkNotNull(identity.publicKey) { strings.get(R.string.cloud_identity_missing) }
+        check(api.register(publicKey, deviceName).accountId == accountId) {
+            strings.get(R.string.cloud_reply_account_mismatch)
+        }
 
         val challenge = api.challenge(accountId)
         val signature = identity.sign("chat-notebook-auth-v1:${challenge.challengeId}:${challenge.nonce}")
         val tokens = api.login(challenge.challengeId, signature, deviceName)
-        check(tokens.accountId == accountId) { "服务端返回的账户标识不一致" }
+        check(tokens.accountId == accountId) { strings.get(R.string.cloud_reply_account_mismatch) }
         identity.saveTokens(CloudTokens(tokens.accessToken, tokens.refreshToken))
         runCatching { api.heartbeat(tokens.accessToken, device, deviceName) }
         CloudIdentity(accountId, publicKey)
@@ -107,7 +112,7 @@ internal class CloudSyncManager(
 
     /** 用新的删除账户挑战签名后删除云端数据，成功后清除本机身份。 */
     suspend fun deleteAccount(): Unit = withContext(Dispatchers.IO) {
-        val accountId = checkNotNull(identity.accountId) { "尚未创建云端身份" }
+        val accountId = checkNotNull(identity.accountId) { strings.get(R.string.cloud_identity_missing) }
         val challenge = api.challenge(accountId, purpose = "delete_account")
         val signature = identity.sign("chat-notebook-delete-account-v1:${challenge.challengeId}:${challenge.nonce}")
         authorized { token -> api.deleteAccount(token, challenge.challengeId, signature) }
@@ -153,7 +158,7 @@ internal class CloudSyncManager(
     }
 
     suspend fun sync(): CloudSyncResult = withContext(Dispatchers.IO) {
-        val local = checkNotNull(workspace) { "记录目录未就绪" }
+        val local = checkNotNull(workspace) { strings.get(R.string.cloud_status_directory_missing) }
         local.startTracking(device)
         runCatching { authorized { token -> api.heartbeat(token, device, deviceName) } }
         try {
@@ -185,7 +190,7 @@ internal class CloudSyncManager(
             pulled += outcome.pulled
             if (!outcome.conflicted) return CloudSyncResult(round + 1, pushed, pulled)
         }
-        throw SyncPeerException("云端同步未收敛，请稍后重试")
+        throw SyncPeerException(strings.get(R.string.cloud_sync_not_converged))
     }
 
     /**
@@ -209,7 +214,8 @@ internal class CloudSyncManager(
                     when (outcome) {
                         is SyncCommitOutcome.Applied -> roundPushed += 1
                         is SyncCommitOutcome.Conflict -> conflicted = true
-                        is SyncCommitOutcome.Failed -> throw SyncPeerException("云端拒绝写入：${outcome.message}")
+                        is SyncCommitOutcome.Failed ->
+                            throw SyncPeerException(strings.get(R.string.cloud_commit_rejected, outcome.message))
                     }
                 }
                 BasicTransfer(plan.received.size, roundPushed, conflicted)
@@ -218,7 +224,7 @@ internal class CloudSyncManager(
             pulled += transfer.pulled
             if (!transfer.conflicted) return CloudSyncResult(round + 1, pushed, pulled)
         }
-        throw SyncPeerException("基础版同步未收敛，请稍后重试")
+        throw SyncPeerException(strings.get(R.string.cloud_sync_not_converged))
     }
 
     private suspend fun basicPlan(snapshot: LibrarySnapshot, remote: SyncManifest, peer: SyncPeer): BasicPlan {
@@ -239,7 +245,9 @@ internal class CloudSyncManager(
             val serverEntry = remoteById[id]
             val localNote = if (localEntry?.digest != null) snapshot.notes[id] else null
             val serverNote = serverEntry?.let { entry ->
-                entry.digest?.let { checkNotNull(fetched[id]) { "服务端缺少会话内容" } }
+                entry.digest?.let {
+                    checkNotNull(fetched[id]) { strings.get(R.string.cloud_missing_conversation) }
+                }
             }
             when {
                 // 两端都没有内容：保持现状，删除不传播。
@@ -279,7 +287,9 @@ internal class CloudSyncManager(
             val entry = difference.remote ?: continue
             val local = difference.local
             val incoming = if (difference.decision == Difference.Accept || difference.decision == Difference.ResolveConflict) {
-                val note = if (entry.digest == null) null else checkNotNull(fetched[entry.id]) { "服务端缺少会话内容" }
+                val note = if (entry.digest == null) null else checkNotNull(fetched[entry.id]) {
+                    strings.get(R.string.cloud_missing_conversation)
+                }
                 ConversationRevision(entry, note)
             } else {
                 ConversationRevision(entry, snapshot.notes[entry.id].takeIf { entry.digest != null })
@@ -320,7 +330,8 @@ internal class CloudSyncManager(
             when (outcome) {
                 is SyncCommitOutcome.Applied -> pushed += 1
                 is SyncCommitOutcome.Conflict -> conflicted = true
-                is SyncCommitOutcome.Failed -> throw SyncPeerException("云端拒绝写入：${outcome.message}")
+                is SyncCommitOutcome.Failed ->
+                    throw SyncPeerException(strings.get(R.string.cloud_commit_rejected, outcome.message))
             }
         }
         return PushTransfer(pushed, conflicted)
@@ -354,7 +365,7 @@ internal class CloudSyncManager(
         if (!identity.hasIdentity) throw SyncAuthException("尚未登录")
         if (autoLoginBlocked()) throw SyncAuthException("登录已失效，请重新登录")
         logIn()
-        checkNotNull(identity.tokens()) { "登录未返回令牌" }
+        checkNotNull(identity.tokens()) { strings.get(R.string.cloud_login_no_token) }
     }
 
     /** 访问令牌失效在测试假实现中表现为 [SyncAuthException]，真实 HTTP 则是任意 401。 */

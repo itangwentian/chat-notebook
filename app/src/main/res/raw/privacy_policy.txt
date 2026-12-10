@@ -1,0 +1,100 @@
+Chat Notes Privacy Policy
+
+Updated: December 1, 2026
+Effective: November 23, 2026
+Applies to: version 1.0.0 and later
+
+Chat Notes (the "App") is developed and provided by Tang Wentian (an individual developer, "we", "us"). We understand how important your personal information is and will do our best to protect it. This policy explains how the App collects, uses, stores, and protects your information, and how you can manage it. Please read it carefully before using the App.
+
+1. Our Basic Position
+
+1. The App is a local-first note-taking tool. No account is required by default, and records are stored only in the local directory you choose. Only after you have read the notice and actively enabled cloud sync will note text and attachment metadata be synced over HTTPS to the sync server you use; images and voice recordings are never uploaded.
+2. Cloud sync and LAN sync are off by default. When LAN sync is enabled, notes are exchanged only with devices on the same LAN that are signed in to the same cloud account, online at the same time, and automatically discovered. The store version provides no analytics, advertising push, or social login.
+3. We do not collect your IMEI, OAID, location, contacts, SMS, call logs, full photo library, or installed app list. After cloud sync is enabled, to provide the device list and online status, the App reports a hashed device identifier derived from the system device identifier, the device name, and the platform to the sync server; the hash cannot be reversed to the original system identifier.
+
+2. Information We Process
+
+1. Content you create
+   - Text records, edit history, quotes, merges, chat titles, and timestamps.
+   - This content is stored only in the local directory you choose through the system file picker and in the query cache in the App's private directory.
+
+2. Image attachments
+   - Only when you actively select images does the App read the images you select through the Android system photo picker and copy them to the attachments directory under your records directory. The App does not request photo library or storage read permission and cannot access images you did not select.
+
+3. Voice attachments
+   - Recordings are made only after you tap record and grant microphone permission. Each recording is at most 60 seconds and is saved to the attachments directory under your records directory after recording. Temporary files created during recording are placed in the App's private cache and cleaned up promptly after saving or discarding.
+
+4. App settings
+   - Preferences such as chat sort order are stored in the App's private directory and do not contain the body of your records.
+
+5. LAN sync
+   - No QR code pairing is required: the App uses Wi-Fi multicast to automatically discover devices on the same cloud account that are online at the same time and on the same LAN, and establishes an encrypted, mutually trusted connection using the account private key. While both apps are in the foreground, chats, images, voice recordings, organization documents, and deletion information in the currently selected directory are synced over the encrypted LAN connection. Attachment bytes such as images and voice recordings are transferred directly between devices and never pass through the sync server. You can pause sync in Settings. App settings and drafts stay on the device and are not synced.
+
+6. Cloud sync (only after you actively enable it)
+   - Account identity: the account is identified by a P-256 key pair generated on the device. The server stores only the public key and its SHA-256 account identifier; the private key and login token are encrypted with Android Keystore and stored on the device.
+   - Synced content: note text, edit history, chat titles, timestamps, and attachment metadata (file name, type, size, hash). Image, voice, or file bytes are not included.
+   - Storage: the sync server stores the above text and metadata in plaintext (transmitted over HTTPS) and does not store email addresses, passwords, private keys, or recovery phrases. Avoid entering sensitive personal information in notes.
+   - Recovery phrase: when you create a cloud identity, 12 English recovery words are generated to restore the same account on a new device. The phrase is stored on the device only after being encrypted with Android Keystore; write it down offline. If the phrase and private key are lost, the account cannot be recovered, but your local notes and attachments are not deleted or affected.
+
+3. System Permissions
+
+1. Microphone (RECORD_AUDIO)
+   - Purpose: record voice notes.
+   - When used: requested and used only when you actively tap record. Denying it does not affect text notes or other features, and you can revoke it at any time in system settings.
+
+2. Network permission
+   - The store version uses network permission to discover devices on the same LAN under the same account over Wi-Fi multicast and to establish encrypted connections. The system provides the appropriate network access control by version.
+
+3. Directory access
+   - Read and write access to the records directory you select is granted through the Android Storage Access Framework (SAF) and used only to read and write your records and attachments in that directory.
+
+4. Storage and Security
+
+1. Storage location
+   - Your records, attachments, and sync version information are stored in the local directory you choose. The App's private space stores the query cache, preferences, device identifier, and cloud sync token. The device identity private key and recovery phrase are protected by Android Keystore encryption.
+   - Only after you actively enable cloud sync will note text and attachment metadata be stored on the sync server you configure; that server is operated by us or self-hosted by you, and images and voice recordings are never uploaded.
+
+2. Retention
+   - Local data is retained until you delete it. Uninstalling the App does not delete files in the directory you selected. Losing the private key or recovery phrase only affects cloud account sign-in and does not delete or affect local data; you are responsible for the security of local data, so back up important content yourself.
+   - Signing out or clearing the device identity does not delete data already synced to the server. To delete some cloud content, delete the corresponding content in the App and sync it to the server. To clear all cloud sync data for the account, choose "Delete cloud account" in Settings while you can still access the account.
+
+3. Security measures
+   - Records are saved as UTF-8 JSON with content checksums. The App writes a new version first and removes the old version only after verification succeeds, reducing the risk of data corruption from unexpected interruptions.
+   - When cloud sync is not enabled, the App does not call any external service, so there is no risk of your records leaking through a server breach. When cloud sync is enabled, transmission is encrypted over HTTPS, and the server stores only note text and attachment metadata in plaintext, never private keys or recovery phrases; avoid entering sensitive personal information in notes.
+
+4. Complete deletion
+   - You can delete a single message or an entire chat in the App, or delete files directly from the records directory. Deleted data cannot be recovered, so proceed with care.
+   - Cloud-synced content can be deleted in the App and synced to the server; you can also delete the cloud account in Settings, after which the synced data on the server is cleared and cannot be recovered.
+
+5. Sharing, Transfer, and Public Disclosure
+
+1. Except for the cloud sync server you actively enable, we do not share, transfer, or publicly disclose your personal information to any third party. That server is operated by us or self-hosted by you and is used only to store the note text and attachment metadata you choose to sync.
+2. We do not sell your personal information or use it for advertising or user profiling.
+3. The App does not integrate third-party SDKs for advertising, analytics, push notifications, crash reporting, or social login.
+
+6. Third-Party Components
+
+The App uses open-source components such as AndroidX, Jetpack Compose, Room, Kotlin Coroutines, OkHttp, and ZXing. QR codes are generated and recognized locally on the device, and these components do not send record content back to the developer or any third party.
+
+7. Your Rights
+
+1. Access and correction: view and edit your records and edit history in the App.
+2. Deletion: delete messages or chats in the App, or delete files directly from the records directory; deleted cloud-synced content is synced to the server.
+3. Withdraw consent: pause LAN sync, sign out of cloud sync and clear the device identity in Settings, revoke microphone permission in system settings, or uninstall the App.
+4. Account deletion: you can delete the cloud account in Settings, after which the server clears the synced data for that account. When cloud sync is not enabled there is no account system, and uninstalling stops use of the App.
+
+8. Protection of Minors
+
+The App is not intended for minors under 14 years of age. If you are a minor under 14, please read this policy with a guardian and use the App only after obtaining the guardian's consent. Guardians with questions may contact us as described in section 10.
+
+9. Updates to This Policy
+
+When this policy is updated, we will display the updated version in the App; if the purposes, methods, or types of information processed change, we will obtain your consent again. You can view this policy at any time under "Settings - About" in the App.
+
+10. Contact Us
+
+Developer: Tang Wentian
+Email: v-vetang@qq.com
+We will reply within 15 business days after receiving your question.
+
+If you believe that our personal information processing infringes your lawful rights, you may also complain to or report it to the relevant authorities.

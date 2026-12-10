@@ -9,8 +9,10 @@ import java.util.Locale
 class SessionDocumentService(
     private val now: () -> Long = System::currentTimeMillis,
     private val zoneId: ZoneId = ZoneId.systemDefault(),
+    private val labels: DocumentLabels = DocumentLabels(),
+    private val locale: Locale = Locale.CHINA,
 ) {
-    private val timeFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.CHINA)
+    private val timeFormat = DateTimeFormatter.ofPattern(labels.transcriptTimePattern, locale)
 
     fun transcript(
         messages: List<MessageRecord>,
@@ -30,7 +32,7 @@ class SessionDocumentService(
         messages: List<MessageRecord>,
         formats: Map<String, BubbleFormat> = emptyMap(),
     ): SessionDocumentRecord {
-        val local = LocalSessionDocumentComposer(zoneId)
+        val local = LocalSessionDocumentComposer(zoneId, labels, locale)
             .compose(session.title, messages, formats, session.messageOrder)
         return SessionDocumentRecord(
             sessionId = session.id,
@@ -43,8 +45,8 @@ class SessionDocumentService(
 
     /** User messages carry no role prefix; only assistant and system keep one. */
     private fun rolePrefix(role: String): String = when (role) {
-        "assistant" -> "助手："
-        "system" -> "系统："
+        "assistant" -> labels.assistantLabel + labels.roleSeparator
+        "system" -> labels.systemLabel + labels.roleSeparator
         else -> ""
     }
 }

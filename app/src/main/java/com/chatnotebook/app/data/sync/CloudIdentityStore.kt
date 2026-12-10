@@ -1,6 +1,9 @@
 package com.chatnotebook.app.data.sync
 
 import android.content.Context
+import com.chatnotebook.app.R
+import com.chatnotebook.app.data.AndroidAppStrings
+import com.chatnotebook.app.data.AppStrings
 import java.security.KeyPair
 import java.security.PrivateKey
 
@@ -23,6 +26,7 @@ internal class CloudIdentityStore(
     preferencesName: String = PREFERENCES,
 ) {
     private val prefs = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+    private val strings: AppStrings = AndroidAppStrings(context.applicationContext)
     private val bip39 = Bip39.from(context)
 
     val accountId: String? get() = prefs.getString(KEY_ACCOUNT_ID, null)
@@ -36,7 +40,7 @@ internal class CloudIdentityStore(
 
     @Synchronized
     fun create(): CreatedCloudIdentity {
-        check(!hasIdentity) { "本机已存在云端身份，请先清除后再创建" }
+        check(!hasIdentity) { strings.get(R.string.cloud_identity_exists) }
         val entropy = CloudCrypto.randomEntropy()
         try {
             val pair = CloudCrypto.keyPairFromEntropy(entropy)
@@ -84,7 +88,7 @@ internal class CloudIdentityStore(
 
     /** 局域网 TLS 复用云端身份：同一账户下的设备持有同一个密钥对。 */
     fun keyPair(): KeyPair {
-        val publicKey = checkNotNull(publicKey) { "尚未创建云端身份" }
+        val publicKey = checkNotNull(publicKey) { strings.get(R.string.cloud_identity_missing) }
         return KeyPair(CloudCrypto.decodePublicKey(publicKey), privateKey())
     }
 
@@ -103,7 +107,7 @@ internal class CloudIdentityStore(
 
     @Synchronized
     fun saveTokens(tokens: CloudTokens) {
-        val accountId = checkNotNull(accountId) { "尚未创建云端身份" }
+        val accountId = checkNotNull(accountId) { strings.get(R.string.cloud_identity_missing) }
         prefs.edit()
             .putString(KEY_ACCESS_TOKEN, secretBox.seal(tokens.accessToken.toByteArray(), tokenAad(accountId, "access")))
             .putString(KEY_REFRESH_TOKEN, secretBox.seal(tokens.refreshToken.toByteArray(), tokenAad(accountId, "refresh")))
@@ -142,12 +146,14 @@ internal class CloudIdentityStore(
             .remove(KEY_ACCESS_TOKEN)
             .remove(KEY_REFRESH_TOKEN)
             .commit()
-        check(saved) { "云端身份保存失败" }
+        check(saved) { strings.get(R.string.cloud_identity_save_failed) }
     }
 
     private fun privateKey(): PrivateKey {
-        val accountId = checkNotNull(accountId) { "尚未创建云端身份" }
-        val sealed = checkNotNull(prefs.getString(KEY_PRIVATE_KEY, null)) { "本机云端身份已损坏" }
+        val accountId = checkNotNull(accountId) { strings.get(R.string.cloud_identity_missing) }
+        val sealed = checkNotNull(prefs.getString(KEY_PRIVATE_KEY, null)) {
+            strings.get(R.string.cloud_identity_corrupted)
+        }
         val bytes = secretBox.open(sealed, identityAad(accountId))
         return try {
             CloudCrypto.decodePrivateKey(String(bytes, Charsets.UTF_8))

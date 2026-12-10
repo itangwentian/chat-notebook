@@ -11,6 +11,9 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import com.chatnotebook.app.R
+import com.chatnotebook.app.data.AndroidAppStrings
+import com.chatnotebook.app.data.AppStrings
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -55,50 +58,55 @@ internal fun selectAuthMethod(biometricReady: Boolean, deviceSecure: Boolean): D
 }
 
 /** 把系统生物识别错误码映射为可操作的界面结果。 */
-internal fun authErrorResult(errorCode: Int, message: String?): DeviceAuthResult = when (errorCode) {
+internal fun authErrorResult(errorCode: Int, message: String?, strings: AppStrings): DeviceAuthResult = when (errorCode) {
     BiometricPrompt.ERROR_NEGATIVE_BUTTON,
     BiometricPrompt.ERROR_USER_CANCELED,
     BiometricPrompt.ERROR_CANCELED,
     -> DeviceAuthResult.Cancelled
 
     BiometricPrompt.ERROR_LOCKOUT ->
-        DeviceAuthResult.Failed("生物识别尝试次数过多，请稍后重试或使用锁屏密码")
+        DeviceAuthResult.Failed(strings.get(R.string.auth_locked_out))
 
     BiometricPrompt.ERROR_LOCKOUT_PERMANENT ->
-        DeviceAuthResult.Failed("生物识别已被系统锁定，请先在系统设置中解锁或改用锁屏密码")
+        DeviceAuthResult.Failed(strings.get(R.string.auth_locked_permanently))
 
     BiometricPrompt.ERROR_NO_BIOMETRICS ->
-        DeviceAuthResult.Unavailable("尚未录入指纹或人脸，请改用锁屏密码")
+        DeviceAuthResult.Unavailable(strings.get(R.string.auth_no_biometrics))
 
     BiometricPrompt.ERROR_HW_NOT_PRESENT ->
-        DeviceAuthResult.Unavailable("设备不支持生物识别，请改用锁屏密码")
+        DeviceAuthResult.Unavailable(strings.get(R.string.auth_hw_missing))
 
     BiometricPrompt.ERROR_HW_UNAVAILABLE ->
-        DeviceAuthResult.Unavailable("生物识别暂时不可用，请稍后重试或使用锁屏密码")
+        DeviceAuthResult.Unavailable(strings.get(R.string.auth_hw_unavailable))
 
     BiometricPrompt.ERROR_SECURITY_UPDATE_REQUIRED ->
-        DeviceAuthResult.Unavailable("需要更新系统安全组件后才能使用生物识别")
+        DeviceAuthResult.Unavailable(strings.get(R.string.auth_security_update))
 
     BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL ->
-        DeviceAuthResult.Unavailable("请先在系统设置中设置锁屏密码、图案或指纹")
+        DeviceAuthResult.Unavailable(strings.get(R.string.auth_no_credential))
 
     BiometricPrompt.ERROR_TIMEOUT ->
-        DeviceAuthResult.Failed("系统身份验证超时，请重试")
+        DeviceAuthResult.Failed(strings.get(R.string.auth_timeout))
 
-    else -> DeviceAuthResult.Failed(message?.takeIf { it.isNotBlank() } ?: "系统身份验证失败，请重试")
+    else -> DeviceAuthResult.Failed(
+        message?.takeIf { it.isNotBlank() } ?: strings.get(R.string.auth_failed),
+    )
 }
 
 /** 使用 AndroidX Biometric 与锁屏凭据完成系统身份验证。 */
-internal class BiometricDeviceAuthGate(private val context: Context) : DeviceAuthGate {
+internal class BiometricDeviceAuthGate(context: Context) : DeviceAuthGate {
+    private val context = context.applicationContext
+    private val strings: AppStrings = AndroidAppStrings(context.applicationContext)
+
     override suspend fun authenticate(activity: Activity?): DeviceAuthResult {
         val host = activity as? FragmentActivity
-            ?: return DeviceAuthResult.Unavailable("当前界面不支持系统身份验证，请重试")
+            ?: return DeviceAuthResult.Unavailable(strings.get(R.string.auth_ui_unsupported))
         val deviceSecure = context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
         val biometricReady = BiometricManager.from(context)
             .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
         return when (selectAuthMethod(biometricReady, deviceSecure)) {
             DeviceAuthMethod.Unavailable ->
-                DeviceAuthResult.Unavailable("请先在系统设置中设置锁屏密码、图案或指纹")
+                DeviceAuthResult.Unavailable(strings.get(R.string.auth_no_credential))
 
             DeviceAuthMethod.DeviceCredential -> awaitDeviceCredential(host)
             DeviceAuthMethod.Biometric -> awaitBiometric(host)
@@ -115,14 +123,14 @@ internal class BiometricDeviceAuthGate(private val context: Context) : DeviceAut
 
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                         if (continuation.isActive) {
-                            continuation.resume(authErrorResult(errorCode, errString.toString()))
+                            continuation.resume(authErrorResult(errorCode, errString.toString(), strings))
                         }
                     }
                 }
                 val prompt = BiometricPrompt(host, ContextCompat.getMainExecutor(host), callback)
                 val info = BiometricPrompt.PromptInfo.Builder()
-                    .setTitle("验证身份")
-                    .setSubtitle("查看助记词前需要验证系统身份")
+                    .setTitle(strings.get(R.string.auth_title))
+                    .setSubtitle(strings.get(R.string.auth_subtitle))
                     .apply {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                             setAllowedAuthenticators(
@@ -140,7 +148,12 @@ internal class BiometricDeviceAuthGate(private val context: Context) : DeviceAut
                 } catch (error: Exception) {
                     if (continuation.isActive) {
                         continuation.resume(
-                            DeviceAuthResult.Unavailable("系统身份验证不可用：${error.message ?: "未知错误"}"),
+                            DeviceAuthResult.Unavailable(
+                                strings.get(
+                                    R.string.auth_unavailable_detail,
+                                    error.message ?: strings.get(R.string.cloud_unknown_error),
+                                ),
+                            ),
                         )
                     }
                 }
@@ -150,9 +163,11 @@ internal class BiometricDeviceAuthGate(private val context: Context) : DeviceAut
     @Suppress("DEPRECATION")
     private suspend fun awaitDeviceCredential(host: FragmentActivity): DeviceAuthResult {
         val keyguard = context.getSystemService(KeyguardManager::class.java)
-            ?: return DeviceAuthResult.Unavailable("系统不支持锁屏验证")
-        val intent = keyguard.createConfirmDeviceCredentialIntent("验证身份", "查看助记词前需要验证系统身份")
-            ?: return DeviceAuthResult.Unavailable("请先在系统设置中设置锁屏密码、图案或指纹")
+            ?: return DeviceAuthResult.Unavailable(strings.get(R.string.auth_no_keyguard))
+        val intent = keyguard.createConfirmDeviceCredentialIntent(
+            strings.get(R.string.auth_title),
+            strings.get(R.string.auth_subtitle),
+        ) ?: return DeviceAuthResult.Unavailable(strings.get(R.string.auth_no_credential))
         return withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { continuation ->
                 var launcher: ActivityResultLauncher<Intent>? = null
@@ -181,7 +196,12 @@ internal class BiometricDeviceAuthGate(private val context: Context) : DeviceAut
                     registered.unregister()
                     if (continuation.isActive) {
                         continuation.resume(
-                            DeviceAuthResult.Unavailable("无法打开系统验证：${error.message ?: "未知错误"}"),
+                            DeviceAuthResult.Unavailable(
+                                strings.get(
+                                    R.string.auth_open_failed,
+                                    error.message ?: strings.get(R.string.cloud_unknown_error),
+                                ),
+                            ),
                         )
                     }
                 }

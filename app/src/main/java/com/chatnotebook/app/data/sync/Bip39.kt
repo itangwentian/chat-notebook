@@ -1,6 +1,9 @@
 package com.chatnotebook.app.data.sync
 
 import android.content.Context
+import com.chatnotebook.app.R
+import com.chatnotebook.app.data.AndroidAppStrings
+import com.chatnotebook.app.data.AppStrings
 import java.math.BigInteger
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -15,7 +18,10 @@ internal data class MnemonicValidation(val wordCount: Int, val error: String?) {
  * 英文 BIP39 助记词：16 字节熵编码为 12 个词，解码时验证词表与校验位。
  * 熵直接作为 P-256 私钥标量使用，助记词只属于本应用，不与 BIP32/BIP44 钱包通用。
  */
-internal class Bip39 private constructor(private val words: List<String>) {
+internal class Bip39 private constructor(
+    private val words: List<String>,
+    private val strings: AppStrings,
+) {
     private val indexByWord: Map<String, Int> = words.withIndex().associate { it.value to it.index }
 
     fun generate(): Pair<List<String>, ByteArray> {
@@ -24,7 +30,7 @@ internal class Bip39 private constructor(private val words: List<String>) {
     }
 
     fun encode(entropy: ByteArray): List<String> {
-        require(entropy.size == ENTROPY_BYTES) { "熵长度必须为 16 字节" }
+        require(entropy.size == ENTROPY_BYTES) { strings.get(R.string.mnemonic_entropy_invalid) }
         val checksum = (MessageDigest.getInstance("SHA-256").digest(entropy)[0].toInt() shr 4) and 0xF
         var bits = BigInteger(1, entropy).shiftLeft(4).or(BigInteger.valueOf(checksum.toLong()))
         val result = ArrayList<String>(WORD_COUNT)
@@ -39,12 +45,18 @@ internal class Bip39 private constructor(private val words: List<String>) {
     fun validate(input: String): MnemonicValidation {
         val parts = split(input)
         if (parts.size != WORD_COUNT) {
-            return MnemonicValidation(parts.size, "需要 $WORD_COUNT 个助记词，当前 ${parts.size} 个")
+            return MnemonicValidation(
+                parts.size,
+                strings.get(R.string.mnemonic_word_count, WORD_COUNT, parts.size),
+            )
         }
         var value = BigInteger.ZERO
         for ((position, word) in parts.withIndex()) {
             val index = indexByWord[word]
-                ?: return MnemonicValidation(parts.size, "第 ${position + 1} 个单词不在 BIP39 英文词表中")
+                ?: return MnemonicValidation(
+                    parts.size,
+                    strings.get(R.string.mnemonic_word_unknown, position + 1),
+                )
             value = value.shiftLeft(11).or(BigInteger.valueOf(index.toLong()))
         }
         val entropy = entropyOf(value)
@@ -54,13 +66,13 @@ internal class Bip39 private constructor(private val words: List<String>) {
         return if (actual == expected) {
             MnemonicValidation(parts.size, null)
         } else {
-            MnemonicValidation(parts.size, "助记词校验位不正确，请检查单词与顺序")
+            MnemonicValidation(parts.size, strings.get(R.string.mnemonic_checksum_invalid))
         }
     }
 
     fun decodeOrThrow(input: String): ByteArray {
         val validation = validate(input)
-        require(validation.valid) { validation.error ?: "助记词不正确" }
+        require(validation.valid) { validation.error ?: strings.get(R.string.mnemonic_incorrect) }
         val parts = split(input)
         var value = BigInteger.ZERO
         for (word in parts) {
@@ -91,12 +103,15 @@ internal class Bip39 private constructor(private val words: List<String>) {
         private var cached: Bip39? = null
 
         fun from(context: Context): Bip39 = cached ?: synchronized(this) {
-            cached ?: Bip39(readWords(context)).also { cached = it }
+            cached ?: Bip39(readWords(context), AndroidAppStrings(context.applicationContext))
+                .also { cached = it }
         }
 
-        fun fromWords(words: List<String>): Bip39 {
-            require(words.size == WORDLIST_SIZE) { "BIP39 词表必须包含 $WORDLIST_SIZE 个单词" }
-            return Bip39(words)
+        fun fromWords(words: List<String>, strings: AppStrings): Bip39 {
+            require(words.size == WORDLIST_SIZE) {
+                strings.get(R.string.mnemonic_wordlist_invalid, WORDLIST_SIZE)
+            }
+            return Bip39(words, strings)
         }
 
         private fun readWords(context: Context): List<String> =

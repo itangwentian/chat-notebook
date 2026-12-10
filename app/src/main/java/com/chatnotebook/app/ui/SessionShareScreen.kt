@@ -20,15 +20,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.chatnotebook.app.R
 import com.chatnotebook.app.data.BubbleFormat
+import com.chatnotebook.app.data.LocalizedFormats
 import com.chatnotebook.app.data.MessageFormatSegment
 import com.chatnotebook.app.data.MessageRecord
-import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /** 分享预览页的分享状态；由服务端状态驱动。 */
 sealed interface SharePageState {
@@ -44,14 +45,13 @@ sealed interface SharePageState {
     data class Stopped(val url: String) : SharePageState
 }
 
-/** 分享预览的日期分组；[label] 为「yyyy年M月d日」。 */
+/** 分享预览的日期分组；[label] 按当前语言格式输出日期。 */
 internal data class ShareDay(val label: String, val messages: List<MessageRecord>)
 
 internal fun shareDayGroups(messages: List<MessageRecord>, zone: ZoneId): List<ShareDay> {
-    val formatter = DateTimeFormatter.ofPattern("yyyy年M月d日").withZone(zone)
     val result = mutableListOf<ShareDay>()
     for (message in messages) {
-        val label = formatter.format(Instant.ofEpochMilli(message.createdAt))
+        val label = LocalizedFormats.formatDay(message.createdAt, zone)
         val last = result.lastOrNull()
         if (last?.label == label) {
             result[result.size - 1] = last.copy(messages = last.messages + message)
@@ -64,7 +64,7 @@ internal fun shareDayGroups(messages: List<MessageRecord>, zone: ZoneId): List<S
 
 /**
  * 独立的分享预览页：按网页文字规则渲染（标题、日期分组、「HH:mm」、粗体/斜体/删除线/颜色/换行），
- * 不展示附件、不去重、无导出按钮；打开不自动开启分享。
+ * 日期分组按当前语言格式输出；不展示附件、不去重、无导出按钮；打开不自动开启分享。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,7 +85,6 @@ fun SessionShareScreen(
 ) {
     val clipboard = LocalClipboardManager.current
     val zone = remember { ZoneId.systemDefault() }
-    val timeFormat = remember { DateTimeFormatter.ofPattern("HH:mm").withZone(zone) }
     val days = remember(messages, zone) { shareDayGroups(messages, zone) }
     val url = when (page) {
         is SharePageState.Shared -> page.url
@@ -96,8 +95,16 @@ fun SessionShareScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("$title · 分享预览", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
+                title = {
+                    Text(
+                        stringResource(R.string.share_preview_title, title),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                navigationIcon = {
+                    TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
+                },
             )
         },
     ) { padding ->
@@ -106,7 +113,7 @@ fun SessionShareScreen(
             HorizontalDivider()
             if (days.isEmpty()) {
                 Text(
-                    text = "没有可预览的消息",
+                    text = stringResource(R.string.share_preview_empty),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(24.dp).testTag("share_empty"),
                 )
@@ -122,7 +129,7 @@ fun SessionShareScreen(
                             )
                         }
                         items(day.messages, key = { it.id }) { message ->
-                            ShareMessageRow(message, formats[message.id], timeFormat)
+                            ShareMessageRow(message, formats[message.id], zone)
                         }
                     }
                 }
@@ -146,7 +153,7 @@ fun SessionShareScreen(
 }
 
 @Composable
-private fun ShareMessageRow(message: MessageRecord, format: BubbleFormat?, timeFormat: DateTimeFormatter) {
+private fun ShareMessageRow(message: MessageRecord, format: BubbleFormat?, zone: ZoneId) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -154,7 +161,7 @@ private fun ShareMessageRow(message: MessageRecord, format: BubbleFormat?, timeF
             .testTag("share_message_${message.id}"),
     ) {
         Text(
-            text = timeFormat.format(Instant.ofEpochMilli(message.createdAt)),
+            text = LocalizedFormats.formatTime(message.createdAt, zone),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -176,20 +183,20 @@ private fun ShareMessageRow(message: MessageRecord, format: BubbleFormat?, timeF
 private fun ShareStatusSection(page: SharePageState, url: String?, notice: String?) {
     Column(modifier = Modifier.padding(16.dp).testTag("share_status")) {
         when (page) {
-            is SharePageState.Loading -> Text("正在获取分享状态…")
+            is SharePageState.Loading -> Text(stringResource(R.string.share_status_loading))
             is SharePageState.NeverShared -> {
-                Text("尚未发布", style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.share_status_never_shared), style = MaterialTheme.typography.titleSmall)
                 Text(
                     text = if (page.synced) {
-                        "开启分享后生成公开链接，任何持有链接的人无需登录即可查看最新同步的文字内容。"
+                        stringResource(R.string.share_start_hint)
                     } else {
-                        "开启分享会立即生成链接；对话首次同步成功后，访客即可查看最新同步的内容。"
+                        stringResource(R.string.share_preview_pending_hint)
                     },
                     modifier = Modifier.padding(top = 4.dp).testTag("share_sync_hint"),
                 )
             }
             is SharePageState.Shared -> {
-                Text("分享中", style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.share_status_shared), style = MaterialTheme.typography.titleSmall)
                 if (!url.isNullOrBlank()) {
                     Text(
                         text = url,
@@ -201,7 +208,7 @@ private fun ShareStatusSection(page: SharePageState, url: String?, notice: Strin
             }
             is SharePageState.Stopped -> {
                 Text(
-                    text = "分享已停止，链接当前不可访问",
+                    text = stringResource(R.string.share_status_stopped),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -246,35 +253,35 @@ private fun ShareActionsRow(
                 onClick = onStartShare,
                 enabled = !busy,
                 modifier = Modifier.testTag("share_start"),
-            ) { Text("开启分享") }
+            ) { Text(stringResource(R.string.share_action_start)) }
             is SharePageState.Shared -> {
                 TextButton(
                     onClick = { url?.let(onCopy) },
                     enabled = !busy && !url.isNullOrBlank(),
                     modifier = Modifier.testTag("share_copy"),
-                ) { Text("复制分享链接") }
+                ) { Text(stringResource(R.string.share_action_copy)) }
                 TextButton(
                     onClick = onRegenerateShare,
                     enabled = !busy,
                     modifier = Modifier.testTag("share_regenerate"),
-                ) { Text("重新生成链接") }
+                ) { Text(stringResource(R.string.share_action_regenerate)) }
                 TextButton(
                     onClick = onStopShare,
                     enabled = !busy,
                     modifier = Modifier.testTag("share_stop"),
-                ) { Text("停止分享") }
+                ) { Text(stringResource(R.string.share_action_stop)) }
             }
             is SharePageState.Stopped -> {
                 TextButton(
                     onClick = onReopenShare,
                     enabled = !busy,
                     modifier = Modifier.testTag("share_reopen"),
-                ) { Text("重新开启分享") }
+                ) { Text(stringResource(R.string.share_action_reopen)) }
                 TextButton(
                     onClick = onRegenerateShare,
                     enabled = !busy,
                     modifier = Modifier.testTag("share_regenerate"),
-                ) { Text("重新生成链接") }
+                ) { Text(stringResource(R.string.share_action_regenerate)) }
             }
         }
     }

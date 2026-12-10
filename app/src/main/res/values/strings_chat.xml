@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_merge">Merge</string>
+    <string name="chat_forward">Forward</string>
+    <string name="chat_reminder_suggestion">Reminder suggestion</string>
+    <string name="chat_reminder_invite">Reminder at %1$s</string>
+    <string name="chat_reminder_phrase_quoted">“%1$s”</string>
+    <string name="chat_ignore">Ignore</string>
+    <string name="chat_create_reminder">Create reminder</string>
+    <string name="chat_reminder_today">Today %1$s</string>
+    <string name="chat_reminder_tomorrow">Tomorrow %1$s</string>
+    <string name="chat_source">Source: %1$s</string>
+    <string name="chat_file_description">%1$s file</string>
+    <string name="chat_result_title">Organized result</string>
+    <string name="chat_result_title_of">%1$s · Organized result</string>
+    <string name="chat_organizing">Organizing…</string>
+    <string name="chat_no_result">No organized document yet</string>
+    <string name="chat_generated_at">Generated %1$s</string>
+    <string name="chat_message_count">%1$d messages</string>
+    <string name="chat_history_result">Previous result</string>
+    <string name="chat_sorted_by_modified">Sorted by modified time</string>
+    <string name="chat_sorted_by_created">Sorted by created time</string>
+    <string name="chat_sort_current_created">Sorted by created time. Tap to sort by modified time.</string>
+    <string name="chat_sort_current_modified">Sorted by modified time. Tap to sort by created time.</string>
+    <string name="chat_shared_enabled">Sharing on</string>
+    <string name="chat_cancel_reminder">Cancel reminder</string>
+    <string name="chat_select_time">Select time</string>
+    <string name="chat_merge_title">Merge %1$d messages</string>
+    <string name="chat_merge_hint">The selected messages will be replaced by one merged message. The originals stay in the records file.</string>
+</resources>

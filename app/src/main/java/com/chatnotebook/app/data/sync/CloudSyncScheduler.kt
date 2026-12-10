@@ -3,9 +3,12 @@ package com.chatnotebook.app.data.sync
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import com.chatnotebook.app.R
+import com.chatnotebook.app.data.AppStrings
 import com.chatnotebook.app.data.AttachmentStore
 import com.chatnotebook.app.data.RecordRepository
 import com.chatnotebook.app.data.SyncedShareContent
+import com.chatnotebook.app.data.UserMessageException
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -44,9 +47,6 @@ internal data class CloudSyncFailure(
     val upgradeRequired: Boolean = false,
 )
 
-/** 协议或数据格式不兼容时重试不会恢复，必须更新应用。 */
-internal const val SYNC_UPGRADE_REQUIRED_MESSAGE = "云端数据格式不兼容，请前往设置界面更新 App 最新版本"
-
 /** 判断异常是否由协议/数据格式不兼容引起；这类失败重试也不会成功。 */
 private fun Throwable.isIncompatibleData(): Boolean = when (this) {
     // 旧服务端缺少新字段或结构变化时，反序列化会直接失败。
@@ -59,21 +59,34 @@ private fun Throwable.isIncompatibleData(): Boolean = when (this) {
 internal data class ImportedIdentity(val identity: CloudIdentity, val loginError: Throwable?)
 
 /** 把底层异常归类为“可重试”或“需要用户处理”，供界面展示稳定原因。 */
-internal fun cloudFailure(error: Throwable): CloudSyncFailure = when {
-    error.isIncompatibleData() -> CloudSyncFailure(SYNC_UPGRADE_REQUIRED_MESSAGE, fatal = true, upgradeRequired = true)
-    error is SyncAuthException -> CloudSyncFailure("登录已失效，请重新登录", fatal = true)
+internal fun cloudFailure(error: Throwable, strings: AppStrings): CloudSyncFailure = when {
+    error.isIncompatibleData() ->
+        CloudSyncFailure(strings.get(R.string.sync_upgrade_message), fatal = true, upgradeRequired = true)
+    error is UserMessageException ->
+        CloudSyncFailure(strings.get(error.messageRes, *error.messageArgs), fatal = false)
+    error is SyncAuthException -> CloudSyncFailure(strings.get(R.string.cloud_failure_login_expired), fatal = true)
     error is SyncRateLimitException -> CloudSyncFailure(
-        "请求过于频繁，${(error.retryAfterMillis / 1000).coerceAtLeast(1)} 秒后重试",
+        strings.get(
+            R.string.cloud_failure_rate_limited,
+            (error.retryAfterMillis / 1000).coerceAtLeast(1),
+        ),
         fatal = false,
     )
     error is CloudApiException -> when {
-        error.status == 401 || error.status == 403 -> CloudSyncFailure("云端拒绝访问：${error.message}", fatal = true)
-        error.status >= 500 -> CloudSyncFailure("云端暂时不可用，稍后重试", fatal = false)
-        else -> CloudSyncFailure("同步失败：${error.message}", fatal = false)
+        error.status == 401 || error.status == 403 ->
+            CloudSyncFailure(strings.get(R.string.cloud_failure_rejected, error.message.orEmpty()), fatal = true)
+        error.status >= 500 -> CloudSyncFailure(strings.get(R.string.cloud_failure_unavailable), fatal = false)
+        else -> CloudSyncFailure(strings.get(R.string.cloud_failure_generic, error.message.orEmpty()), fatal = false)
     }
-    error is SyncConflictException -> CloudSyncFailure("同步冲突，正在重试", fatal = false)
-    error is IOException -> CloudSyncFailure("网络不可用，等待恢复后重试", fatal = false)
-    else -> CloudSyncFailure("同步失败：${error.message ?: "未知错误"}", fatal = false)
+    error is SyncConflictException -> CloudSyncFailure(strings.get(R.string.cloud_failure_conflict), fatal = false)
+    error is IOException -> CloudSyncFailure(strings.get(R.string.cloud_failure_offline), fatal = false)
+    else -> CloudSyncFailure(
+        strings.get(
+            R.string.cloud_failure_generic,
+            error.message ?: strings.get(R.string.cloud_unknown_error),
+        ),
+        fatal = false,
+    )
 }
 
 internal fun cloudBackoffMillis(attempt: Int): Long =
@@ -90,6 +103,7 @@ internal class CloudSyncScheduler(
     private val api: CloudApi,
     private val device: String,
     private val deviceName: String,
+    private val strings: AppStrings,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val appContext = context.applicationContext
@@ -98,7 +112,7 @@ internal class CloudSyncScheduler(
     private val statusFlow = MutableStateFlow(
         CloudSyncStatus(
             phase = if (prefs.getBoolean(KEY_PAUSED, false)) CloudSyncPhase.Paused else CloudSyncPhase.Off,
-            message = if (prefs.getBoolean(KEY_PAUSED, false)) "已暂停云端同步" else "",
+            message = if (prefs.getBoolean(KEY_PAUSED, false)) strings.get(R.string.cloud_status_paused) else "",
             lastSuccessAt = prefs.getLong(KEY_LAST_SUCCESS, 0L).takeIf { it > 0 },
         ),
     )
@@ -147,7 +161,7 @@ internal class CloudSyncScheduler(
             requestNow()
         } else {
             syncJob?.cancel()
-            publish("已转到后台")
+            publish(strings.get(R.string.cloud_status_background))
         }
     }
 
@@ -156,7 +170,7 @@ internal class CloudSyncScheduler(
         prefs.edit().putBoolean(KEY_PAUSED, value).apply()
         if (value) {
             syncJob?.cancel()
-            publish("已暂停云端同步", CloudSyncPhase.Paused)
+            publish(strings.get(R.string.cloud_status_paused), CloudSyncPhase.Paused)
         } else {
             requestNow()
         }
@@ -193,13 +207,13 @@ internal class CloudSyncScheduler(
     fun createIdentity(): CreatedCloudIdentity =
         identity.create().also {
             manualLogOut = false
-            publish("已创建云端身份，请抄写并离线保存 12 个助记词", CloudSyncPhase.NeedsLogin)
+            publish(strings.get(R.string.cloud_status_created), CloudSyncPhase.NeedsLogin)
         }
 
     fun importIdentity(mnemonic: String): CloudIdentity =
         identity.importMnemonic(mnemonic).also {
             manualLogOut = false
-            publish("已恢复云端身份，正在登录", CloudSyncPhase.NeedsLogin)
+            publish(strings.get(R.string.cloud_status_restoring), CloudSyncPhase.NeedsLogin)
         }
 
     /** 导入助记词后立即尝试登录；登录失败时保留已恢复的身份，由界面提示重试。 */
@@ -218,7 +232,7 @@ internal class CloudSyncScheduler(
     fun forgetIdentity() {
         identity.clearIdentity()
         syncJob?.cancel()
-        publish("已清除本机云端身份", CloudSyncPhase.NeedsLogin)
+        publish(strings.get(R.string.cloud_status_identity_cleared), CloudSyncPhase.NeedsLogin)
     }
 
     suspend fun accountInfo(): CloudAccountInfo = manager().account()
@@ -235,7 +249,7 @@ internal class CloudSyncScheduler(
     suspend fun deleteAccount() {
         manager().deleteAccount()
         syncJob?.cancel()
-        publish("云端账户已删除，本机笔记保留", CloudSyncPhase.NeedsLogin)
+        publish(strings.get(R.string.cloud_status_account_deleted), CloudSyncPhase.NeedsLogin)
     }
 
     // ------------------------------------------------------------------ 分享链接
@@ -266,7 +280,7 @@ internal class CloudSyncScheduler(
         }
         manualLogOut = true
         syncJob?.cancel()
-        publish("已退出云端登录", CloudSyncPhase.NeedsLogin)
+        publish(strings.get(R.string.cloud_status_logged_out), CloudSyncPhase.NeedsLogin)
     }
 
     suspend fun logIn(): CloudIdentity =
@@ -275,14 +289,15 @@ internal class CloudSyncScheduler(
             requestNow()
         }
 
-    private fun manager() = CloudSyncManager(workspace, identity, api, device, deviceName) { manualLogOut }
+    private fun manager() =
+        CloudSyncManager(workspace, identity, api, device, deviceName, strings) { manualLogOut }
 
     /** 退出登录：清除令牌并停止重试，本机身份与数据保留。 */
     fun logOut() {
         manualLogOut = true
         identity.clearTokens()
         syncJob?.cancel()
-        publish("已退出云端登录", CloudSyncPhase.NeedsLogin)
+        publish(strings.get(R.string.cloud_status_logged_out), CloudSyncPhase.NeedsLogin)
     }
 
     fun close() {
@@ -321,20 +336,30 @@ internal class CloudSyncScheduler(
                 publishInactive()
                 return false
             }
-            statusFlow.value = statusFlow.value.copy(phase = CloudSyncPhase.Syncing, message = "正在同步…", retryAt = null)
+            statusFlow.value = statusFlow.value.copy(
+                phase = CloudSyncPhase.Syncing,
+                message = strings.get(R.string.cloud_status_syncing),
+                retryAt = null,
+            )
             try {
-                val active = workspace ?: throw IllegalStateException("记录目录未就绪")
-                CloudSyncManager(active, identity, api, device, deviceName) { manualLogOut }.sync()
+                val active = workspace
+                    ?: throw UserMessageException(R.string.cloud_status_directory_missing)
+                CloudSyncManager(active, identity, api, device, deviceName, strings) { manualLogOut }.sync()
                 attempt = 0
                 val successAt = now()
                 prefs.edit().putLong(KEY_LAST_SUCCESS, successAt).apply()
-                statusFlow.value = CloudSyncStatus(CloudSyncPhase.Idle, "同步完成", successAt, null)
+                statusFlow.value = CloudSyncStatus(
+                    CloudSyncPhase.Idle,
+                    strings.get(R.string.cloud_status_synced),
+                    successAt,
+                    null,
+                )
                 return true
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 android.util.Log.w("CloudSync", "sync attempt failed", error)
-                val failure = cloudFailure(error)
+                val failure = cloudFailure(error, strings)
                 if (failure.fatal) {
                     if (error is SyncAuthException) identity.clearTokens()
                     statusFlow.value = statusFlow.value.copy(
@@ -362,12 +387,12 @@ internal class CloudSyncScheduler(
 
     private fun publishInactive() {
         when {
-            !identity.hasIdentity -> publish("未创建云端身份")
-            workspace == null -> publish("记录目录未就绪")
-            paused -> publish("已暂停云端同步", CloudSyncPhase.Paused)
-            !foreground -> publish("回到前台后继续同步")
-            manualLogOut -> publish("已退出云端登录", CloudSyncPhase.NeedsLogin)
-            else -> publish("请先登录云端账户", CloudSyncPhase.NeedsLogin)
+            !identity.hasIdentity -> publish(strings.get(R.string.cloud_status_no_identity))
+            workspace == null -> publish(strings.get(R.string.cloud_status_directory_missing))
+            paused -> publish(strings.get(R.string.cloud_status_paused), CloudSyncPhase.Paused)
+            !foreground -> publish(strings.get(R.string.cloud_status_foreground))
+            manualLogOut -> publish(strings.get(R.string.cloud_status_logged_out), CloudSyncPhase.NeedsLogin)
+            else -> publish(strings.get(R.string.cloud_status_login_required), CloudSyncPhase.NeedsLogin)
         }
     }
 

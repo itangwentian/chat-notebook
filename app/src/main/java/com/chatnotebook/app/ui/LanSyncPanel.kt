@@ -15,7 +15,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.chatnotebook.app.R
 import com.chatnotebook.app.data.sync.LanSyncManager
 import com.chatnotebook.app.data.sync.LanSyncStatus
 
@@ -38,23 +40,29 @@ internal fun LanSyncSection(
 ) {
     Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("局域网同步", style = MaterialTheme.typography.titleMedium)
-            Text("同一账户的设备在同一局域网内直接同步。")
+            Text(stringResource(R.string.lan_sync_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.lan_sync_hint))
             if (!status.identityReady) {
-                Text("需先创建或导入云端身份")
+                Text(stringResource(R.string.lan_sync_identity_required))
             } else {
                 Text(
                     when {
-                        status.paused -> "同步已暂停"
-                        status.peers.isEmpty() && status.discoveryReady -> "正在寻找自己的设备…"
-                        status.peers.isEmpty() -> "正在准备局域网发现…"
-                        else -> "已连接 ${status.peers.size} 台设备"
+                        status.paused -> stringResource(R.string.lan_paused)
+                        status.peers.isEmpty() && status.discoveryReady -> stringResource(R.string.lan_searching)
+                        status.peers.isEmpty() -> stringResource(R.string.lan_preparing)
+                        else -> stringResource(R.string.lan_connected, status.peers.size)
                     },
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = onRefresh) { Text("立即同步") }
+                    TextButton(onClick = onRefresh) { Text(stringResource(R.string.lan_sync_now)) }
                     TextButton(onClick = { onPause(!status.paused) }) {
-                        Text(if (status.paused) "继续同步" else "暂停同步")
+                        Text(
+                            if (status.paused) {
+                                stringResource(R.string.lan_resume)
+                            } else {
+                                stringResource(R.string.lan_pause)
+                            },
+                        )
                     }
                 }
                 if (status.message.isNotBlank()) Text(status.message, Modifier.testTag("lan_status"))

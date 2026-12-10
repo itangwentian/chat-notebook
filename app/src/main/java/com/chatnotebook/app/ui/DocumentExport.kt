@@ -14,10 +14,12 @@ import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.util.Base64
+import androidx.annotation.StringRes
+import com.chatnotebook.app.R
 import com.chatnotebook.app.data.DocumentBlock
 import com.chatnotebook.app.data.MessageAttachment
+import com.chatnotebook.app.data.UserMessageException
 import java.io.ByteArrayOutputStream
-import java.io.IOException
 import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -25,10 +27,14 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-enum class DocumentExportFormat(val label: String, val mimeType: String, val extension: String) {
-    Markdown("导出 MD", "text/markdown", "md"),
-    Pdf("导出 PDF", "application/pdf", "pdf"),
-    Png("导出 PNG", "image/png", "png"),
+enum class DocumentExportFormat(
+    @StringRes val labelRes: Int,
+    val mimeType: String,
+    val extension: String,
+) {
+    Markdown(R.string.export_markdown, "text/markdown", "md"),
+    Pdf(R.string.export_pdf, "application/pdf", "pdf"),
+    Png(R.string.export_png, "image/png", "png"),
 }
 
 object DocumentExporter {
@@ -36,13 +42,14 @@ object DocumentExporter {
         title: String,
         format: DocumentExportFormat,
         time: Long = System.currentTimeMillis(),
+        fallbackTitle: String = "整理结果",
     ): String {
         val safe = title.replace(Regex("""[\\/:*?"<>|\r\n]+"""), "_")
             .trim()
             .trim('_')
             .take(40)
-            .ifBlank { "整理结果" }
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.CHINA).format(Date(time))
+            .ifBlank { fallbackTitle }
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date(time))
         return "$safe-$stamp.${format.extension}"
     }
 
@@ -56,7 +63,7 @@ object DocumentExporter {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val stream = context.contentResolver.openOutputStream(uri)
-                ?: throw IOException("无法写入所选位置")
+                ?: throw UserMessageException(R.string.export_write_failed)
             stream.use { output ->
                 when (format) {
                     DocumentExportFormat.Markdown ->
@@ -87,9 +94,10 @@ object DocumentExporter {
                     val data = imageDataUri(context, attachment, attachmentUri) ?: return@forEach
                     total += data.length
                     if (total > MARKDOWN_TOTAL_MAX_CHARS) {
-                        throw IOException("图片过大，无法导出为 Markdown，请改用 PDF")
+                        throw UserMessageException(R.string.export_image_too_large)
                     }
-                    builder.append("![图片](").append(data).append(")\n\n")
+                    builder.append("![").append(context.getString(R.string.export_markdown_image_alt))
+                        .append("](").append(data).append(")\n\n")
                 }
             }
         }
@@ -114,7 +122,7 @@ object DocumentExporter {
             buffer.toByteArray()
         }
         if (bytes.size > MARKDOWN_IMAGE_MAX_BYTES) {
-            throw IOException("图片过大，无法导出为 Markdown，请改用 PDF")
+            throw UserMessageException(R.string.export_image_too_large)
         }
         val mime = if (keepAlpha) "image/png" else "image/jpeg"
         return "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
@@ -270,7 +278,7 @@ object DocumentExporter {
         var layout = buildLayout(spanned, paint, width)
         while (layout.height + PNG_PADDING * 2 > PNG_MAX_HEIGHT) {
             if (textSize <= PNG_MIN_TEXT_SIZE) {
-                throw IOException("内容过长，无法导出为单张 PNG，请改用 PDF 或 Markdown")
+                throw UserMessageException(R.string.export_content_too_long)
             }
             textSize -= 2f
             paint = textPaint(textSize)
@@ -284,7 +292,7 @@ object DocumentExporter {
             canvas.translate(PNG_PADDING, PNG_PADDING)
             layout.draw(canvas)
             if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
-                throw IOException("PNG 编码失败")
+                throw UserMessageException(R.string.export_png_encode_failed)
             }
         } finally {
             bitmap.recycle()
@@ -314,7 +322,7 @@ object DocumentExporter {
                     textSize > PNG_MIN_TEXT_SIZE -> textSize -= 2f
                     imageScale > PNG_MIN_IMAGE_SCALE ->
                         imageScale = (imageScale - 0.1f).coerceAtLeast(PNG_MIN_IMAGE_SCALE)
-                    else -> throw IOException("内容过长，无法导出为单张 PNG，请改用 PDF 或 Markdown")
+                    else -> throw UserMessageException(R.string.export_content_too_long)
                 }
                 entries = pngEntries(sources, width, textSize, imageScale)
                 contentHeight = entries.contentHeight()
@@ -349,7 +357,7 @@ object DocumentExporter {
                     }
                 }
                 if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
-                    throw IOException("PNG 编码失败")
+                    throw UserMessageException(R.string.export_png_encode_failed)
                 }
             } finally {
                 bitmap.recycle()

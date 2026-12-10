@@ -11,6 +11,7 @@ import { AuthService, type AuthContext } from './auth';
 import type { AppConfig } from './config';
 import type { Db } from './db';
 import { ApiError } from './errors';
+import { parseLanguage, translate } from './i18n';
 import { ByteRateLimiter, SlidingWindowLimiter, enforceLimit } from './rateLimit';
 import { diskFreeBytes as defaultDiskFreeBytes } from './disk';
 import { MAX_BATCH_ITEMS, SyncService } from './sync';
@@ -114,7 +115,7 @@ function etagMatches(header: string | undefined, etag: string): boolean {
 function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
   const result = schema.safeParse(body ?? {});
   if (!result.success) {
-    throw new ApiError(400, 'invalid_payload', '请求参数不正确');
+    throw new ApiError(400, 'invalid_payload', 'invalid_payload');
   }
   return result.data;
 }
@@ -148,21 +149,21 @@ function adminTokenMatches(expected: string, provided: string | undefined): bool
 
 function parseVersionsHeader(raw: string | undefined): Record<string, number> {
   if (!raw || raw.length > 4096) {
-    throw new ApiError(400, 'invalid_payload', '缺少或无效的版本向量');
+    throw new ApiError(400, 'invalid_payload', 'versions_missing');
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new ApiError(400, 'invalid_payload', '版本向量不是合法 JSON');
+    throw new ApiError(400, 'invalid_payload', 'versions_invalid_json');
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new ApiError(400, 'invalid_payload', '版本向量必须是 JSON 对象');
+    throw new ApiError(400, 'invalid_payload', 'versions_not_object');
   }
   const versions: Record<string, number> = {};
   for (const [key, value] of Object.entries(parsed)) {
     if (typeof value !== 'number') {
-      throw new ApiError(400, 'invalid_payload', '版本向量值必须是数字');
+      throw new ApiError(400, 'invalid_payload', 'versions_value_not_number');
     }
     versions[key] = value;
   }
@@ -172,15 +173,15 @@ function parseVersionsHeader(raw: string | undefined): Record<string, number> {
 function parseIfMatch(request: FastifyRequest, requireDigest: boolean): string | null {
   const raw = headerValue(request, 'if-match');
   if (!raw) {
-    throw new ApiError(428, 'precondition_required', '缺少 If-Match 前置条件');
+    throw new ApiError(428, 'precondition_required', 'if_match_required');
   }
   if (raw === 'null' || raw === '"null"') {
-    if (requireDigest) throw new ApiError(400, 'invalid_payload', '删除操作必须提供基线摘要');
+    if (requireDigest) throw new ApiError(400, 'invalid_payload', 'base_digest_required');
     return null;
   }
   const value = raw.replace(/^W\//, '').replace(/"/g, '');
   if (!/^[a-f0-9]{64}$/.test(value)) {
-    throw new ApiError(400, 'invalid_payload', 'If-Match 摘要格式不正确');
+    throw new ApiError(400, 'invalid_payload', 'if_match_invalid');
   }
   return value;
 }
@@ -217,11 +218,11 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     try {
       done(null, JSON.parse(buffer.toString('utf8')));
     } catch {
-      done(new ApiError(400, 'invalid_payload', '请求体必须是合法 JSON'));
+      done(new ApiError(400, 'invalid_payload', 'invalid_json'));
     }
   });
   app.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, _body, done) => {
-    done(new ApiError(415, 'unsupported_media_type', '只接受 application/json 文本请求'));
+    done(new ApiError(415, 'unsupported_media_type', 'unsupported_media_type'));
   });
 
   // 客户端可用 Content-Encoding: gzip 压缩请求体；解压后大小仍受 bodyLimit 限制。
@@ -229,7 +230,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     const encoding = headerValue(request, 'content-encoding')?.toLowerCase();
     if (!encoding || encoding === 'identity') return payload;
     if (encoding !== 'gzip') {
-      throw new ApiError(415, 'unsupported_encoding', '仅支持 gzip 压缩请求');
+      throw new ApiError(415, 'unsupported_encoding', 'unsupported_encoding');
     }
     const limit = config.bodyLimitBytes;
     // 解压后的长度与压缩体长度不同，去掉 Content-Length 让解析器跳过长度校验。
@@ -240,20 +241,20 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       transform(chunk: Buffer, _encoding, callback) {
         size += chunk.length;
         if (size > limit) {
-          callback(new ApiError(413, 'payload_too_large', '解压后的请求体超过大小限制'));
+          callback(new ApiError(413, 'payload_too_large', 'decompressed_payload_too_large'));
           return;
         }
         callback(null, chunk);
       },
     });
-    gunzip.on('error', () => counter.destroy(new ApiError(400, 'invalid_payload', 'gzip 请求体损坏')));
+    gunzip.on('error', () => counter.destroy(new ApiError(400, 'invalid_payload', 'gzip_corrupted')));
     payload.pipe(gunzip).pipe(counter);
     return counter;
   });
 
   app.addHook('onRequest', async (request) => {
     if (config.requireHttps && request.url !== '/healthz' && request.protocol !== 'https') {
-      throw new ApiError(403, 'https_required', '仅支持 HTTPS 访问');
+      throw new ApiError(403, 'https_required', 'https_required');
     }
   });
 
@@ -280,44 +281,65 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   });
 
   app.setErrorHandler((error, request, reply) => {
+    const language = parseLanguage(headerValue(request, 'accept-language'));
     if (error instanceof ApiError) {
       const retryAfter = error.extra.retryAfterSeconds;
       if (typeof retryAfter === 'number') {
         reply.header('retry-after', String(retryAfter));
       }
-      return reply.code(error.statusCode).send({ code: error.code, message: error.message, ...error.extra });
+      return reply.code(error.statusCode).send({
+        code: error.code,
+        message: translate(language, error.messageKey, error.params),
+        ...error.extra,
+      });
     }
     const code = (error as { code?: string }).code;
     if (code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
-      return reply.code(413).send({ code: 'payload_too_large', message: '请求体超过大小限制' });
+      return reply.code(413).send({
+        code: 'payload_too_large',
+        message: translate(language, 'payload_too_large'),
+      });
     }
     if (code === 'FST_ERR_CTP_INVALID_MEDIA_TYPE') {
-      return reply.code(415).send({ code: 'unsupported_media_type', message: '只接受 application/json 文本请求' });
+      return reply.code(415).send({
+        code: 'unsupported_media_type',
+        message: translate(language, 'unsupported_media_type'),
+      });
     }
     if (code === 'FST_ERR_CTP_EMPTY_JSON_BODY' || code === 'FST_ERR_CTP_INVALID_JSON_BODY') {
-      return reply.code(400).send({ code: 'invalid_payload', message: '请求体必须是合法 JSON' });
+      return reply.code(400).send({
+        code: 'invalid_payload',
+        message: translate(language, 'invalid_json'),
+      });
     }
     if ((error as { statusCode?: number }).statusCode === 400) {
-      return reply.code(400).send({ code: 'invalid_payload', message: '请求参数不正确' });
+      return reply.code(400).send({
+        code: 'invalid_payload',
+        message: translate(language, 'invalid_payload'),
+      });
     }
     request.log.error(
       { err: { name: (error as Error).name, code } },
       'unhandled request error',
     );
-    return reply.code(500).send({ code: 'internal_error', message: '服务器内部错误' });
+    return reply.code(500).send({
+      code: 'internal_error',
+      message: translate(language, 'internal_error'),
+    });
   });
 
-  app.setNotFoundHandler((_request, reply) => {
-    reply.code(404).send({ code: 'not_found', message: '资源不存在' });
+  app.setNotFoundHandler((request, reply) => {
+    const language = parseLanguage(headerValue(request, 'accept-language'));
+    reply.code(404).send({ code: 'not_found', message: translate(language, 'not_found') });
   });
 
   const requireAuth = async (request: FastifyRequest): Promise<AuthContext> => {
     const header = request.headers.authorization;
     if (!header || !header.startsWith('Bearer ')) {
-      throw new ApiError(401, 'unauthorized', '缺少访问令牌');
+      throw new ApiError(401, 'unauthorized', 'unauthorized');
     }
     const token = header.slice('Bearer '.length).trim();
-    if (!token) throw new ApiError(401, 'unauthorized', '缺少访问令牌');
+    if (!token) throw new ApiError(401, 'unauthorized', 'unauthorized');
     const appVersion = appVersionOf(request);
     const deviceModel = deviceModelOf(request);
     return auth.authenticate(token, {
@@ -331,7 +353,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     if (!config.captchaEnabled) return;
     const token = headerValue(request, 'x-captcha-token');
     if (!token) {
-      throw new ApiError(403, 'captcha_required', '需要完成人机验证');
+      throw new ApiError(403, 'captcha_required', 'captcha_required');
     }
   };
 
@@ -344,9 +366,9 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
 
   // 需要管理员令牌；未配置 ADMIN_TOKEN 时按不存在处理，避免暴露管理入口。
   app.get('/v1/admin/diagnostics', async (request, reply) => {
-    if (!config.adminToken) throw new ApiError(404, 'not_found', '资源不存在');
+    if (!config.adminToken) throw new ApiError(404, 'not_found', 'not_found');
     if (!adminTokenMatches(config.adminToken, headerValue(request, 'x-admin-token'))) {
-      throw new ApiError(401, 'unauthorized', '管理员令牌无效');
+      throw new ApiError(401, 'unauthorized', 'admin_token_invalid');
     }
     reply.header('cache-control', 'no-store');
     return auth.diagnostics();
@@ -435,7 +457,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   app.delete('/v1/devices/:deviceId', async (request, reply) => {
     const context = await requireAuth(request);
     const params = request.params as { deviceId?: string };
-    if (!params.deviceId) throw new ApiError(404, 'not_found', '设备不存在');
+    if (!params.deviceId) throw new ApiError(404, 'not_found', 'device_not_found');
     auth.removeDevice(context, params.deviceId);
     return reply.code(204).send();
   });
@@ -443,7 +465,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   app.delete('/v1/sessions/:id', async (request, reply) => {
     const context = await requireAuth(request);
     const params = request.params as { id?: string };
-    if (!params.id) throw new ApiError(404, 'not_found', '会话不存在');
+    if (!params.id) throw new ApiError(404, 'not_found', 'session_not_found');
     auth.revokeSession(context, params.id);
     return reply.code(204).send();
   });
@@ -470,7 +492,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     const challengeId = headerValue(request, 'x-challenge-id');
     const signature = headerValue(request, 'x-challenge-signature');
     if (!challengeId || !signature) {
-      throw new ApiError(428, 'precondition_required', '删除账户需要新的挑战签名');
+      throw new ApiError(428, 'precondition_required', 'delete_account_challenge_required');
     }
     auth.deleteAccount(context, challengeId, signature);
     return reply.code(204).send();
@@ -535,7 +557,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   app.get('/v1/sync/notes/:id', async (request, reply) => {
     const context = await requireAuth(request);
     const params = request.params as { id?: string };
-    if (!params.id) throw new ApiError(404, 'not_found', '云端不存在该会话');
+    if (!params.id) throw new ApiError(404, 'not_found', 'conversation_not_found');
     const { entry, payload } = sync.getNote(context.accountId, params.id, context.sessionId);
     reply.header('content-type', 'application/json; charset=utf-8');
     reply.header('etag', `"${entry.digest}"`);
@@ -548,16 +570,16 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   app.put('/v1/sync/notes/:id', async (request) => {
     const context = await requireAuth(request);
     const params = request.params as { id?: string };
-    if (!params.id) throw new ApiError(400, 'invalid_payload', '缺少会话 ID');
-    if (!request.rawBody) throw new ApiError(400, 'invalid_payload', '请求体必须是 JSON 文本');
+    if (!params.id) throw new ApiError(400, 'invalid_payload', 'conversation_id_missing');
+    if (!request.rawBody) throw new ApiError(400, 'invalid_payload', 'json_text_required');
     enforceLimit(writeRequests.consume(`write:${context.accountId}`, clock()));
     enforceLimit(writeBytes.consume(`bytes:${context.accountId}`, request.rawBody.length, clock()));
 
     const declaredDigest = headerValue(request, 'x-sync-digest');
-    if (!declaredDigest) throw new ApiError(400, 'invalid_payload', '缺少内容摘要');
+    if (!declaredDigest) throw new ApiError(400, 'invalid_payload', 'digest_missing');
     const versions = parseVersionsHeader(headerValue(request, 'x-sync-versions'));
     const author = headerValue(request, 'x-sync-author');
-    if (!author) throw new ApiError(400, 'invalid_payload', '缺少作者标识');
+    if (!author) throw new ApiError(400, 'invalid_payload', 'author_missing');
     const createOnly = headerValue(request, 'if-none-match') === '*';
     const baseDigest = createOnly ? null : parseIfMatch(request, false);
 
@@ -579,13 +601,13 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   app.delete('/v1/sync/notes/:id', async (request) => {
     const context = await requireAuth(request);
     const params = request.params as { id?: string };
-    if (!params.id) throw new ApiError(400, 'invalid_payload', '缺少会话 ID');
+    if (!params.id) throw new ApiError(400, 'invalid_payload', 'conversation_id_missing');
     enforceLimit(writeRequests.consume(`write:${context.accountId}`, clock()));
 
     const baseDigest = parseIfMatch(request, true);
     const versions = parseVersionsHeader(headerValue(request, 'x-sync-versions'));
     const author = headerValue(request, 'x-sync-author');
-    if (!author) throw new ApiError(400, 'invalid_payload', '缺少作者标识');
+    if (!author) throw new ApiError(400, 'invalid_payload', 'author_missing');
     const entry = sync.deleteNote({
       accountId: context.accountId,
       conversationId: params.id,
@@ -609,14 +631,14 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   app.get('/v1/share/:sessionId', async (request) => {
     const context = await requireAuth(request);
     const params = request.params as { sessionId?: string };
-    if (!params.sessionId) throw new ApiError(404, 'not_found', '云端不存在该会话');
+    if (!params.sessionId) throw new ApiError(404, 'not_found', 'conversation_not_found');
     return shares.status(context.accountId, params.sessionId, shareBaseUrl(request));
   });
 
   app.post('/v1/share/:sessionId', async (request) => {
     const context = await requireAuth(request);
     const params = request.params as { sessionId?: string };
-    if (!params.sessionId) throw new ApiError(400, 'invalid_payload', '缺少会话 ID');
+    if (!params.sessionId) throw new ApiError(400, 'invalid_payload', 'conversation_id_missing');
     enforceLimit(writeRequests.consume(`write:${context.accountId}`, clock()));
     return shares.create(context.accountId, params.sessionId, shareBaseUrl(request));
   });
@@ -624,7 +646,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   app.post('/v1/share/:sessionId/enable', async (request) => {
     const context = await requireAuth(request);
     const params = request.params as { sessionId?: string };
-    if (!params.sessionId) throw new ApiError(400, 'invalid_payload', '缺少会话 ID');
+    if (!params.sessionId) throw new ApiError(400, 'invalid_payload', 'conversation_id_missing');
     const body = parseBody(shareEnableSchema, request.body);
     enforceLimit(writeRequests.consume(`write:${context.accountId}`, clock()));
     return shares.setEnabled(context.accountId, params.sessionId, body.enabled, shareBaseUrl(request));
@@ -633,7 +655,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   app.post('/v1/share/:sessionId/regenerate', async (request) => {
     const context = await requireAuth(request);
     const params = request.params as { sessionId?: string };
-    if (!params.sessionId) throw new ApiError(400, 'invalid_payload', '缺少会话 ID');
+    if (!params.sessionId) throw new ApiError(400, 'invalid_payload', 'conversation_id_missing');
     enforceLimit(writeRequests.consume(`write:${context.accountId}`, clock()));
     return shares.regenerate(context.accountId, params.sessionId, shareBaseUrl(request));
   });
@@ -641,16 +663,19 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   // 公开访客页：免登录只读，仅展示最新成功同步版本的文字内容。
   app.get('/share/:token', async (request, reply) => {
     const params = request.params as { token?: string };
+    const language = parseLanguage(headerValue(request, 'accept-language'));
     enforceLimit(shareReads.consume(`share:${request.ip}`, clock()));
-    const page = params.token ? shares.renderPublicPage(params.token) : { kind: 'missing' as const };
+    const page = params.token
+      ? shares.renderPublicPage(params.token, language)
+      : { kind: 'missing' as const };
     if (page.kind === 'ok') {
       reply.header('content-type', 'text/html; charset=utf-8');
       return reply.send(page.html);
     }
-    if (page.kind === 'missing') throw new ApiError(404, 'not_found', '资源不存在');
+    if (page.kind === 'missing') throw new ApiError(404, 'not_found', 'not_found');
     // 停止分享或链接已失效时给出友好的 HTML 提示，而不是原始 JSON 错误。
     reply.code(404).header('content-type', 'text/html; charset=utf-8');
-    return reply.send(renderUnavailableSharePage(page.kind));
+    return reply.send(renderUnavailableSharePage(page.kind, language));
   });
 
   return app;

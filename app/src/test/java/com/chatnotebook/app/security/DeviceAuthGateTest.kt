@@ -1,14 +1,22 @@
 package com.chatnotebook.app.security
 
 import androidx.biometric.BiometricPrompt
+import com.chatnotebook.app.data.AndroidAppStrings
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [26])
 class DeviceAuthGateTest {
+    private val strings = AndroidAppStrings(RuntimeEnvironment.getApplication())
     @Test
     fun deviceWithoutLockScreenCannotAuthenticate() {
         assertEquals(
@@ -44,7 +52,7 @@ class DeviceAuthGateTest {
             BiometricPrompt.ERROR_NEGATIVE_BUTTON,
             BiometricPrompt.ERROR_CANCELED,
         )) {
-            assertEquals(DeviceAuthResult.Cancelled, authErrorResult(code, "cancelled"))
+            assertEquals(DeviceAuthResult.Cancelled, authErrorResult(code, "cancelled", strings))
         }
     }
 
@@ -57,7 +65,7 @@ class DeviceAuthGateTest {
             BiometricPrompt.ERROR_SECURITY_UPDATE_REQUIRED,
             BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL,
         )) {
-            val result = authErrorResult(code, "unavailable")
+            val result = authErrorResult(code, "unavailable", strings)
             assertTrue("code=$code should be Unavailable", result is DeviceAuthResult.Unavailable)
         }
     }
@@ -69,17 +77,17 @@ class DeviceAuthGateTest {
             BiometricPrompt.ERROR_LOCKOUT_PERMANENT,
             BiometricPrompt.ERROR_TIMEOUT,
         )) {
-            val result = authErrorResult(code, "locked")
+            val result = authErrorResult(code, "locked", strings)
             assertTrue("code=$code should be Failed", result is DeviceAuthResult.Failed)
         }
     }
 
     @Test
     fun unknownErrorKeepsSystemMessage() {
-        val withMessage = authErrorResult(9999, "厂商自定义错误") as DeviceAuthResult.Failed
+        val withMessage = authErrorResult(9999, "厂商自定义错误", strings) as DeviceAuthResult.Failed
         assertEquals("厂商自定义错误", withMessage.reason)
 
-        val withoutMessage = authErrorResult(9999, "  ") as DeviceAuthResult.Failed
+        val withoutMessage = authErrorResult(9999, "  ", strings) as DeviceAuthResult.Failed
         assertTrue(withoutMessage.reason.isNotBlank())
     }
 
@@ -89,7 +97,7 @@ class DeviceAuthGateTest {
         var loads = 0
         val gate = DeviceAuthGate { gateCalls += 1; DeviceAuthResult.Success }
 
-        val result = requestMnemonic(gate, null, hasMnemonic = false) {
+        val result = requestMnemonic(gate, null, hasMnemonic = false, strings) {
             loads += 1
             listOf("abandon")
         }
@@ -112,7 +120,7 @@ class DeviceAuthGateTest {
             var gateCalls = 0
             val gate = DeviceAuthGate { gateCalls += 1; result }
 
-            val access = requestMnemonic(gate, null, hasMnemonic = true) {
+            val access = requestMnemonic(gate, null, hasMnemonic = true, strings) {
                 loads += 1
                 listOf("abandon")
             }
@@ -129,7 +137,7 @@ class DeviceAuthGateTest {
         var loads = 0
         val gate = DeviceAuthGate { DeviceAuthResult.Success }
 
-        val access = requestMnemonic(gate, null, hasMnemonic = true) {
+        val access = requestMnemonic(gate, null, hasMnemonic = true, strings) {
             loads += 1
             words
         }
@@ -143,7 +151,7 @@ class DeviceAuthGateTest {
     fun unreadableMnemonicAfterAuthenticationShowsRetryMessage() = runTest {
         val gate = DeviceAuthGate { DeviceAuthResult.Success }
 
-        val access = requestMnemonic(gate, null, hasMnemonic = true) { null }
+        val access = requestMnemonic(gate, null, hasMnemonic = true, strings) { null }
 
         assertNull(access.words)
         assertNotNull(access.message)

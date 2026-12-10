@@ -1,6 +1,7 @@
 import type { AppConfig } from './config';
 import type { Db } from './db';
 import { ApiError } from './errors';
+import type { MessageKey } from './i18n';
 import { sha256Hex } from './security/tokens';
 import { ShareService } from './share';
 
@@ -57,8 +58,8 @@ const ATTACHMENT_CONTENT_KEYS = new Set(['sha256', 'sizeBytes']);
 const PROJECTION_AUTHOR = ':server-projection';
 
 class UnknownSyncField extends ApiError {
-  constructor(label: string) {
-    super(400, 'invalid_payload', `${label}包含未知字段`);
+  constructor(field: MessageKey) {
+    super(400, 'invalid_payload', 'field_unknown', { field });
   }
 }
 
@@ -174,7 +175,7 @@ export class SyncService {
     };
     const size = Buffer.byteLength(JSON.stringify(manifest), 'utf8');
     if (size > this.config.quotas.manifestBytes) {
-      throw new ApiError(413, 'manifest_too_large', '同步清单超过大小限制，请减少会话数量或联系管理员');
+      throw new ApiError(413, 'manifest_too_large', 'manifest_too_large');
     }
     return manifest;
   }
@@ -185,7 +186,7 @@ export class SyncService {
       .prepare('SELECT * FROM conversations WHERE account_id = ? AND session_id = ?')
       .get(accountId, conversationId) as ConversationRow | undefined;
     if (!row || row.deleted === 1 || row.payload === null) {
-      throw new ApiError(404, 'not_found', '云端不存在该会话');
+      throw new ApiError(404, 'not_found', 'conversation_not_found');
     }
     return { entry: this.toEntry(row, viewerSessionId), payload: row.payload };
   }
@@ -197,7 +198,7 @@ export class SyncService {
   getNotes(accountId: string, ids: string[], viewerSessionId?: string): NotePayload[] {
     if (ids.length === 0) return [];
     if (ids.length > MAX_BATCH_ITEMS) {
-      throw new ApiError(400, 'invalid_payload', `单次最多读取 ${MAX_BATCH_ITEMS} 个会话`);
+      throw new ApiError(400, 'invalid_payload', 'batch_read_limit', { limit: MAX_BATCH_ITEMS });
     }
     const unique = [...new Set(ids)];
     for (const id of unique) this.assertConversationId(id);
@@ -221,7 +222,7 @@ export class SyncService {
       }
       totalBytes += row.bytes;
       if (totalBytes > this.config.quotas.fetchBytes) {
-        throw new ApiError(413, 'response_too_large', '批量拉取超过大小限制，请拆分为更小的批次', {
+        throw new ApiError(413, 'response_too_large', 'batch_read_too_large', {}, {
           limitBytes: this.config.quotas.fetchBytes,
         });
       }
@@ -279,12 +280,12 @@ export class SyncService {
 
   private parsePayload(item: BatchNoteInput): unknown {
     if (!item.declaredDigest) {
-      throw new ApiError(400, 'invalid_payload', '缺少内容摘要');
+      throw new ApiError(400, 'invalid_payload', 'digest_missing');
     }
     try {
       return JSON.parse(item.rawBody!.toString('utf8'));
     } catch {
-      throw new ApiError(400, 'invalid_payload', '请求体必须是合法 JSON');
+      throw new ApiError(400, 'invalid_payload', 'invalid_json');
     }
   }
 
@@ -292,20 +293,20 @@ export class SyncService {
     this.assertConversationId(input.conversationId);
     this.assertVersions(input.versions, input.author);
     if (!DIGEST_PATTERN.test(input.declaredDigest)) {
-      throw new ApiError(400, 'invalid_payload', '摘要格式不正确');
+      throw new ApiError(400, 'invalid_payload', 'digest_format_invalid');
     }
     const actualDigest = sha256Hex(input.rawBody);
     if (actualDigest !== input.declaredDigest) {
-      throw new ApiError(400, 'digest_mismatch', '内容摘要与请求体不一致');
+      throw new ApiError(400, 'digest_mismatch', 'digest_mismatch');
     }
     if (input.rawBody.length > this.config.quotas.conversationBytes) {
-      throw new ApiError(413, 'quota_exceeded', '单个会话超过大小限制', {
+      throw new ApiError(413, 'quota_exceeded', 'conversation_too_large', {}, {
         limitBytes: this.config.quotas.conversationBytes,
       });
     }
     const { conversation, skipped } = this.validateConversation(input.conversationId, input.payload);
     if (this.diskFree(this.config.dataDir) < this.config.disk.minFreeBytes) {
-      throw new ApiError(503, 'disk_full', '服务器存储空间不足，暂时停止写入');
+      throw new ApiError(503, 'disk_full', 'disk_full');
     }
 
     const now = this.clock();
@@ -333,7 +334,7 @@ export class SyncService {
         const pendingRevision = Object.entries(input.versions).find(([key, version]) =>
           key !== PROJECTION_AUTHOR && version > (previousVersions[key] ?? 0));
         if (!pendingRevision) {
-          throw new ApiError(409, 'conflict', '云端版本已变化，请先合并', {
+          throw new ApiError(409, 'conflict', 'conflict_merge', {}, {
             entry: current ? this.toEntry(current) : null,
           });
         }
@@ -355,7 +356,7 @@ export class SyncService {
 
       const payloadBytes = Buffer.byteLength(payloadText, 'utf8');
       if (payloadBytes > this.config.quotas.conversationBytes) {
-        throw new ApiError(413, 'quota_exceeded', '单个会话超过大小限制', {
+        throw new ApiError(413, 'quota_exceeded', 'conversation_too_large', {}, {
           limitBytes: this.config.quotas.conversationBytes,
         });
       }
@@ -367,7 +368,7 @@ export class SyncService {
             .get(input.accountId) as { count: number }
         ).count;
         if (count >= this.config.quotas.conversations) {
-          throw new ApiError(403, 'quota_exceeded', '会话数量已达上限', {
+          throw new ApiError(403, 'quota_exceeded', 'conversation_limit', {}, {
             limit: this.config.quotas.conversations,
           });
         }
@@ -376,10 +377,10 @@ export class SyncService {
       const account = this.db
         .prepare('SELECT usage_bytes FROM accounts WHERE id = ?')
         .get(input.accountId) as { usage_bytes: number } | undefined;
-      if (!account) throw new ApiError(401, 'unauthorized', '账户不存在');
+      if (!account) throw new ApiError(401, 'unauthorized', 'account_not_found');
       const nextUsage = account.usage_bytes - previousBytes + payloadBytes;
       if (nextUsage > this.config.quotas.accountBytes) {
-        throw new ApiError(403, 'quota_exceeded', '账户存储空间已满', {
+        throw new ApiError(403, 'quota_exceeded', 'account_storage_full', {}, {
           usedBytes: account.usage_bytes,
           limitBytes: this.config.quotas.accountBytes,
         });
@@ -430,23 +431,23 @@ export class SyncService {
     this.assertConversationId(input.conversationId);
     this.assertVersions(input.versions, input.author);
     if (!DIGEST_PATTERN.test(input.baseDigest)) {
-      throw new ApiError(400, 'invalid_payload', '摘要格式不正确');
+      throw new ApiError(400, 'invalid_payload', 'digest_format_invalid');
     }
     if (this.diskFree(this.config.dataDir) < this.config.disk.minFreeBytes) {
-      throw new ApiError(503, 'disk_full', '服务器存储空间不足，暂时停止写入');
+      throw new ApiError(503, 'disk_full', 'disk_full');
     }
     const now = this.clock();
     const run = this.db.transaction(() => {
       const current = this.currentRow(input.accountId, input.conversationId);
       if (!current || current.deleted === 1 || current.digest === null || current.digest !== input.baseDigest) {
-        throw new ApiError(409, 'conflict', '云端版本已变化，请先合并', {
+        throw new ApiError(409, 'conflict', 'conflict_merge', {}, {
           entry: current ? this.toEntry(current) : null,
         });
       }
       const account = this.db
         .prepare('SELECT usage_bytes FROM accounts WHERE id = ?')
         .get(input.accountId) as { usage_bytes: number } | undefined;
-      if (!account) throw new ApiError(401, 'unauthorized', '账户不存在');
+      if (!account) throw new ApiError(401, 'unauthorized', 'account_not_found');
       const nextUsage = Math.max(0, account.usage_bytes - current.bytes);
       const versions = this.carryProjectionVersion(input.versions, this.parseStoredVersions(current.versions_json));
       this.db
@@ -504,13 +505,13 @@ export class SyncService {
   ): void {
     if (input.createOnly) {
       if (current) {
-        throw new ApiError(409, 'conflict', '云端已存在该会话', { entry: this.toEntry(current) });
+        throw new ApiError(409, 'conflict', 'conversation_exists', {}, { entry: this.toEntry(current) });
       }
       return;
     }
     const currentDigest = current && current.deleted === 0 ? current.digest : null;
     if (currentDigest !== input.baseDigest) {
-      throw new ApiError(409, 'conflict', '云端版本已变化，请先合并', {
+      throw new ApiError(409, 'conflict', 'conflict_merge', {}, {
         entry: current ? this.toEntry(current) : null,
       });
     }
@@ -546,26 +547,26 @@ export class SyncService {
 
   private assertConversationId(id: string): void {
     if (!CONVERSATION_ID_PATTERN.test(id)) {
-      throw new ApiError(400, 'invalid_payload', '会话 ID 格式不正确');
+      throw new ApiError(400, 'invalid_payload', 'conversation_id_invalid');
     }
   }
 
   private assertVersions(versions: Record<string, number>, author: string): void {
     if (!AUTHOR_PATTERN.test(author)) {
-      throw new ApiError(400, 'invalid_payload', '作者标识格式不正确');
+      throw new ApiError(400, 'invalid_payload', 'author_invalid');
     }
     const keys = Object.keys(versions);
     if (keys.length === 0 || keys.filter((key) => key !== PROJECTION_AUTHOR).length > 50) {
-      throw new ApiError(400, 'invalid_payload', '版本向量不能为空或过多');
+      throw new ApiError(400, 'invalid_payload', 'versions_empty_or_too_many');
     }
     for (const key of keys) {
       const value = versions[key];
       if (!AUTHOR_PATTERN.test(key) || !Number.isSafeInteger(value) || (value ?? 0) <= 0) {
-        throw new ApiError(400, 'invalid_payload', '版本向量格式不正确');
+        throw new ApiError(400, 'invalid_payload', 'versions_format_invalid');
       }
     }
     if (versions[author] === undefined) {
-      throw new ApiError(400, 'invalid_payload', '作者必须包含在版本向量中');
+      throw new ApiError(400, 'invalid_payload', 'versions_author_missing');
     }
   }
 
@@ -574,22 +575,22 @@ export class SyncService {
    * 只跳过该消息及其相关新记录；会话级字段错误仍然拒绝整个提交。
    */
   private validateConversation(conversationId: string, payload: unknown): { conversation: SyncObject; skipped: Set<string> } {
-    const conversation = this.asObject(payload, '会话');
-    this.assertKnownKeys(conversation, CONVERSATION_KEYS, '会话');
+    const conversation = this.asObject(payload, 'label.conversation');
+    this.assertKnownKeys(conversation, CONVERSATION_KEYS, 'label.conversation');
     if (conversation.id !== conversationId) {
-      throw new ApiError(400, 'invalid_payload', '会话 ID 与请求路径不一致');
+      throw new ApiError(400, 'invalid_payload', 'conversation_id_mismatch');
     }
-    this.assertString(conversation.title, '标题', MAX_TITLE_LENGTH);
-    this.assertTime(conversation.createdAt, '创建时间');
-    this.assertTime(conversation.updatedAt, '更新时间');
-    this.assertArray(conversation.messages, '消息列表', MAX_MESSAGES);
+    this.assertString(conversation.title, 'label.title', MAX_TITLE_LENGTH);
+    this.assertTime(conversation.createdAt, 'label.createdAt');
+    this.assertTime(conversation.updatedAt, 'label.updatedAt');
+    this.assertArray(conversation.messages, 'label.messages', MAX_MESSAGES);
     const skipped = new Set<string>();
     const seen = new Set<string>();
     for (const value of conversation.messages as unknown[]) {
-      const message = this.asObject(value, '消息');
-      this.assertString(message.id, '消息 ID', 128);
+      const message = this.asObject(value, 'label.message');
+      this.assertString(message.id, 'label.messageId', 128);
       const id = message.id as string;
-      if (seen.has(id)) throw new ApiError(400, 'invalid_payload', '消息 ID 重复');
+      if (seen.has(id)) throw new ApiError(400, 'invalid_payload', 'message_id_duplicate');
       seen.add(id);
       try {
         this.validateMessage(message);
@@ -598,16 +599,16 @@ export class SyncService {
         skipped.add(id);
       }
     }
-    this.assertList(conversation.editHistory, '编辑记录');
-    this.assertList(conversation.quotes, '引用记录');
-    this.assertList(conversation.reactions, '表情记录');
-    this.assertList(conversation.mergeRelations, '合并关系');
-    this.assertList(conversation.messageMerges, '消息合并');
+    this.assertList(conversation.editHistory, 'label.editHistory');
+    this.assertList(conversation.quotes, 'label.quotes');
+    this.assertList(conversation.reactions, 'label.reactions');
+    this.assertList(conversation.mergeRelations, 'label.mergeRelations');
+    this.assertList(conversation.messageMerges, 'label.messageMerges');
     if (conversation.document !== undefined && conversation.document !== null) {
-      this.asObject(conversation.document, '文档');
+      this.asObject(conversation.document, 'label.document');
     }
     if (conversation.reminders !== undefined) {
-      this.assertList(conversation.reminders, '提醒');
+      this.assertList(conversation.reminders, 'label.reminders');
     }
     if (conversation.messageOrder !== undefined) {
       this.assertMessageOrder(conversation.messageOrder);
@@ -617,11 +618,11 @@ export class SyncService {
 
   /** 手动顺序必须是去重后的消息 ID 字符串数组，数量不超过消息上限。 */
   private assertMessageOrder(value: unknown): void {
-    this.assertArray(value, '消息顺序', MAX_MESSAGES);
+    this.assertArray(value, 'label.messageOrder', MAX_MESSAGES);
     const seen = new Set<string>();
     for (const item of value as unknown[]) {
       if (typeof item !== 'string' || item.length === 0 || item.length > 128 || seen.has(item)) {
-        throw new ApiError(400, 'invalid_payload', '消息顺序不正确');
+        throw new ApiError(400, 'invalid_payload', 'message_order_invalid');
       }
       seen.add(item);
     }
@@ -674,20 +675,20 @@ export class SyncService {
   }
 
   private validateMessage(message: SyncObject): void {
-    this.assertKnownKeys(message, MESSAGE_KEYS, '消息');
-    this.assertString(message.role, '角色', 32);
-    this.assertString(message.rawContent, '原始文本', MAX_MESSAGE_TEXT);
-    this.assertString(message.currentContent, '当前文本', MAX_MESSAGE_TEXT);
+    this.assertKnownKeys(message, MESSAGE_KEYS, 'label.message');
+    this.assertString(message.role, 'label.role', 32);
+    this.assertString(message.rawContent, 'label.rawContent', MAX_MESSAGE_TEXT);
+    this.assertString(message.currentContent, 'label.currentContent', MAX_MESSAGE_TEXT);
     if (!Number.isSafeInteger(message.contentVersion) || (message.contentVersion as number) < 0) {
-      throw new ApiError(400, 'invalid_payload', '消息内容版本不正确');
+      throw new ApiError(400, 'invalid_payload', 'message_content_version_invalid');
     }
-    this.assertTime(message.createdAt, '消息创建时间');
-    this.assertTime(message.updatedAt, '消息更新时间');
+    this.assertTime(message.createdAt, 'label.messageCreatedAt');
+    this.assertTime(message.updatedAt, 'label.messageUpdatedAt');
     if (typeof message.isDeleted !== 'boolean') {
-      throw new ApiError(400, 'invalid_payload', '消息删除标记不正确');
+      throw new ApiError(400, 'invalid_payload', 'message_deleted_flag_invalid');
     }
-    this.assertList(message.formatSegments, '格式片段');
-    this.assertArray(message.attachments, '附件列表', MAX_ATTACHMENTS_PER_MESSAGE);
+    this.assertList(message.formatSegments, 'label.formatSegments');
+    this.assertArray(message.attachments, 'label.attachments', MAX_ATTACHMENTS_PER_MESSAGE);
     for (const attachment of message.attachments as unknown[]) {
       this.validateAttachment(attachment);
     }
@@ -697,45 +698,45 @@ export class SyncService {
   }
 
   private validateLinkCard(value: unknown): void {
-    const card = this.asObject(value, '链接卡片');
-    this.assertKnownKeys(card, LINK_CARD_KEYS, '链接卡片');
-    this.assertString(card.url, '链接地址', 4_096);
+    const card = this.asObject(value, 'label.linkCard');
+    this.assertKnownKeys(card, LINK_CARD_KEYS, 'label.linkCard');
+    this.assertString(card.url, 'label.linkUrl', 4_096);
     if (!(card.url as string).startsWith('http')) {
-      throw new ApiError(400, 'invalid_payload', '链接地址不正确');
+      throw new ApiError(400, 'invalid_payload', 'link_url_invalid');
     }
-    this.assertString(card.title, '链接标题', MAX_TITLE_LENGTH);
-    this.assertString(card.siteName, '站点名称', 1_000);
+    this.assertString(card.title, 'label.linkTitle', MAX_TITLE_LENGTH);
+    this.assertString(card.siteName, 'label.siteName', 1_000);
     if (card.description !== undefined) {
-      this.assertString(card.description, '链接简介', 10_000);
+      this.assertString(card.description, 'label.linkDescription', 10_000);
     }
   }
 
   private validateAttachment(value: unknown): void {
-    const attachment = this.asObject(value, '附件');
-    this.assertKnownKeys(attachment, ATTACHMENT_KEYS, '附件');
-    this.assertString(attachment.id, '附件 ID', 128);
-    this.assertString(attachment.kind, '附件类型', 32);
-    this.assertString(attachment.mimeType, '附件 MIME 类型', 128);
+    const attachment = this.asObject(value, 'label.attachment');
+    this.assertKnownKeys(attachment, ATTACHMENT_KEYS, 'label.attachment');
+    this.assertString(attachment.id, 'label.attachmentId', 128);
+    this.assertString(attachment.kind, 'label.attachmentKind', 32);
+    this.assertString(attachment.mimeType, 'label.attachmentMime', 128);
     if (!Number.isSafeInteger(attachment.durationMs) || (attachment.durationMs as number) < 0) {
-      throw new ApiError(400, 'invalid_payload', '附件时长不正确');
+      throw new ApiError(400, 'invalid_payload', 'attachment_duration_invalid');
     }
-    this.assertTime(attachment.createdAt, '附件创建时间');
+    this.assertTime(attachment.createdAt, 'label.attachmentCreatedAt');
     if (attachment.fileName !== undefined) {
-      this.assertString(attachment.fileName, '附件文件名', 255);
+      this.assertString(attachment.fileName, 'label.attachmentFileName', 255);
     }
-    const content = this.asObject(attachment.content, '附件内容');
-    this.assertKnownKeys(content, ATTACHMENT_CONTENT_KEYS, '附件内容');
+    const content = this.asObject(attachment.content, 'label.attachmentContent');
+    this.assertKnownKeys(content, ATTACHMENT_CONTENT_KEYS, 'label.attachmentContent');
     if (typeof content.sha256 !== 'string' || !DIGEST_PATTERN.test(content.sha256)) {
-      throw new ApiError(400, 'invalid_payload', '附件摘要不正确');
+      throw new ApiError(400, 'invalid_payload', 'attachment_digest_invalid');
     }
     if (!Number.isSafeInteger(content.sizeBytes) || (content.sizeBytes as number) < 0) {
-      throw new ApiError(400, 'invalid_payload', '附件大小不正确');
+      throw new ApiError(400, 'invalid_payload', 'attachment_size_invalid');
     }
   }
 
-  private asObject(value: unknown, label: string): Record<string, unknown> {
+  private asObject(value: unknown, field: MessageKey): Record<string, unknown> {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-      throw new ApiError(400, 'invalid_payload', `${label}必须是 JSON 对象`);
+      throw new ApiError(400, 'invalid_payload', 'field_must_be_object', { field });
     }
     return value as Record<string, unknown>;
   }
@@ -743,37 +744,37 @@ export class SyncService {
   private assertKnownKeys(
     value: Record<string, unknown>,
     allowed: Set<string>,
-    label: string,
+    field: MessageKey,
   ): void {
     for (const key of Object.keys(value)) {
       if (!allowed.has(key)) {
-        throw new UnknownSyncField(label);
+        throw new UnknownSyncField(field);
       }
     }
   }
 
-  private assertString(value: unknown, label: string, maxLength: number): void {
+  private assertString(value: unknown, field: MessageKey, maxLength: number): void {
     if (typeof value !== 'string' || value.length > maxLength) {
-      throw new ApiError(400, 'invalid_payload', `${label}不正确`);
+      throw new ApiError(400, 'invalid_payload', 'field_invalid', { field });
     }
   }
 
-  private assertTime(value: unknown, label: string): void {
+  private assertTime(value: unknown, field: MessageKey): void {
     if (!Number.isSafeInteger(value) || (value as number) < 0 || (value as number) > MAX_TIME) {
-      throw new ApiError(400, 'invalid_payload', `${label}不正确`);
+      throw new ApiError(400, 'invalid_payload', 'field_invalid', { field });
     }
   }
 
-  private assertArray(value: unknown, label: string, maxLength: number): void {
+  private assertArray(value: unknown, field: MessageKey, maxLength: number): void {
     if (!Array.isArray(value) || value.length > maxLength) {
-      throw new ApiError(400, 'invalid_payload', `${label}不正确`);
+      throw new ApiError(400, 'invalid_payload', 'field_invalid', { field });
     }
   }
 
-  private assertList(value: unknown, label: string): void {
-    this.assertArray(value, label, MAX_RECORD_LIST);
+  private assertList(value: unknown, field: MessageKey): void {
+    this.assertArray(value, field, MAX_RECORD_LIST);
     for (const item of value as unknown[]) {
-      this.asObject(item, label);
+      this.asObject(item, field);
     }
   }
 }

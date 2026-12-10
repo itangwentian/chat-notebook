@@ -1,6 +1,8 @@
 package com.chatnotebook.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.RawRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -28,12 +30,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.chatnotebook.app.R
 
-enum class LegalDocument(val title: String, val assetPath: String) {
-    PrivacyPolicy("隐私政策", "legal/privacy_policy.txt"),
-    UserAgreement("用户协议", "legal/user_agreement.txt"),
+enum class LegalDocument(@StringRes val titleRes: Int, @RawRes val contentRes: Int) {
+    PrivacyPolicy(R.string.legal_privacy_policy_title, R.raw.privacy_policy),
+    UserAgreement(R.string.legal_user_agreement_title, R.raw.user_agreement),
 }
 
 /** 展示应用内嵌的隐私政策与用户协议全文。 */
@@ -43,15 +47,15 @@ fun LegalDocumentScreen(document: LegalDocument, onBack: () -> Unit) {
     val context = LocalContext.current
     val content = remember(document) {
         runCatching {
-            context.assets.open(document.assetPath).bufferedReader().use { it.readText() }
-        }.getOrElse { "文档加载失败，请稍后重试。" }
+            context.resources.openRawResource(document.contentRes).bufferedReader().use { it.readText() }
+        }.getOrElse { context.getString(R.string.legal_load_failed) }
     }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(document.title) },
+                title = { Text(stringResource(document.titleRes)) },
                 navigationIcon = {
-                    TextButton(onClick = onBack) { Text("返回") }
+                    TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
                 },
             )
         },
@@ -95,18 +99,16 @@ fun PrivacyConsentScreen(onAgree: () -> Unit, onExit: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                text = "欢迎使用聊天笔记",
+                text = stringResource(R.string.privacy_welcome_title),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = "我们非常重视你的个人信息保护。请在使用前阅读并同意《隐私政策》和《用户协议》。",
+                text = stringResource(R.string.privacy_intro),
                 style = MaterialTheme.typography.bodyLarge,
             )
             Text(
-                text = "聊天笔记是一款本地记事工具。局域网同步默认关闭，开启后仅与登录同一云端账户、" +
-                    "同处局域网且同时在线的设备直接交换笔记，图片与录音等附件不经过服务器。" +
-                    "麦克风用于主动录音。应用无需注册，不集成广告或统计 SDK。",
+                text = stringResource(R.string.privacy_summary),
                 style = MaterialTheme.typography.bodyMedium,
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -114,13 +116,13 @@ fun PrivacyConsentScreen(onAgree: () -> Unit, onExit: () -> Unit) {
                     onClick = { viewing = LegalDocument.PrivacyPolicy },
                     modifier = Modifier.testTag("open_privacy_policy"),
                 ) {
-                    Text("查看《隐私政策》")
+                    Text(stringResource(R.string.legal_view_privacy_policy))
                 }
                 TextButton(
                     onClick = { viewing = LegalDocument.UserAgreement },
                     modifier = Modifier.testTag("open_user_agreement"),
                 ) {
-                    Text("查看《用户协议》")
+                    Text(stringResource(R.string.legal_view_user_agreement))
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -128,13 +130,13 @@ fun PrivacyConsentScreen(onAgree: () -> Unit, onExit: () -> Unit) {
                 onClick = onAgree,
                 modifier = Modifier.fillMaxWidth().testTag("privacy_agree"),
             ) {
-                Text("同意并继续")
+                Text(stringResource(R.string.privacy_agree))
             }
             TextButton(
                 onClick = onExit,
                 modifier = Modifier.fillMaxWidth().testTag("privacy_exit"),
             ) {
-                Text("不同意并退出")
+                Text(stringResource(R.string.privacy_exit))
             }
         }
     }

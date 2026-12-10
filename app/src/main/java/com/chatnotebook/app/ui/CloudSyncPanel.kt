@@ -26,9 +26,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 
+import com.chatnotebook.app.R
+import com.chatnotebook.app.data.AndroidAppStrings
+import com.chatnotebook.app.data.LocalizedFormats
 import com.chatnotebook.app.data.sync.CloudAccountInfo
 import com.chatnotebook.app.data.sync.CloudDeviceSummary
 import com.chatnotebook.app.data.sync.CloudSessionSummary
@@ -41,8 +45,7 @@ import com.chatnotebook.app.security.BiometricDeviceAuthGate
 import com.chatnotebook.app.security.DeviceAuthGate
 import com.chatnotebook.app.security.requestDeviceAuth
 import com.chatnotebook.app.security.requestMnemonic
-import java.text.DateFormat
-import java.util.Date
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -74,6 +77,8 @@ internal fun CloudSyncPanel(
 ) {
     val status by scheduler.status.collectAsState()
     val activity = LocalActivity.current
+    val strings = LocalContext.current
+    val appStrings = remember(strings) { AndroidAppStrings(strings) }
     val scope = rememberCoroutineScope()
     var noticeAccepted by remember { mutableStateOf(scheduler.noticeAccepted) }
     var hasIdentity by remember { mutableStateOf(scheduler.hasIdentity) }
@@ -86,8 +91,9 @@ internal fun CloudSyncPanel(
     var mnemonic by remember { mutableStateOf<List<String>?>(null) }
 
     fun failed(error: Throwable) {
-        message = cloudFailure(error).message
-        if (cloudFailure(error).fatal) {
+        val failure = cloudFailure(error, appStrings)
+        message = failure.message
+        if (failure.fatal) {
             loggedIn = false
             account = null
             sessions = emptyList()
@@ -152,7 +158,7 @@ internal fun CloudSyncPanel(
                 .onSuccess {
                     hasIdentity = true
                     mnemonic = it.words
-                    message = "已创建云端身份，请抄写并离线保存 12 个助记词"
+                    message = strings.getString(R.string.cloud_identity_created)
                 }
                 .onFailure { failed(it) }
             busy = false
@@ -167,11 +173,19 @@ internal fun CloudSyncPanel(
                     val loginError = result.loginError
                     if (loginError == null) {
                         loggedIn = true
-                        message = "已恢复云端身份并登录"
+                        message = strings.getString(R.string.cloud_identity_restored)
                     } else {
-                        message = "身份已恢复，但登录失败：${cloudFailure(loginError).message}；可稍后手动登录"
+                        message = strings.getString(
+                            R.string.cloud_identity_restored_login_failed,
+                            cloudFailure(loginError, appStrings).message,
+                        )
                     }
-                }.onFailure { message = "导入失败：${it.message ?: "助记词不正确"}" }
+                }.onFailure {
+                    message = strings.getString(
+                        R.string.cloud_import_failed,
+                        it.message ?: strings.getString(R.string.cloud_mnemonic_invalid),
+                    )
+                }
                 busy = false
             }
         },
@@ -182,6 +196,7 @@ internal fun CloudSyncPanel(
                     gate = authGate,
                     activity = activity,
                     hasMnemonic = scheduler.hasMnemonic,
+                    strings = appStrings,
                     load = scheduler::viewMnemonic,
                 )
                 access.message?.let { message = it }
@@ -195,7 +210,7 @@ internal fun CloudSyncPanel(
                 runCatching { scheduler.logIn() }
                     .onSuccess {
                         loggedIn = true
-                        message = "已登录云端"
+                        message = strings.getString(R.string.cloud_logged_in)
                     }
                     .onFailure { failed(it) }
                 busy = false
@@ -238,7 +253,7 @@ internal fun CloudSyncPanel(
             scope.launch {
                 busy = true
                 runCatching { scheduler.removeDevice(deviceId) }
-                    .onSuccess { message = "已移除该设备" }
+                    .onSuccess { message = strings.getString(R.string.cloud_device_removed) }
                     .onFailure { failed(it) }
                 runCatching { scheduler.sessions() }.onSuccess { sessions = it }
                 runCatching { scheduler.devices() }.onSuccess { devices = it }
@@ -258,7 +273,7 @@ internal fun CloudSyncPanel(
                         account = null
                         sessions = emptyList()
                         devices = emptyList()
-                        message = "云端账户已删除，本机笔记保留"
+                        message = strings.getString(R.string.cloud_account_deleted)
                     }
                     .onFailure { failed(it) }
                 busy = false
@@ -303,7 +318,7 @@ internal fun CloudSyncSection(
             .testTag("cloud_section"),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("云端同步", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.cloud_sync_title), style = MaterialTheme.typography.titleMedium)
             when {
                 !state.noticeAccepted -> CloudNotice(onAcceptNotice)
                 !state.hasIdentity -> CloudNoIdentity(
@@ -331,24 +346,24 @@ internal fun CloudSyncSection(
             if (state.message.isNotBlank()) {
                 Text(state.message, Modifier.testTag("cloud_message"))
             }
-            if (state.busy) Text("处理中…", Modifier.testTag("cloud_busy"))
+            if (state.busy) Text(stringResource(R.string.cloud_busy), Modifier.testTag("cloud_busy"))
         }
     }
 
     when (dialog) {
         CloudDialog.Create -> AlertDialog(
             onDismissRequest = { dialog = null },
-            title = { Text("创建云端身份？") },
+            title = { Text(stringResource(R.string.cloud_create_dialog_title)) },
             text = {
-                Text("将生成 12 个英文助记词，并由它派生本机专用的 P-256 密钥。助记词是恢复账户的唯一凭据，请按顺序抄写并离线保存；丢失后无法找回账户，但不影响本机笔记与附件。")
+                Text(stringResource(R.string.cloud_create_dialog_body))
             },
             confirmButton = {
                 TextButton(
                     onClick = { dialog = null; onCreateIdentity() },
                     modifier = Modifier.testTag("cloud_confirm_create"),
-                ) { Text("创建身份") }
+                ) { Text(stringResource(R.string.cloud_create_confirm)) }
             },
-            dismissButton = { TextButton(onClick = { dialog = null }) { Text("取消") } },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.cancel)) } },
         )
         CloudDialog.Import -> ImportMnemonicDialog(
             inspect = inspectMnemonic,
@@ -357,39 +372,39 @@ internal fun CloudSyncSection(
         )
         CloudDialog.Logout -> AlertDialog(
             onDismissRequest = { dialog = null },
-            title = { Text("退出云端登录？") },
-            text = { Text("将清除本机令牌并停止自动同步，本机笔记与云端身份保留，可随时重新登录。") },
+            title = { Text(stringResource(R.string.cloud_logout_dialog_title)) },
+            text = { Text(stringResource(R.string.cloud_logout_dialog_body)) },
             confirmButton = {
                 TextButton(
                     onClick = { dialog = null; onLogOut() },
                     modifier = Modifier.testTag("cloud_confirm_logout"),
-                ) { Text("退出登录") }
+                ) { Text(stringResource(R.string.cloud_logout_action)) }
             },
-            dismissButton = { TextButton(onClick = { dialog = null }) { Text("取消") } },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.cancel)) } },
         )
         CloudDialog.Forget -> AlertDialog(
             onDismissRequest = { dialog = null },
-            title = { Text("清除本机云端身份？") },
-            text = { Text("将删除本机保存的私钥、助记词与令牌。若尚未抄写助记词，将永久失去该云端账户的访问权，但云端已同步的笔记不会被删除。本机笔记与附件不受影响，仍可离线使用。") },
+            title = { Text(stringResource(R.string.cloud_forget_dialog_title)) },
+            text = { Text(stringResource(R.string.cloud_forget_dialog_body)) },
             confirmButton = {
                 TextButton(
                     onClick = { dialog = null; onForgetIdentity() },
                     modifier = Modifier.testTag("cloud_confirm_forget"),
-                ) { Text("清除身份") }
+                ) { Text(stringResource(R.string.cloud_forget_confirm)) }
             },
-            dismissButton = { TextButton(onClick = { dialog = null }) { Text("取消") } },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.cancel)) } },
         )
         CloudDialog.Delete -> AlertDialog(
             onDismissRequest = { dialog = null },
-            title = { Text("删除云端账户？") },
-            text = { Text("将重新挑战签名并删除服务器上的全部笔记与登录设备。本机笔记保留，但此操作不可撤销。") },
+            title = { Text(stringResource(R.string.cloud_delete_dialog_title)) },
+            text = { Text(stringResource(R.string.cloud_delete_dialog_body)) },
             confirmButton = {
                 TextButton(
                     onClick = { dialog = null; onDeleteAccount() },
                     modifier = Modifier.testTag("cloud_confirm_delete"),
-                ) { Text("删除云端账户") }
+                ) { Text(stringResource(R.string.cloud_delete_confirm)) }
             },
-            dismissButton = { TextButton(onClick = { dialog = null }) { Text("取消") } },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.cancel)) } },
         )
         null -> Unit
     }
@@ -401,13 +416,23 @@ internal fun CloudSyncSection(
         val ids = revoke.revocableSessions.map { it.id }
         AlertDialog(
             onDismissRequest = { pendingRevoke = null },
-            title = { Text(if (revoke.current) "清理旧登录？" else "退出该设备？") },
+            title = {
+                Text(
+                    stringResource(
+                        if (revoke.current) {
+                            R.string.cloud_revoke_title_old
+                        } else {
+                            R.string.cloud_revoke_title_device
+                        },
+                    ),
+                )
+            },
             text = {
                 Text(
                     if (revoke.current) {
-                        "将立即吊销「${revoke.label}」的 ${ids.size} 个旧登录会话，保留当前登录。"
+                        stringResource(R.string.cloud_revoke_body_old, revoke.label, ids.size)
                     } else {
-                        "将立即吊销「${revoke.label}」的 ${ids.size} 个登录会话，此操作不可撤销。"
+                        stringResource(R.string.cloud_revoke_body_device, revoke.label, ids.size)
                     },
                 )
             },
@@ -415,9 +440,19 @@ internal fun CloudSyncSection(
                 TextButton(
                     onClick = { pendingRevoke = null; onRevokeSessions(ids) },
                     modifier = Modifier.testTag("cloud_confirm_revoke"),
-                ) { Text(if (revoke.current) "清理旧登录" else "退出该设备") }
+                ) {
+                    Text(
+                        stringResource(
+                            if (revoke.current) {
+                                R.string.cloud_revoke_confirm_old
+                            } else {
+                                R.string.cloud_revoke_confirm_device
+                            },
+                        ),
+                    )
+                }
             },
-            dismissButton = { TextButton(onClick = { pendingRevoke = null }) { Text("取消") } },
+            dismissButton = { TextButton(onClick = { pendingRevoke = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 
@@ -425,45 +460,42 @@ internal fun CloudSyncSection(
     if (remove != null) {
         AlertDialog(
             onDismissRequest = { pendingRemove = null },
-            title = { Text("移除设备？") },
+            title = { Text(stringResource(R.string.cloud_remove_dialog_title)) },
             text = {
-                Text(
-                    "将从云端设备列表移除「${deviceLabel(remove)}」并吊销其全部登录会话。" +
-                        "该设备的局域网同步依赖同一私钥，移除后仍可能在局域网内与你同步。",
-                )
+                Text(stringResource(R.string.cloud_remove_dialog_body, deviceLabel(remove)))
             },
             confirmButton = {
                 TextButton(
                     onClick = { pendingRemove = null; onRemoveDevice(remove.deviceId) },
                     modifier = Modifier.testTag("cloud_confirm_remove_device"),
-                ) { Text("移除设备") }
+                ) { Text(stringResource(R.string.cloud_remove_confirm)) }
             },
-            dismissButton = { TextButton(onClick = { pendingRemove = null }) { Text("取消") } },
+            dismissButton = { TextButton(onClick = { pendingRemove = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
 
 @Composable
 private fun CloudNotice(onAccept: () -> Unit) {
-    Text("云端同步把笔记文字保存到服务器，用于多设备同步。只同步文字，不上传图片与语音。开启后随保存自动同步，并每分钟校正一次。")
-    Text("账户由本机生成的密钥标识，没有邮箱和密码；私钥只保存在本机。12 个助记词与私钥丢失后无法找回云端账户，但不影响本机笔记与附件。本地数据安全由你自行负责。")
+    Text(stringResource(R.string.cloud_notice_body_one))
+    Text(stringResource(R.string.cloud_notice_body_two))
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = onAccept, modifier = Modifier.testTag("cloud_accept_notice")) {
-            Text("了解并启用")
+            Text(stringResource(R.string.cloud_notice_accept))
         }
-        TextButton(onClick = {}) { Text("暂不启用") }
+        TextButton(onClick = {}) { Text(stringResource(R.string.cloud_notice_later)) }
     }
 }
 
 @Composable
 private fun CloudNoIdentity(onCreate: () -> Unit, onImport: () -> Unit) {
-    Text("尚未创建云端身份。创建后会生成一对只属于你的密钥，可在多台设备登录同一账户。")
+    Text(stringResource(R.string.cloud_no_identity_body))
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = onCreate, modifier = Modifier.testTag("cloud_create_identity")) {
-            Text("创建新身份")
+            Text(stringResource(R.string.cloud_create_new))
         }
         TextButton(onClick = onImport, modifier = Modifier.testTag("cloud_import_identity")) {
-            Text("导入助记词")
+            Text(stringResource(R.string.cloud_import_mnemonic))
         }
     }
 }
@@ -475,17 +507,19 @@ private fun CloudLoggedOut(
     onViewMnemonic: () -> Unit,
     onForget: () -> Unit,
 ) {
-    Text("已创建身份，尚未登录云端。登录后才能同步笔记。")
+    Text(stringResource(R.string.cloud_logged_out_body))
     MnemonicNotice(state.hasMnemonic)
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        TextButton(onClick = onLogIn, modifier = Modifier.testTag("cloud_login")) { Text("登录云端") }
+        TextButton(onClick = onLogIn, modifier = Modifier.testTag("cloud_login")) {
+            Text(stringResource(R.string.cloud_login))
+        }
         TextButton(
             onClick = onViewMnemonic,
             enabled = state.hasMnemonic,
             modifier = Modifier.testTag("cloud_view_mnemonic"),
-        ) { Text("查看助记词") }
+        ) { Text(stringResource(R.string.cloud_view_mnemonic)) }
         TextButton(onClick = onForget, modifier = Modifier.testTag("cloud_forget_identity")) {
-            Text("清除本机身份")
+            Text(stringResource(R.string.cloud_forget_local))
         }
     }
 }
@@ -495,7 +529,7 @@ private fun CloudLoggedOut(
 private fun MnemonicNotice(hasMnemonic: Boolean) {
     if (!hasMnemonic) {
         Text(
-            "当前身份创建于助记词功能之前，无法查看或导出助记词；换机或清除本机数据后将无法找回该云端账户。",
+            stringResource(R.string.cloud_legacy_no_mnemonic),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
         )
@@ -517,55 +551,82 @@ private fun CloudLoggedIn(
     val groups = groupSessionsByDevice(state.sessions)
     Text(cloudStatusLine(state.status), Modifier.testTag("cloud_status"))
     state.status.lastSuccessAt?.let {
-        Text("最近成功同步 ${formatDate(it)}", Modifier.testTag("cloud_last_success"))
+        Text(stringResource(R.string.cloud_last_success, formatDate(it)), Modifier.testTag("cloud_last_success"))
     }
-    state.status.retryAt?.let { Text("预计 ${formatDate(it)} 重试") }
+    state.status.retryAt?.let { Text(stringResource(R.string.cloud_retry_at, formatDate(it))) }
     state.account?.let { account ->
-        Text("云端用量 ${formatBytes(account.usageBytes)} / ${formatBytes(account.quotas.accountBytes)}")
+        Text(
+            stringResource(
+                R.string.cloud_usage,
+                formatBytes(account.usageBytes),
+                formatBytes(account.quotas.accountBytes),
+            ),
+        )
         Text(
             if (state.devices.isEmpty()) {
                 val count = if (groups.isEmpty()) account.activeSessions else groups.size
-                "活跃设备 $count 台"
+                stringResource(R.string.cloud_active_devices, count)
             } else {
-                "活跃设备 ${state.devices.count { it.online }} / ${state.devices.size} 台"
+                stringResource(
+                    R.string.cloud_active_devices_online,
+                    state.devices.count { it.online },
+                    state.devices.size,
+                )
             },
             style = MaterialTheme.typography.bodySmall,
         )
     }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        TextButton(onClick = onSyncNow, modifier = Modifier.testTag("cloud_sync_now")) { Text("立即同步") }
-        TextButton(onClick = onTogglePause, modifier = Modifier.testTag("cloud_pause")) {
-            Text(if (state.status.phase == CloudSyncPhase.Paused) "继续同步" else "暂停同步")
+        TextButton(onClick = onSyncNow, modifier = Modifier.testTag("cloud_sync_now")) {
+            Text(stringResource(R.string.cloud_sync_now))
         }
-        TextButton(onClick = onRefresh, modifier = Modifier.testTag("cloud_refresh")) { Text("刷新用量") }
+        TextButton(onClick = onTogglePause, modifier = Modifier.testTag("cloud_pause")) {
+            Text(
+                stringResource(
+                    if (state.status.phase == CloudSyncPhase.Paused) R.string.cloud_resume else R.string.cloud_pause,
+                ),
+            )
+        }
+        TextButton(onClick = onRefresh, modifier = Modifier.testTag("cloud_refresh")) {
+            Text(stringResource(R.string.cloud_refresh_usage))
+        }
     }
-    Text("已登录设备", style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.cloud_logged_in_devices), style = MaterialTheme.typography.titleSmall)
     when {
         state.devices.isNotEmpty() -> state.devices.forEach { device ->
             val currentGroup = groups.firstOrNull { it.current }
             DeviceRow(
-                label = deviceLabel(device) + if (device.current) "（当前设备）" else "",
-                subtitle = "${if (device.online) "在线" else "离线"} · 最近活跃 ${formatDate(device.lastSeenAt)}",
+                label = deviceLabel(device) + if (device.current) stringResource(R.string.cloud_current_device) else "",
+                subtitle = stringResource(
+                    R.string.cloud_device_status,
+                    stringResource(if (device.online) R.string.cloud_online else R.string.cloud_offline),
+                    stringResource(R.string.cloud_active_at, formatDate(device.lastSeenAt)),
+                ),
                 action = when {
                     device.current -> currentGroup?.revocableSessions?.isNotEmpty() == true
                     else -> true
                 },
-                actionLabel = if (device.current) "清理旧登录" else "移除设备",
+                actionLabel = stringResource(
+                    if (device.current) R.string.cloud_revoke_confirm_old else R.string.cloud_remove_confirm,
+                ),
                 onAction = {
                     if (device.current) currentGroup?.let(onRevoke) else onRemoveDevice(device)
                 },
             )
         }
         groups.isNotEmpty() -> groups.forEach { group ->
+            val label = groupLabel(group.label)
             DeviceRow(
-                label = if (group.current) "${group.label}（当前设备）" else group.label,
-                subtitle = "最近活跃 ${formatDate(group.lastActiveAt)}",
+                label = if (group.current) label + stringResource(R.string.cloud_current_device) else label,
+                subtitle = stringResource(R.string.cloud_active_at, formatDate(group.lastActiveAt)),
                 action = (group.current && group.revocableSessions.isNotEmpty()) || !group.current,
-                actionLabel = if (group.current) "清理旧登录" else "退出该设备",
+                actionLabel = stringResource(
+                    if (group.current) R.string.cloud_revoke_confirm_old else R.string.cloud_revoke_confirm_device,
+                ),
                 onAction = { onRevoke(group) },
             )
         }
-        else -> Text("暂未获取到设备列表")
+        else -> Text(stringResource(R.string.cloud_no_devices))
     }
     MnemonicNotice(state.hasMnemonic)
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -573,10 +634,12 @@ private fun CloudLoggedIn(
             onClick = onViewMnemonic,
             enabled = state.hasMnemonic,
             modifier = Modifier.testTag("cloud_view_mnemonic"),
-        ) { Text("查看助记词") }
-        TextButton(onClick = onLogOut, modifier = Modifier.testTag("cloud_logout")) { Text("退出登录") }
+        ) { Text(stringResource(R.string.cloud_view_mnemonic)) }
+        TextButton(onClick = onLogOut, modifier = Modifier.testTag("cloud_logout")) {
+            Text(stringResource(R.string.cloud_logout_action))
+        }
         TextButton(onClick = onDelete, modifier = Modifier.testTag("cloud_delete_account")) {
-            Text("删除云端账户")
+            Text(stringResource(R.string.cloud_delete_confirm))
         }
     }
 }
@@ -598,8 +661,13 @@ private fun DeviceRow(
     }
 }
 
+@Composable
 private fun deviceLabel(device: CloudDeviceSummary): String =
     device.name?.trim()?.takeIf { it.isNotEmpty() } ?: device.platform ?: device.deviceId.take(8)
+
+@Composable
+private fun groupLabel(label: String): String =
+    if (label == UNKNOWN_DEVICE_LABEL) stringResource(R.string.cloud_unknown_device) else label
 
 @Composable
 private fun ImportMnemonicDialog(
@@ -612,20 +680,20 @@ private fun ImportMnemonicDialog(
     val showError = text.isNotBlank() && !validation.valid
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("导入助记词") },
+        title = { Text(stringResource(R.string.cloud_import_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("输入或粘贴 12 个英文单词，用空格或换行分隔。导入会替换本机当前身份并自动登录，本机笔记与附件不受影响。")
+                Text(stringResource(R.string.cloud_import_body))
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
-                    label = { Text("12 个助记词") },
+                    label = { Text(stringResource(R.string.cloud_import_label)) },
                     minLines = 3,
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth().testTag("cloud_mnemonic_text"),
                 )
                 Text(
-                    "已识别 ${validation.wordCount}/12 个单词",
+                    stringResource(R.string.cloud_import_count, validation.wordCount),
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.testTag("cloud_mnemonic_count"),
                 )
@@ -643,9 +711,9 @@ private fun ImportMnemonicDialog(
                 onClick = { onConfirm(text) },
                 enabled = validation.valid,
                 modifier = Modifier.testTag("cloud_confirm_import"),
-            ) { Text("导入并登录") }
+            ) { Text(stringResource(R.string.cloud_import_confirm)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -656,10 +724,10 @@ private fun MnemonicDialog(words: List<String>, onDismiss: () -> Unit) {
     var confirmed by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = {},
-        title = { Text("抄写助记词") },
+        title = { Text(stringResource(R.string.cloud_mnemonic_dialog_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("这 12 个单词是恢复云端账户的唯一凭据。请按顺序抄写到离线位置，不要截图或发送给他人。")
+                Text(stringResource(R.string.cloud_mnemonic_dialog_body))
                 words.chunked(3).forEachIndexed { rowIndex, row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEachIndexed { columnIndex, word ->
@@ -678,15 +746,21 @@ private fun MnemonicDialog(words: List<String>, onDismiss: () -> Unit) {
                         copied = true
                     },
                     modifier = Modifier.testTag("mnemonic_copy"),
-                ) { Text(if (copied) "已复制" else "复制助记词") }
-                Text("复制后请及时清空剪贴板。", style = MaterialTheme.typography.bodySmall)
+                ) {
+                    Text(
+                        stringResource(
+                            if (copied) R.string.cloud_copied else R.string.cloud_copy_mnemonic,
+                        ),
+                    )
+                }
+                Text(stringResource(R.string.cloud_copy_hint), style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
                         checked = confirmed,
                         onCheckedChange = { confirmed = it },
                         modifier = Modifier.testTag("mnemonic_confirmed"),
                     )
-                    Text("我已按顺序抄写并离线保存")
+                    Text(stringResource(R.string.cloud_mnemonic_confirmed))
                 }
             }
         },
@@ -695,7 +769,7 @@ private fun MnemonicDialog(words: List<String>, onDismiss: () -> Unit) {
                 onClick = onDismiss,
                 enabled = confirmed,
                 modifier = Modifier.testTag("mnemonic_done"),
-            ) { Text("完成") }
+            ) { Text(stringResource(R.string.cloud_done)) }
         },
     )
 }
@@ -722,19 +796,23 @@ internal fun groupSessionsByDevice(sessions: List<CloudSessionSummary>): List<De
     }
     return grouped.values.map { members ->
         DeviceSessionGroup(
-            label = members.first().let { it.deviceName ?: it.platform ?: "未知设备" },
+            label = members.first().let { it.deviceName ?: it.platform ?: UNKNOWN_DEVICE_LABEL },
             sessions = members.sortedByDescending { it.lastActiveAt },
         )
     }
 }
 
+/** 会话缺少设备信息时使用的占位标签，界面展示时再按当前语言替换。 */
+internal const val UNKNOWN_DEVICE_LABEL = "\u0000unknown-device"
+
+@Composable
 private fun cloudStatusLine(status: CloudSyncStatus): String = when (status.phase) {
-    CloudSyncPhase.Off -> "云端同步未启用"
-    CloudSyncPhase.Idle -> status.message.ifBlank { "等待同步" }
-    CloudSyncPhase.Syncing -> "正在同步…"
-    CloudSyncPhase.Waiting -> status.message.ifBlank { "等待重试" }
-    CloudSyncPhase.Paused -> "已暂停云端同步"
-    CloudSyncPhase.NeedsLogin -> status.message.ifBlank { "需要重新登录" }
+    CloudSyncPhase.Off -> stringResource(R.string.cloud_phase_off)
+    CloudSyncPhase.Idle -> status.message.ifBlank { stringResource(R.string.cloud_phase_waiting) }
+    CloudSyncPhase.Syncing -> stringResource(R.string.cloud_phase_syncing)
+    CloudSyncPhase.Waiting -> status.message.ifBlank { stringResource(R.string.cloud_phase_waiting_retry) }
+    CloudSyncPhase.Paused -> stringResource(R.string.cloud_phase_paused)
+    CloudSyncPhase.NeedsLogin -> status.message.ifBlank { stringResource(R.string.cloud_phase_needs_login) }
 }
 
 private fun formatBytes(bytes: Long): String = when {
@@ -743,4 +821,5 @@ private fun formatBytes(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
-private fun formatDate(millis: Long): String = DateFormat.getDateTimeInstance().format(Date(millis))
+private fun formatDate(millis: Long): String =
+    LocalizedFormats.formatDateTime(millis, ZoneId.systemDefault())

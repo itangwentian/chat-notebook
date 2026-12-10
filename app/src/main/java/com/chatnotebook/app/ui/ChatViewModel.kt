@@ -1,9 +1,12 @@
 package com.chatnotebook.app.ui
 
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.chatnotebook.app.R
+import com.chatnotebook.app.data.AppStrings
 import com.chatnotebook.app.data.BubbleFormat
 import com.chatnotebook.app.data.ChatRepository
 import com.chatnotebook.app.data.EditRecord
@@ -20,6 +23,7 @@ import com.chatnotebook.app.data.SessionAttachmentCleanupException
 import com.chatnotebook.app.data.SessionDocumentRecord
 import com.chatnotebook.app.data.SessionMessageOrder
 import com.chatnotebook.app.data.SessionRecord
+import com.chatnotebook.app.data.UserMessageException
 import com.chatnotebook.app.data.sync.CloudApiException
 import com.chatnotebook.app.data.sync.ShareLinkStatus
 import com.chatnotebook.app.data.sync.SyncAuthException
@@ -44,7 +48,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-const val DEFAULT_CHAT_TITLE = "聊天笔记"
 private const val MAX_IMAGE_ATTACHMENTS = 9
 
 /** 通知定位消息后高亮背景的持续时间。 */
@@ -77,7 +80,7 @@ data class ChatUiState(
     val sharedSessionIds: Set<String> = emptySet(),
     val sessionSortOrder: SessionSortOrder = SessionSortOrder.Created,
     val activeSessionId: String? = null,
-    val activeTitle: String = DEFAULT_CHAT_TITLE,
+    val activeTitle: String = "",
     val messages: List<MessageRecord> = emptyList(),
     /** 本地识别的日程建议，键为消息 id；只存在于内存，不写入会话文件、快照或同步载荷。 */
     val reminderSuggestions: Map<String, LocalReminderSuggestion> = emptyMap(),
@@ -149,13 +152,7 @@ private fun ShareLinkStatus.toSharePage(): SharePageState = when {
 private fun Set<String>.withShare(sessionId: String, enabled: Boolean): Set<String> =
     if (enabled) this + sessionId else this - sessionId
 
-private fun shareFailureText(error: Exception): String = when (error) {
-    is CloudApiException -> error.message ?: "分享操作失败，请重试"
-    is SyncAuthException -> "请先登录云端后再操作分享"
-    else -> error.message ?: "分享操作失败，请重试"
-}
-
-private fun ChatUiState.switchToSession(id: String?, title: String = DEFAULT_CHAT_TITLE): ChatUiState {
+private fun ChatUiState.switchToSession(id: String?, title: String): ChatUiState {
     if (activeSessionId == id) return copy(activeTitle = title)
     return copy(
         activeSessionId = id,
@@ -184,6 +181,7 @@ private fun ChatUiState.switchToSession(id: String?, title: String = DEFAULT_CHA
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModel(
     private val repository: ChatRepository,
+    private val strings: AppStrings,
     private val linkPreview: LinkPreviewFetcher = LinkPreview(),
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(
@@ -191,6 +189,7 @@ class ChatViewModel(
             directoryReady = repository.directoryReady.value,
             restoringDirectory = repository.hasSavedDirectory(),
             sharedSessionIds = repository.cachedSharedSessionIds(),
+            activeTitle = strings.get(R.string.default_session_title),
         ),
     )
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
@@ -271,7 +270,8 @@ class ChatViewModel(
                     if (requested == null && activeId != current.activeSessionId) pendingScroll = null
                     current.switchToSession(
                         activeId,
-                        sessions.firstOrNull { it.id == activeId }?.title ?: DEFAULT_CHAT_TITLE,
+                        sessions.firstOrNull { it.id == activeId }?.title
+                            ?: strings.get(R.string.default_session_title),
                     ).copy(sessions = sortSessions(sessions, current.sessionSortOrder))
                 }
                 if (requested != null) {
@@ -398,7 +398,7 @@ class ChatViewModel(
         viewModelScope.launch {
             try {
                 if (repository.restoreSavedDirectory() == false) {
-                    _uiState.update { it.copy(notice = "记录目录不可用，请重新选择") }
+                    _uiState.update { it.copy(notice = strings.get(R.string.directory_unavailable)) }
                 }
             } finally {
                 _uiState.update { it.copy(restoringDirectory = false) }
@@ -411,10 +411,15 @@ class ChatViewModel(
 
     fun selectDirectory(treeUri: String) = runAction {
         repository.selectDirectory(treeUri)
-            .onSuccess { _uiState.update { it.copy(notice = "记录目录已就绪") } }
+            .onSuccess { _uiState.update { it.copy(notice = strings.get(R.string.directory_ready)) } }
             .onFailure { error ->
                 _uiState.update {
-                    it.copy(notice = "无法使用所选目录：${error.message ?: error::class.simpleName}")
+                    it.copy(
+                        notice = strings.get(
+                            R.string.directory_use_failed,
+                            error.message ?: error::class.simpleName.orEmpty(),
+                        ),
+                    )
                 }
             }
     }
@@ -425,7 +430,11 @@ class ChatViewModel(
     private fun selectSession(id: String, focusMessageId: String?) {
         pendingScroll = focusMessageId?.let { PendingScroll(id, null, it, highlight = true) }
         _uiState.update { state ->
-            state.switchToSession(id, state.sessions.firstOrNull { it.id == id }?.title ?: DEFAULT_CHAT_TITLE)
+            state.switchToSession(
+                id,
+                state.sessions.firstOrNull { it.id == id }?.title
+                    ?: strings.get(R.string.default_session_title),
+            )
         }
         viewModelScope.launch {
             runCatching { repository.markSessionOpened(id) }
@@ -450,7 +459,7 @@ class ChatViewModel(
     /** 引用预览跳转：原文仍在当前对话时滚动并高亮，已删除时给出行内提示。 */
     fun goToMessage(messageId: String) {
         if (_uiState.value.messages.none { it.id == messageId }) {
-            showNotice("原消息已删除")
+            showNotice(strings.get(R.string.original_message_deleted))
             return
         }
         focusMessage(messageId)
@@ -500,7 +509,7 @@ class ChatViewModel(
     fun saveReminder(triggerAt: Long) {
         val target = _uiState.value.reminderTarget ?: return
         if (triggerAt <= System.currentTimeMillis()) {
-            _uiState.update { it.copy(notice = "提醒时间必须晚于当前时间") }
+            _uiState.update { it.copy(notice = strings.get(R.string.reminder_past_time)) }
             return
         }
         runAction {
@@ -516,7 +525,9 @@ class ChatViewModel(
                     target.messageId?.let { removeReminderSuggestion(it) }
                 }
                 .onFailure { error ->
-                    _uiState.update { it.copy(notice = error.message ?: "提醒保存失败，请重试") }
+                    _uiState.update {
+                        it.copy(notice = error.userText(R.string.reminder_save_failed_plain))
+                    }
                 }
         }
     }
@@ -524,9 +535,11 @@ class ChatViewModel(
     fun cancelReminder(id: String) {
         runAction {
             repository.cancelReminder(id)
-                .onSuccess { _uiState.update { it.copy(notice = "提醒已取消") } }
+                .onSuccess { _uiState.update { it.copy(notice = strings.get(R.string.reminder_cancelled)) } }
                 .onFailure { error ->
-                    _uiState.update { it.copy(notice = error.message ?: "取消提醒失败，请重试") }
+                    _uiState.update {
+                        it.copy(notice = error.userText(R.string.reminder_cancel_failed_plain))
+                    }
                 }
         }
     }
@@ -560,7 +573,11 @@ class ChatViewModel(
     fun notifyPermissionResult(granted: Boolean) {
         _uiState.update {
             it.copy(
-                notice = if (granted) "已允许通知" else "未授予通知权限，提醒仍会保存但到点不会显示通知",
+                notice = if (granted) {
+                    strings.get(R.string.notification_allowed)
+                } else {
+                    strings.get(R.string.reminder_notification_denied)
+                },
             )
         }
     }
@@ -613,9 +630,9 @@ class ChatViewModel(
     }
 
     private fun reminderNotice(outcome: ReminderSaveOutcome): String = when {
-        !outcome.notificationsAllowed -> "提醒已保存，但通知权限未开启，到点可能看不到通知"
-        !outcome.exact -> "提醒已保存，但系统可能延迟通知；可开启“精确闹钟”权限提高准时率"
-        else -> "提醒已设置"
+        !outcome.notificationsAllowed -> strings.get(R.string.reminder_saved_notifications_off)
+        !outcome.exact -> strings.get(R.string.reminder_saved_inexact)
+        else -> strings.get(R.string.reminder_saved_exact)
     }
 
     private fun permissionFor(outcome: ReminderSaveOutcome): ReminderPermission? = when {
@@ -632,7 +649,7 @@ class ChatViewModel(
         if (id in _uiState.value.organizingSessions) return
         viewModelScope.launch {
             repository.organizeSession(id)
-                .onFailure { error -> _uiState.update { it.copy(notice = error.message ?: "无法开始整理") } }
+                .onFailure { error -> _uiState.update { it.copy(notice = error.userText(R.string.organize_start_failed)) } }
         }
     }
 
@@ -642,7 +659,7 @@ class ChatViewModel(
         _uiState.update { it.copy(resultSessionId = id, resultError = null) }
         viewModelScope.launch {
             runCatching { repository.markOrganizationViewed(id) }
-                .onFailure { error -> _uiState.update { it.copy(resultError = error.message ?: "无法标记已读") } }
+                .onFailure { error -> _uiState.update { it.copy(resultError = error.userText(R.string.mark_read_failed)) } }
         }
     }
 
@@ -796,7 +813,13 @@ class ChatViewModel(
 
     /** 复制链接后提示；实际写入剪贴板由界面完成。 */
     fun shareCopied() {
-        _uiState.update { it.copy(shareNotice = "已复制分享链接") }
+        _uiState.update { it.copy(shareNotice = strings.get(R.string.share_link_copied)) }
+    }
+
+    private fun shareFailureText(error: Exception): String = when (error) {
+        is CloudApiException -> error.message ?: strings.get(R.string.share_failed)
+        is SyncAuthException -> strings.get(R.string.share_login_required)
+        else -> error.userText(R.string.share_failed)
     }
 
     private fun shareAction(operation: suspend (String) -> ShareLinkStatus) {
@@ -825,7 +848,11 @@ class ChatViewModel(
         pendingScroll = null
         val id = repository.createSession()
         _uiState.update { state ->
-            state.switchToSession(id, state.sessions.firstOrNull { it.id == id }?.title ?: "新对话")
+            state.switchToSession(
+                id,
+                state.sessions.firstOrNull { it.id == id }?.title
+                    ?: strings.get(R.string.default_session_title),
+            )
         }
     }
 
@@ -849,7 +876,7 @@ class ChatViewModel(
 
     fun requestDelete(session: SessionRecord) {
         if (_uiState.value.sessions.size <= 1) {
-            _uiState.update { it.copy(notice = "至少要保留一个对话") }
+            _uiState.update { it.copy(notice = strings.get(R.string.keep_one_session)) }
             return
         }
         _uiState.update { it.copy(pendingDelete = session) }
@@ -862,7 +889,7 @@ class ChatViewModel(
     fun confirmDelete() {
         val target = _uiState.value.pendingDelete ?: return
         if (_uiState.value.sessions.size <= 1) {
-            _uiState.update { it.copy(pendingDelete = null, notice = "至少要保留一个对话") }
+            _uiState.update { it.copy(pendingDelete = null, notice = strings.get(R.string.keep_one_session)) }
             return
         }
         runAction {
@@ -886,7 +913,7 @@ class ChatViewModel(
         if (content.isEmpty() && uris.isEmpty()) return
         val current = _uiState.value
         if (current.busy) {
-            _uiState.update { it.copy(notice = "正在处理上一条消息，请稍后重试分享") }
+            _uiState.update { it.copy(notice = strings.get(R.string.share_busy)) }
             return
         }
         if (current.restoringDirectory) {
@@ -895,7 +922,7 @@ class ChatViewModel(
         }
         if (!current.directoryReady) {
             _uiState.update {
-                it.copy(input = content, notice = "请先选择记录目录，分享内容已放入输入框")
+                it.copy(input = content, notice = strings.get(R.string.share_draft_directory_required))
             }
             return
         }
@@ -904,7 +931,7 @@ class ChatViewModel(
             val sessions = runCatching { repository.sessions.first() }.getOrDefault(emptyList())
             if (sessions.isEmpty() && runCatching { repository.createSession() }.isFailure) {
                 _uiState.update {
-                    it.copy(input = content, notice = "无法创建对话，分享内容已放入输入框")
+                    it.copy(input = content, notice = strings.get(R.string.share_draft_create_failed))
                 }
                 return@launch
             }
@@ -927,13 +954,13 @@ class ChatViewModel(
                 it.copy(
                     shareDraft = null,
                     input = draft.text,
-                    notice = "请先选择记录目录，分享内容已放入输入框",
+                    notice = strings.get(R.string.share_draft_directory_required),
                 )
             }
             return
         }
         if (current.sessions.none { it.id == sessionId }) {
-            _uiState.update { it.copy(shareDraft = null, notice = "对话不存在") }
+            _uiState.update { it.copy(shareDraft = null, notice = strings.get(R.string.session_not_found)) }
             return
         }
         _uiState.update { it.copy(shareDraft = null) }
@@ -968,9 +995,9 @@ class ChatViewModel(
             }
             if (draft.text.isEmpty() && attachments.isEmpty()) {
                 val reason = when {
-                    failedFiles > 0 && failedImages == 0 -> "分享的文件未能导入，请重试"
-                    failedFiles > 0 -> "分享的附件未能导入，请重试"
-                    else -> "分享的图片未能导入，请重试"
+                    failedFiles > 0 && failedImages == 0 -> strings.get(R.string.share_files_failed)
+                    failedFiles > 0 -> strings.get(R.string.share_attachments_failed)
+                    else -> strings.get(R.string.share_images_failed)
                 }
                 _uiState.update { it.copy(input = draft.text, notice = reason) }
                 return@runAction
@@ -985,7 +1012,7 @@ class ChatViewModel(
                     state.copy(
                         input = draft.text,
                         draftAttachments = state.draftAttachments + attachments,
-                        notice = error.message ?: "分享内容保存失败，请重试",
+                        notice = error.userText(R.string.share_save_failed),
                     )
                 }
                 return@runAction
@@ -995,12 +1022,12 @@ class ChatViewModel(
             }
             val notes = buildList {
                 if (skippedImages > 0) {
-                    add("每条消息最多保留 $MAX_IMAGE_ATTACHMENTS 张图片，已忽略超出部分")
+                    add(strings.get(R.string.share_image_limit_skipped, MAX_IMAGE_ATTACHMENTS))
                 }
-                if (failedImages > 0) add("有 $failedImages 张图片未能导入")
-                if (failedFiles > 0) add("有 $failedFiles 个文件未能导入")
+                if (failedImages > 0) add(strings.get(R.string.share_images_failed_count, failedImages))
+                if (failedFiles > 0) add(strings.get(R.string.share_files_failed_count, failedFiles))
             }
-            if (notes.isNotEmpty()) showNotice(notes.joinToString("；"))
+            if (notes.isNotEmpty()) showNotice(notes.joinToString(strings.get(R.string.notice_separator)))
             if (sentId != null) {
                 linkUrl?.let { attachLinkCard(sentId, it) }
                 requestReminderSuggestion(sentId)
@@ -1019,7 +1046,7 @@ class ChatViewModel(
         val current = _uiState.value
         if ((current.input.isBlank() && current.draftAttachments.isEmpty()) || current.busy) return
         if (!current.directoryReady) {
-            _uiState.update { it.copy(notice = "请先选择记录目录") }
+            _uiState.update { it.copy(notice = strings.get(R.string.directory_required_plain)) }
             return
         }
         val text = current.input
@@ -1050,7 +1077,11 @@ class ChatViewModel(
                 if (current.activeSessionId == null) {
                     _uiState.update { state ->
                         if (state.activeSessionId == null) {
-                            state.switchToSession(sessionId, state.sessions.firstOrNull { it.id == sessionId }?.title ?: "新对话")
+                            state.switchToSession(
+                                sessionId,
+                                state.sessions.firstOrNull { it.id == sessionId }?.title
+                                    ?: strings.get(R.string.default_session_title),
+                            )
                                 .copy(input = text, draftAttachments = attachments)
                         } else {
                             state
@@ -1122,7 +1153,7 @@ class ChatViewModel(
         if (uris.isEmpty()) return
         val room = MAX_IMAGE_ATTACHMENTS - _uiState.value.draftAttachments.count { it.kind == "image" }
         if (room <= 0) {
-            showNotice("每条消息最多添加 $MAX_IMAGE_ATTACHMENTS 张图片")
+            showNotice(strings.get(R.string.attach_image_limit, MAX_IMAGE_ATTACHMENTS))
             return
         }
         runAction {
@@ -1131,7 +1162,7 @@ class ChatViewModel(
             uris.take(room).forEach { uri ->
                 repository.importImage(uri)
                     .onSuccess { added += it }
-                    .onFailure { failure = it.message ?: "无法添加图片" }
+                    .onFailure { failure = it.userText(R.string.attach_image_failed) }
             }
             if (added.isNotEmpty()) {
                 _uiState.update { it.copy(draftAttachments = it.draftAttachments + added) }
@@ -1155,7 +1186,7 @@ class ChatViewModel(
                     }
                 }
                 .onFailure { error ->
-                    _uiState.update { it.copy(notice = error.message ?: "无法保存录音") }
+                    _uiState.update { it.copy(notice = error.userText(R.string.record_save_failed)) }
                 }
         }
     }
@@ -1211,7 +1242,7 @@ class ChatViewModel(
         viewModelScope.launch {
             runCatching { repository.reorderMessages(sessionId, moved) }
                 .onFailure { error ->
-                    _uiState.update { it.copy(notice = error.message ?: "排序保存失败，请重试") }
+                    _uiState.update { it.copy(notice = error.userText(R.string.reorder_save_failed)) }
                 }
         }
     }
@@ -1309,7 +1340,7 @@ class ChatViewModel(
         runAction {
             try {
                 val selected = current.selectedForwardMessages()
-                require(selected.size == current.selectedMessages.size) { "所选消息已变化，请重新选择" }
+                require(selected.size == current.selectedMessages.size) { strings.get(R.string.selection_changed) }
                 launchShare(selected)
             } finally {
                 cancelForwardMessages()
@@ -1322,7 +1353,8 @@ class ChatViewModel(
         val sourceSessionId = current.activeSessionId ?: return
         if (targetSessionId == sourceSessionId) return
         val ids = current.selectedMessages
-        val targetTitle = current.sessions.firstOrNull { it.id == targetSessionId }?.title ?: "所选对话"
+        val targetTitle = current.sessions.firstOrNull { it.id == targetSessionId }?.title
+            ?: strings.get(R.string.selected_chat)
         runAction {
             val count = repository.forwardMessages(sourceSessionId, ids, targetSessionId)
             _uiState.update {
@@ -1331,7 +1363,7 @@ class ChatViewModel(
                     multiSelect = false,
                     selectedMessages = emptySet(),
                     pendingMergeMessages = null,
-                    notice = "已转发 $count 条消息到《$targetTitle》",
+                    notice = strings.get(R.string.forwarded_count, count, targetTitle),
                 )
             }
         }
@@ -1419,7 +1451,14 @@ class ChatViewModel(
     }
 
     private fun failWith(error: Throwable) {
-        _uiState.update { it.copy(notice = error.message ?: "操作失败，请重试") }
+        _uiState.update { it.copy(notice = error.userText(R.string.operation_failed)) }
+    }
+
+    /** 资源化错误按当前语言解析；其他异常保留原始信息，缺失时使用本地化兜底文案。 */
+    private fun Throwable.userText(@StringRes fallback: Int): String = when (this) {
+        is UserMessageException -> strings.get(messageRes, *messageArgs)
+        is SessionAttachmentCleanupException -> strings.get(messageRes, *messageArgs)
+        else -> message ?: strings.get(fallback)
     }
 
     private fun sortSessions(sessions: List<SessionRecord>, order: SessionSortOrder): List<SessionRecord> =
@@ -1435,11 +1474,12 @@ class ChatViewModel(
     companion object {
         fun factory(
             repository: ChatRepository,
+            strings: AppStrings,
             linkPreview: LinkPreviewFetcher = LinkPreview(),
         ) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                ChatViewModel(repository, linkPreview) as T
+                ChatViewModel(repository, strings, linkPreview) as T
         }
     }
 }

@@ -69,8 +69,10 @@ export class ByteRateLimiter {
   }
 }
 
-export function enforceLimit(result: LimitResult, message = '请求过于频繁，请稍后再试'): void {
+export function enforceLimit(result: LimitResult): void {
   if (!result.allowed) {
-    throw new ApiError(429, 'rate_limited', message, { retryAfterSeconds: result.retryAfterSeconds });
+    throw new ApiError(429, 'rate_limited', 'rate_limited', {}, {
+      retryAfterSeconds: result.retryAfterSeconds,
+    });
   }
 }

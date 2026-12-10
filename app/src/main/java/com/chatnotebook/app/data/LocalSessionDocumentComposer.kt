@@ -1,5 +1,6 @@
 package com.chatnotebook.app.data
 
+import com.chatnotebook.app.R
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -8,15 +9,30 @@ import java.util.Locale
 
 data class LocalDocument(val content: String, val messageCount: Int)
 
+/** 整理文档的本地化标签；默认值保留中文以兼容纯数据测试。 */
+data class DocumentLabels(
+    val defaultTitle: String = "对话整理",
+    val messageCountFormat: String = "共 %1\$d 条消息",
+    val timeRangeFormat: String = "%1\$s 至 %2\$s",
+    val dayPattern: String = "yyyy年M月d日",
+    val timePattern: String = "HH:mm",
+    val transcriptTimePattern: String = "yyyy-MM-dd HH:mm",
+    val assistantLabel: String = "助手",
+    val systemLabel: String = "系统",
+    val roleSeparator: String = "：",
+)
+
 /**
  * Builds a document without any model: display order, grouped by day, and
  * whitespace-normalized duplicates keep the occurrence that appears later in the display order.
  */
 class LocalSessionDocumentComposer(
     private val zoneId: ZoneId = ZoneId.systemDefault(),
+    private val labels: DocumentLabels = DocumentLabels(),
+    private val locale: Locale = Locale.CHINA,
 ) {
-    private val dayFormat = DateTimeFormatter.ofPattern("yyyy年M月d日", Locale.CHINA)
-    private val timeFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.CHINA)
+    private val dayFormat = DateTimeFormatter.ofPattern(labels.dayPattern, locale)
+    private val timeFormat = DateTimeFormatter.ofPattern(labels.timePattern, locale)
 
     fun compose(
         title: String,
@@ -25,20 +41,24 @@ class LocalSessionDocumentComposer(
         messageOrder: List<String> = emptyList(),
     ): LocalDocument {
         val kept = keepDocumentMessages(messages, messageOrder, zoneId)
-        require(kept.isNotEmpty()) { "暂无可整理的消息" }
+        if (kept.isEmpty()) throw UserMessageException(R.string.organize_no_messages)
 
         val start = kept.first().createdAt.toZoned()
         val end = kept.last().createdAt.toZoned()
         val content = buildString {
-            appendLine("# ${title.ifBlank { "对话整理" }}")
+            appendLine("# ${title.ifBlank { labels.defaultTitle }}")
             appendLine()
-            append("> 共 ${kept.size} 条消息")
+            append("> " + String.format(locale, labels.messageCountFormat, kept.size))
             if (start.toLocalDate() == end.toLocalDate()) {
                 append(" · ${dayFormat.format(start)} ${timeFormat.format(start)}-${timeFormat.format(end)}")
             } else {
                 append(
-                    " · ${dayFormat.format(start)} ${timeFormat.format(start)} 至 " +
+                    " · " + String.format(
+                        locale,
+                        labels.timeRangeFormat,
+                        "${dayFormat.format(start)} ${timeFormat.format(start)}",
                         "${dayFormat.format(end)} ${timeFormat.format(end)}",
+                    ),
                 )
             }
             appendLine()

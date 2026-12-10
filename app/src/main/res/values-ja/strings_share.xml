@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_preview_title">%1$s · 共有プレビュー</string>
+    <string name="share_preview_empty">プレビューできるメッセージがありません</string>
+    <string name="share_status_loading">共有状態を取得中…</string>
+    <string name="share_status_never_shared">未公開</string>
+    <string name="share_preview_pending_hint">共有を開始するとすぐにリンクが作成され、チャットの初回同期が完了すると、訪問者は最新の同期内容を閲覧できます。</string>
+    <string name="share_status_shared">共有中</string>
+    <string name="share_status_stopped">共有を停止しました。リンクには現在アクセスできません</string>
+    <string name="share_action_start">共有を開始</string>
+    <string name="share_action_copy">共有リンクをコピー</string>
+    <string name="share_action_regenerate">リンクを再生成</string>
+    <string name="share_action_stop">共有を停止</string>
+    <string name="share_action_reopen">共有を再開</string>
+    <string name="share_record_failed_microphone">録音に失敗しました。マイクを確認してください。</string>
+    <string name="share_attachment_default_name">ファイル</string>
+</resources>

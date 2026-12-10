@@ -1,32 +1,52 @@
 package com.chatnotebook.app.data
 
+import com.chatnotebook.app.R
 import kotlinx.coroutines.CancellationException
 import java.util.UUID
 
 private val blankLineRun = Regex("\\n\\s*\\n+")
 
+/** 数据层创建记录时使用的本地化标签；默认值保留中文以兼容纯数据测试。 */
+data class SessionLabels(
+    val defaultTitle: String = "新对话",
+    val importantTitle: String = "极其重要",
+    val draftTitle: String = "草稿",
+    val assistantName: String = "助手",
+    val assistantSegmentFormat: String = "%1\$s：%2\$s",
+) {
+    fun assistantSegment(role: String, content: String): String {
+        val name = if (role == "assistant") assistantName else role
+        return assistantSegmentFormat.format(name, content)
+    }
+}
+
 /** Splits selected bubbles into merged segments, keeping each bubble's bubble format. */
 fun buildMergedSegments(
     selected: List<MessageRecord>,
     formatOf: (String) -> BubbleFormat? = { null },
+    labels: SessionLabels = SessionLabels(),
 ): List<MessageFormatSegment> = selected.map { message ->
     val content = message.currentContent.replace(blankLineRun, "\n").trim()
     val text = if (message.role == "user") content
-    else "${if (message.role == "assistant") "助手" else message.role}：$content"
+    else labels.assistantSegment(message.role, content)
     MessageFormatSegment(text, formatOf(message.id)?.id)
 }
 
 /** Joins selected bubbles with one newline each, dropping blank lines at the edges or between them. */
-fun buildMergedContent(selected: List<MessageRecord>): String =
-    buildMergedSegments(selected).joinToString("\n") { it.text }
+fun buildMergedContent(
+    selected: List<MessageRecord>,
+    labels: SessionLabels = SessionLabels(),
+): String =
+    buildMergedSegments(selected, labels = labels).joinToString("\n") { it.text }
 
 class ChatSessionService(
     private val records: RecordRepository,
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val labels: SessionLabels = SessionLabels(),
 ) {
-    suspend fun create(title: String = "新对话"): String {
-        val normalized = title.trim().ifEmpty { "新对话" }
+    suspend fun create(title: String = ""): String {
+        val normalized = title.trim().ifEmpty { labels.defaultTitle }
         val id = newId()
         records.update { before ->
             val time = now()
@@ -44,8 +64,8 @@ class ChatSessionService(
         records.update { before ->
             before.copy(
                 sessions = before.sessions + listOf(
-                    SessionRecord(importantId, "极其重要", time, time, lastOpenedAt = 0),
-                    SessionRecord(draftId, "草稿", time, time, lastOpenedAt = time),
+                    SessionRecord(importantId, labels.importantTitle, time, time, lastOpenedAt = 0),
+                    SessionRecord(draftId, labels.draftTitle, time, time, lastOpenedAt = time),
                 ),
             )
         }
@@ -54,9 +74,11 @@ class ChatSessionService(
 
     suspend fun rename(id: String, title: String) {
         val normalized = title.trim()
-        require(normalized.isNotEmpty()) { "对话标题不能为空" }
+        if (normalized.isEmpty()) throw UserMessageException(R.string.session_title_empty)
         records.update { before ->
-            require(before.sessions.any { it.id == id && !it.isDeleted }) { "对话不存在" }
+            if (before.sessions.none { it.id == id && !it.isDeleted }) {
+                throw UserMessageException(R.string.session_not_found)
+            }
             before.copy(sessions = before.sessions.map {
                 if (it.id == id) it.copy(title = normalized, updatedAt = now()) else it
             })
@@ -66,7 +88,9 @@ class ChatSessionService(
     suspend fun delete(id: String, deleteAttachment: (String) -> Unit) {
         var deletedMessages = emptyList<MessageRecord>()
         val remaining = records.update { before ->
-            require(before.sessions.any { it.id == id && !it.isDeleted }) { "对话不存在" }
+            if (before.sessions.none { it.id == id && !it.isDeleted }) {
+                throw UserMessageException(R.string.session_not_found)
+            }
             deletedMessages = before.messages.filter { it.sessionId == id }
             before.copy(
                 sessions = before.sessions.map {
@@ -92,7 +116,9 @@ class ChatSessionService(
 
     suspend fun markOpened(id: String) {
         records.update { before ->
-            require(before.sessions.any { it.id == id && !it.isDeleted }) { "对话不存在" }
+            if (before.sessions.none { it.id == id && !it.isDeleted }) {
+                throw UserMessageException(R.string.session_not_found)
+            }
             before.copy(sessions = before.sessions.map {
                 if (it.id == id) it.copy(lastOpenedAt = now()) else it
             })
@@ -110,7 +136,9 @@ class ChatSessionService(
         if (content.isEmpty() && attachments.isEmpty()) return null
         val id = newId()
         records.update { before ->
-            require(before.sessions.any { it.id == sessionId && !it.isDeleted }) { "对话不存在" }
+            if (before.sessions.none { it.id == sessionId && !it.isDeleted }) {
+                throw UserMessageException(R.string.session_not_found)
+            }
             val time = now()
             var next = before.copy(
                 messages = before.messages + MessageRecord(
@@ -139,11 +167,12 @@ class ChatSessionService(
 
     suspend fun edit(messageId: String, newContent: String) {
         val content = newContent.trim()
-        require(content.isNotEmpty()) { "内容不能为空" }
+        if (content.isEmpty()) throw UserMessageException(R.string.message_content_empty)
         records.update { before ->
-            val message = before.messages.firstOrNull { it.id == messageId } ?: error("消息不存在")
-            require(message.role == "user") { "助手消息不可编辑" }
-            require(!message.isDeleted) { "消息已删除" }
+            val message = before.messages.firstOrNull { it.id == messageId }
+                ?: throw UserMessageException(R.string.message_not_found)
+            if (message.role != "user") throw UserMessageException(R.string.assistant_message_read_only)
+            if (message.isDeleted) throw UserMessageException(R.string.message_already_deleted)
             if (message.currentContent == content) return@update before
             val toVersion = message.contentVersion + 1
             val time = now()
@@ -267,7 +296,7 @@ class ChatSessionService(
             }
         }
         if (failures.isNotEmpty()) {
-            throw SessionAttachmentCleanupException(failures, "消息已删除，${failures.size} 个附件清理失败")
+            throw SessionAttachmentCleanupException(failures, R.string.message_cleanup_failed)
         }
     }
 
@@ -276,7 +305,7 @@ class ChatSessionService(
         var changed = false
         records.update { before ->
             val session = before.sessions.firstOrNull { it.id == sessionId && !it.isDeleted }
-                ?: error("对话不存在")
+                ?: throw UserMessageException(R.string.session_not_found)
             val existing = before.messages
                 .asSequence()
                 .filter { it.sessionId == sessionId && !it.isDeleted }
@@ -296,19 +325,25 @@ class ChatSessionService(
     }
 
     suspend fun mergeMessages(sessionId: String, messageIds: Set<String>): String {
-        require(messageIds.size >= 2) { "至少选择两条消息" }
+        if (messageIds.size < 2) throw UserMessageException(R.string.merge_select_two_messages)
         val mergedId = newId()
         records.update { before ->
-            require(before.sessions.any { it.id == sessionId && !it.isDeleted }) { "对话不存在" }
+            if (before.sessions.none { it.id == sessionId && !it.isDeleted }) {
+                throw UserMessageException(R.string.session_not_found)
+            }
             val session = before.sessions.first { it.id == sessionId }
             val selected = SessionMessageOrder.ordered(
                 before.messages.filter { it.id in messageIds && it.sessionId == sessionId && !it.isDeleted },
                 session.messageOrder,
             )
-            require(selected.size == messageIds.size) { "所选消息已变化，请重新选择" }
-            val segments = buildMergedSegments(selected) { id ->
-                before.reactions.firstOrNull { it.messageId == id }?.let { BubbleFormat.fromId(it.emoji) }
-            }
+            if (selected.size != messageIds.size) throw UserMessageException(R.string.selection_changed)
+            val segments = buildMergedSegments(
+                selected,
+                formatOf = { id ->
+                    before.reactions.firstOrNull { it.messageId == id }?.let { BubbleFormat.fromId(it.emoji) }
+                },
+                labels = labels,
+            )
             val content = segments.joinToString("\n") { it.text }
             val time = now()
             before.copy(
@@ -353,18 +388,22 @@ class ChatSessionService(
         messageIds: Set<String>,
         targetSessionId: String,
     ): Int {
-        require(messageIds.isNotEmpty()) { "请选择要转发的消息" }
-        require(sourceSessionId != targetSessionId) { "不能转发到当前对话" }
+        if (messageIds.isEmpty()) throw UserMessageException(R.string.forward_select_messages)
+        if (sourceSessionId == targetSessionId) throw UserMessageException(R.string.forward_same_session)
         records.update { before ->
-            require(before.sessions.any { it.id == sourceSessionId && !it.isDeleted }) { "对话不存在" }
-            require(before.sessions.any { it.id == targetSessionId && !it.isDeleted }) { "目标对话不存在" }
+            if (before.sessions.none { it.id == sourceSessionId && !it.isDeleted }) {
+                throw UserMessageException(R.string.session_not_found)
+            }
+            if (before.sessions.none { it.id == targetSessionId && !it.isDeleted }) {
+                throw UserMessageException(R.string.target_session_not_found)
+            }
             val sourceSession = before.sessions.first { it.id == sourceSessionId }
             val selected = SessionMessageOrder.ordered(
                 before.messages
                     .filter { it.id in messageIds && it.sessionId == sourceSessionId && !it.isDeleted },
                 sourceSession.messageOrder,
             )
-            require(selected.size == messageIds.size) { "所选消息已变化，请重新选择" }
+            if (selected.size != messageIds.size) throw UserMessageException(R.string.selection_changed)
             val time = now()
             val formats = before.reactions
                 .filter { it.messageId in messageIds }
@@ -397,10 +436,12 @@ class ChatSessionService(
     }
 
     suspend fun setBubbleFormat(messageId: String, formatId: String?) {
-        require(formatId == null || BubbleFormat.fromId(formatId) != null) { "未知的气泡格式" }
+        if (formatId != null && BubbleFormat.fromId(formatId) == null) {
+            throw UserMessageException(R.string.unknown_bubble_format)
+        }
         records.update { before ->
             val message = before.messages.firstOrNull { it.id == messageId && !it.isDeleted }
-                ?: error("消息不存在")
+                ?: throw UserMessageException(R.string.message_not_found)
             val existing = before.reactions.filter { it.messageId == messageId }
             val cleared = formatId == null || (existing.size == 1 && existing.single().emoji == formatId)
             before.copy(

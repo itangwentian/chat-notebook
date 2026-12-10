@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.SystemClock
+import com.chatnotebook.app.R
 import java.io.File
 import java.io.IOException
 
@@ -47,7 +48,7 @@ class VoiceRecorder(private val context: Context) {
             target?.delete()
             target = null
             startedAt = 0L
-            Result.failure(IOException("录音失败，请检查麦克风", error))
+            Result.failure(IOException(context.getString(R.string.share_record_failed_microphone), error))
         }
     }
 
@@ -77,7 +78,7 @@ class VoiceRecorder(private val context: Context) {
             if (duration < MIN_DURATION_MS) {
                 Result.success(null)
             } else {
-                Result.failure(IOException("录音失败，请重试", error))
+                Result.failure(IOException(context.getString(R.string.record_failed), error))
             }
         }
     }

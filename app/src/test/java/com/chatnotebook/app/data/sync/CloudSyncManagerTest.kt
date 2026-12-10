@@ -1,5 +1,6 @@
 package com.chatnotebook.app.data.sync
 
+import com.chatnotebook.app.data.AndroidAppStrings
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -19,6 +20,7 @@ import javax.crypto.KeyGenerator
 @Config(sdk = [26])
 class CloudSyncManagerTest {
     private lateinit var server: MemoryServer
+    private val strings = AndroidAppStrings(RuntimeEnvironment.getApplication())
 
     @Before fun setUp() {
         server = MemoryServer()
@@ -27,7 +29,7 @@ class CloudSyncManagerTest {
     @Test fun logInRegistersSignsAndStoresTokens() = runBlocking {
         val store = device("login")
         store.create()
-        val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A")
+        val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A", strings)
 
         assertEquals(store.accountId, manager.logIn().accountId)
 
@@ -45,8 +47,8 @@ class CloudSyncManagerTest {
 
         val workspaceA = FakeWorkspace("device-a")
         val workspaceB = FakeWorkspace("device-b")
-        val managerA = CloudSyncManager(workspaceA, first, server, "device-a", "手机A")
-        val managerB = CloudSyncManager(workspaceB, second, server, "device-b", "手机B")
+        val managerA = CloudSyncManager(workspaceA, first, server, "device-a", "手机A", strings)
+        val managerB = CloudSyncManager(workspaceB, second, server, "device-b", "手机B", strings)
         managerA.logIn()
         managerB.logIn()
 
@@ -72,7 +74,7 @@ class CloudSyncManagerTest {
         val store = device("delete")
         store.create()
         val workspace = FakeWorkspace("device-a")
-        val manager = CloudSyncManager(workspace, store, server, "device-a", "手机A")
+        val manager = CloudSyncManager(workspace, store, server, "device-a", "手机A", strings)
         manager.logIn()
 
         workspace.edit(conversation("conv", "hello"))
@@ -89,7 +91,7 @@ class CloudSyncManagerTest {
         val store = device("basic-delete")
         store.create()
         val workspace = FakeWorkspace("device-a")
-        val manager = CloudSyncManager(workspace, store, server, "device-a", "手机A")
+        val manager = CloudSyncManager(workspace, store, server, "device-a", "手机A", strings)
         manager.logIn()
 
         workspace.edit(conversation("conv", "keep-me"))
@@ -107,7 +109,7 @@ class CloudSyncManagerTest {
         val store = device("basic-merge")
         store.create()
         val workspace = FakeWorkspace("device-a")
-        val manager = CloudSyncManager(workspace, store, server, "device-a", "手机A")
+        val manager = CloudSyncManager(workspace, store, server, "device-a", "手机A", strings)
         manager.logIn()
 
         workspace.edit(conversation("conv", "shared"))
@@ -129,7 +131,7 @@ class CloudSyncManagerTest {
     @Test fun expiredAccessTokenIsRefreshedAndRetried() = runBlocking {
         val store = device("refresh")
         store.create()
-        val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A")
+        val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A", strings)
         manager.logIn()
         val originalAccess = requireNotNull(store.tokens()).accessToken
         server.expireAccessToken(originalAccess)
@@ -143,7 +145,7 @@ class CloudSyncManagerTest {
     @Test fun missingSessionLogsInAutomatically() = runBlocking {
         val store = device("auto-login")
         store.create()
-        val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A")
+        val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A", strings)
         manager.logIn()
         store.clearTokens()
 
@@ -156,7 +158,7 @@ class CloudSyncManagerTest {
     @Test fun revokedAccessTokenIsRecoveredByRefresh() = runBlocking {
         val store = device("revoked-access")
         store.create()
-        val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A")
+        val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A", strings)
         manager.logIn()
         val originalAccess = requireNotNull(store.tokens()).accessToken
         server.revokeAccessToken(originalAccess)
@@ -170,7 +172,7 @@ class CloudSyncManagerTest {
     @Test fun rejectedRefreshLogsInAgain() = runBlocking {
         val store = device("rejected-refresh")
         store.create()
-        val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A")
+        val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A", strings)
         manager.logIn()
         val originalAccess = requireNotNull(store.tokens()).accessToken
         server.expireAccessToken(originalAccess)
@@ -192,6 +194,7 @@ class CloudSyncManagerTest {
             server,
             "device-a",
             "手机A",
+            strings,
             autoLoginBlocked = { true },
         )
         store.clearTokens()
@@ -203,7 +206,7 @@ class CloudSyncManagerTest {
     @Test fun fetchSyncedMessagesFiltersDeletedAndSortsByTime() = runBlocking {
         val store = device("share-fetch")
         store.create()
-        val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A")
+        val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A", strings)
         // 已保存身份但未登录时自动登录；云端还没有该会话，返回 null。
         assertNull(manager.fetchSyncedMessages("conv"))
         assertEquals(1, server.loginCount)

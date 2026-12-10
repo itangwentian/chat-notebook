@@ -1,0 +1,52 @@
+Chat Notes User Agreement
+
+Updated: December 1, 2026
+Effective: November 23, 2026
+Applies to: version 1.0.0 and later
+
+Welcome to Chat Notes (the "App"). This agreement is between you and Tang Wentian (an individual developer, "we", "us") regarding your use of the App. Please read it carefully before use. By tapping "Agree and continue" or actually using the App, you confirm that you have read and agree to this agreement.
+
+1. Service Content
+
+1. The App is a local note-taking tool providing basic features such as text notes, editing, quoting, merging, image and voice attachments, and chat management.
+2. After two Android devices sign in to the same cloud account, while both apps are open they can automatically discover each other on the same LAN and sync the selected directory directly; attachments such as images and voice recordings are transferred only between the devices and never pass through a server. You can pause sync in Settings. The store version has no cloud sync, account system, or external service calls; chat organization and schedule recognition are performed by local rules and do not send record content externally.
+3. You understand and agree that the App is local tool software. We are not liable for data loss caused by failures of your device, storage media, or operating system. Back up important content yourself.
+
+2. License
+
+1. We grant you a personal, non-exclusive, non-transferable license to install and use the App on devices you lawfully own.
+2. You may not reverse engineer, decompile, crack, modify, distribute, rent, or sell the App, or remove rights notices in the App.
+
+3. Your Content and Responsibilities
+
+1. The text, images, voice, and other content you create in the App belong to you. Because the content is stored only on your device or in the directory you choose, we cannot access, back up, or restore it.
+2. You must ensure that the content you record and store is lawful, and you may not use the App to create, copy, publish, or disseminate illegal or non-compliant information, or infringe the lawful rights of others.
+3. You must properly safeguard your device and records directory. You bear the consequences of data loss caused by device loss, accidental deletion, uninstalling, or system failure.
+4. The private key and 12 recovery words for the cloud identity are used only to sign in to the sync account; forgetting or losing the recovery phrase only affects sign-in to the cloud account and does not delete or affect local notes and attachments. You are responsible for the security of local data.
+
+4. Minors
+
+Minors should use the App under the guidance of a guardian. Guardians should supervise and guide minors' use.
+
+5. Intellectual Property
+
+The intellectual property rights in the App's software, interface design, icons, and related documentation belong to us. Open-source components are used under their respective licenses.
+
+6. Disclaimer
+
+1. We will do our best to keep the App stable and secure, but we are not liable for service interruptions or data loss caused by force majeure, device failure, operating system restrictions, or user error.
+2. The App is provided "as is". To the extent permitted by law, we make no express or implied warranties regarding the App's fitness or error-free operation.
+
+7. Changes and Termination
+
+1. We may update this agreement based on feature adjustments or legal requirements, and will display the update in the App. Continued use is deemed acceptance of the updated agreement.
+2. You may uninstall the App at any time to terminate this agreement.
+
+8. Governing Law and Dispute Resolution
+
+This agreement is governed by the laws of the People's Republic of China. Disputes arising from this agreement should be resolved through friendly negotiation; if negotiation fails, either party may bring a lawsuit before a competent people's court in accordance with the law.
+
+9. Contact Us
+
+Developer: Tang Wentian
+Email: v-vetang@qq.com

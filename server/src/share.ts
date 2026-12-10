@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { AppConfig } from './config';
 import type { Db } from './db';
 import { ApiError } from './errors';
+import { intlLocale, translate, type Language } from './i18n';
 
 const SESSION_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
@@ -90,7 +91,7 @@ export class ShareService {
     const now = this.clock();
     const result = this.db.transaction(() => {
       if (this.currentRow(accountId, sessionId)) {
-        throw new ApiError(409, 'share_exists', '该对话已有分享链接');
+        throw new ApiError(409, 'share_exists', 'share_exists');
       }
       const token = newToken();
       this.db
@@ -114,7 +115,7 @@ export class ShareService {
     const now = this.clock();
     this.db.transaction(() => {
       const row = this.currentRow(accountId, sessionId);
-      if (!row) throw new ApiError(404, 'not_found', '该对话尚未分享');
+      if (!row) throw new ApiError(404, 'not_found', 'share_not_created');
       this.db
         .prepare('UPDATE share_links SET enabled = ?, updated_at = ? WHERE token = ?')
         .run(enabled ? 1 : 0, now, row.token);
@@ -127,7 +128,7 @@ export class ShareService {
     const now = this.clock();
     const token = this.db.transaction(() => {
       const row = this.currentRow(accountId, sessionId);
-      if (!row) throw new ApiError(404, 'not_found', '该对话尚未分享');
+      if (!row) throw new ApiError(404, 'not_found', 'share_not_created');
       const next = newToken();
       this.db
         .prepare('UPDATE share_links SET revoked = 1, enabled = 0, updated_at = ? WHERE token = ?')
@@ -153,7 +154,7 @@ export class ShareService {
   }
 
   /** 公开访客页：区分正常内容、已停止/已失效与不存在，便于访客看到友好提示。 */
-  renderPublicPage(token: string): PublicSharePage {
+  renderPublicPage(token: string, language: Language = 'zh'): PublicSharePage {
     if (!TOKEN_PATTERN.test(token)) return { kind: 'missing' };
     const row = this.db
       .prepare(
@@ -180,7 +181,7 @@ export class ShareService {
     } catch {
       return { kind: 'missing' };
     }
-    return { kind: 'ok', html: renderSharePage(conversation) };
+    return { kind: 'ok', html: renderSharePage(conversation, language) };
   }
 
   private currentRow(accountId: string, sessionId: string): ShareRow | undefined {
@@ -206,7 +207,7 @@ export class ShareService {
 
   private assertSessionId(sessionId: string): void {
     if (!SESSION_ID_PATTERN.test(sessionId)) {
-      throw new ApiError(400, 'invalid_payload', '会话 ID 格式不正确');
+      throw new ApiError(400, 'invalid_payload', 'conversation_id_invalid');
     }
   }
 }
@@ -238,11 +239,22 @@ interface LinkCardEntry {
   description: string;
 }
 
-function renderSharePage(conversation: SyncObject): string {
-  const title = typeof conversation.title === 'string' ? conversation.title : '分享笔记';
+/** 与客户端预览一致的日期分组：英文短月名，中文/日文长日期。 */
+export function formatShareDay(epochMillis: number, language: Language, timeZone?: string): string {
+  return new Intl.DateTimeFormat(intlLocale(language), {
+    year: 'numeric',
+    month: language === 'en' ? 'short' : 'long',
+    day: 'numeric',
+    ...(timeZone ? { timeZone } : {}),
+  }).format(new Date(epochMillis));
+}
+
+function renderSharePage(conversation: SyncObject, language: Language): string {
+  const title = typeof conversation.title === 'string' ? conversation.title : translate(language, 'share_default_title');
   const formats = collectFormats(conversation.reactions);
   const quotes = collectQuotes(conversation.quotes);
   const messages = (Array.isArray(conversation.messages) ? conversation.messages : []) as unknown[];
+  const quoteDeletedLabel = translate(language, 'share_quote_deleted');
   // 手动拖拽顺序优先；未出现在顺序中的消息按时间追加，与客户端展示规则一致。
   const orderIndex = new Map<string, number>();
   if (Array.isArray(conversation.messageOrder)) {
@@ -268,7 +280,9 @@ function renderSharePage(conversation: SyncObject): string {
     const cardHtml = renderLinkCard(message.linkCard);
     if (html === null && cardHtml === null && message.quote === null) continue;
     const quoteHtml =
-      message.quote === null ? null : escapeHtml(message.quote.length > 0 ? message.quote : '原消息已删除');
+      message.quote === null
+        ? null
+        : escapeHtml(message.quote.length > 0 ? message.quote : quoteDeletedLabel);
     rendered.push([message.createdAt, (html ?? '') + (cardHtml ?? ''), quoteHtml]);
   }
   // 日期分组与「HH:mm」全部交给浏览器按访问者本地时区计算，
@@ -276,7 +290,7 @@ function renderSharePage(conversation: SyncObject): string {
   const payload = JSON.stringify(rendered).replace(/</g, '\\u003c');
 
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="${intlLocale(language)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -318,7 +332,13 @@ function renderSharePage(conversation: SyncObject): string {
   });
   function two(n) { return n < 10 ? '0' + n : '' + n; }
   function hhmm(ts) { var d = new Date(ts); return two(d.getHours()) + ':' + two(d.getMinutes()); }
-  function day(ts) { var d = new Date(ts); return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日'; }
+  function day(ts) {
+    return new Intl.DateTimeFormat(${JSON.stringify(intlLocale(language))}, {
+      year: 'numeric',
+      month: ${JSON.stringify(language === 'en' ? 'short' : 'long')},
+      day: 'numeric'
+    }).format(new Date(ts));
+  }
   var root = document.getElementById('notes');
   var html = '';
   var currentDay = '';
@@ -352,19 +372,16 @@ function renderSharePage(conversation: SyncObject): string {
 }
 
 /** 不可访问时的友好提示页；停止分享与链接失效使用不同文案。 */
-export function renderUnavailableSharePage(kind: 'stopped' | 'expired'): string {
-  const title = kind === 'stopped' ? '分享已停止' : '分享链接已失效';
-  const message = kind === 'stopped' ? '对方已停止分享该内容' : '该分享链接已失效';
-  const hint =
-    kind === 'stopped'
-      ? '该链接已无法查看，如需继续查看请联系对方重新开启分享。'
-      : '该链接已无法访问，如需查看内容请联系对方获取新的分享链接。';
+export function renderUnavailableSharePage(kind: 'stopped' | 'expired', language: Language = 'zh'): string {
+  const title = translate(language, kind === 'stopped' ? 'share_stopped_title' : 'share_expired_title');
+  const message = translate(language, kind === 'stopped' ? 'share_stopped_message' : 'share_expired_message');
+  const hint = translate(language, kind === 'stopped' ? 'share_stopped_hint' : 'share_expired_hint');
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="${intlLocale(language)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title}</title>
+<title>${escapeHtml(title)}</title>
 <style>
   body { margin: 0; background: #f6f6f4; color: #222; font: 16px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
   .page { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }

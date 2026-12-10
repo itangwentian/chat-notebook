@@ -1166,7 +1166,7 @@ class ChatScreenTest {
         compose.onNodeWithTag("reminder_time_button").assertIsDisplayed()
         compose.onNodeWithText("14:30").assertIsDisplayed()
         compose.onNodeWithText(
-            "提醒时间：${suggestedLocal.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}",
+            "提醒时间：${com.chatnotebook.app.data.LocalizedFormats.formatDateTime(suggestedLocal.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), ZoneId.systemDefault())}",
         ).performScrollTo().assertIsDisplayed()
     }
 

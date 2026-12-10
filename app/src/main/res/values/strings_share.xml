@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_preview_title">%1$s · Share preview</string>
+    <string name="share_preview_empty">No messages to preview</string>
+    <string name="share_status_loading">Fetching share status…</string>
+    <string name="share_status_never_shared">Not published yet</string>
+    <string name="share_preview_pending_hint">Starting sharing creates a link immediately; once the chat finishes its first sync, visitors can view the latest synced content.</string>
+    <string name="share_status_shared">Sharing</string>
+    <string name="share_status_stopped">Sharing stopped; the link is currently unavailable</string>
+    <string name="share_action_start">Start sharing</string>
+    <string name="share_action_copy">Copy share link</string>
+    <string name="share_action_regenerate">Regenerate link</string>
+    <string name="share_action_stop">Stop sharing</string>
+    <string name="share_action_reopen">Resume sharing</string>
+    <string name="share_record_failed_microphone">Recording failed. Check the microphone.</string>
+    <string name="share_attachment_default_name">File</string>
+</resources>

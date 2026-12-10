@@ -1,6 +1,7 @@
 package com.chatnotebook.app.data.sync
 
 import android.content.Context
+import com.chatnotebook.app.data.AndroidAppStrings
 import java.io.IOException
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.runBlocking
@@ -58,6 +59,7 @@ class CloudSyncImportTest {
         api,
         "device-a",
         "手机A",
+        AndroidAppStrings(RuntimeEnvironment.getApplication()),
     )
 
     private fun store(name: String) = CloudIdentityStore(

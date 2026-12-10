@@ -1,5 +1,6 @@
 package com.chatnotebook.app.data
 
+import com.chatnotebook.app.R
 import java.util.UUID
 
 /**
@@ -12,14 +13,18 @@ class MergeService(
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) {
     suspend fun merge(sourceIds: List<String>, title: String): String {
-        require(sourceIds.size >= 2) { "至少选择两个对话" }
-        require(sourceIds.distinct().size == sourceIds.size) { "对话不能重复" }
-        require(title.isNotBlank()) { "标题不能为空" }
+        if (sourceIds.size < 2) throw UserMessageException(R.string.merge_select_two_sessions)
+        if (sourceIds.distinct().size != sourceIds.size) {
+            throw UserMessageException(R.string.merge_duplicate_sessions)
+        }
+        if (title.isBlank()) throw UserMessageException(R.string.merge_title_empty)
         val targetId = newId()
 
         records.update { before ->
             sourceIds.forEach { id ->
-                require(before.sessions.any { it.id == id && !it.isDeleted }) { "对话不存在" }
+                if (before.sessions.none { it.id == id && !it.isDeleted }) {
+                    throw UserMessageException(R.string.session_not_found)
+                }
             }
             val sourceMessages = before.messages
                 .filter { it.sessionId in sourceIds && !it.isDeleted }

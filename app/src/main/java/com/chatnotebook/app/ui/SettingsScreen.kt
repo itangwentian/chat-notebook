@@ -120,10 +120,10 @@ fun SettingsScreen(
 internal fun StorageSection(onPickDirectory: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("记录目录", style = MaterialTheme.typography.titleMedium)
-            Text("笔记与附件保存在本机选择的文件夹。")
+            Text(stringResource(R.string.settings_directory_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.settings_directory_hint))
             TextButton(onClick = onPickDirectory, modifier = Modifier.testTag("pick_directory")) {
-                Text("更换记录目录")
+                Text(stringResource(R.string.settings_change_directory))
             }
         }
     }
@@ -150,7 +150,7 @@ private fun AboutSection(
             ) {
                 Image(
                     painter = painterResource(R.drawable.wechat_qr),
-                    contentDescription = "微信二维码",
+                    contentDescription = stringResource(R.string.wechat_qr),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .size(132.dp)
@@ -162,12 +162,24 @@ private fun AboutSection(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("聊天笔记", style = MaterialTheme.typography.titleLarge)
-                    Text("版本 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
-                    Text("作者：唐闻天", style = MaterialTheme.typography.bodySmall)
-                    Text("邮箱：v-vetang@qq.com", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        stringResource(R.string.settings_version, BuildConfig.VERSION_NAME),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        stringResource(R.string.settings_author),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        stringResource(R.string.settings_email),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                     if (icpNumber.isNotBlank()) {
-                        Text("备案号：$icpNumber", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            stringResource(R.string.settings_icp, icpNumber),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
             }
@@ -176,19 +188,19 @@ private fun AboutSection(
                     onClick = onOpenPrivacy,
                     modifier = Modifier.testTag("about_privacy"),
                 ) {
-                    Text("隐私政策")
+                    Text(stringResource(R.string.legal_privacy_policy_title))
                 }
                 TextButton(
                     onClick = onOpenAgreement,
                     modifier = Modifier.testTag("about_agreement"),
                 ) {
-                    Text("用户协议")
+                    Text(stringResource(R.string.legal_user_agreement_title))
                 }
                 TextButton(
                     onClick = onOpenWebsite,
                     modifier = Modifier.testTag("about_website"),
                 ) {
-                    Text("打开官网")
+                    Text(stringResource(R.string.settings_official_site))
                 }
             }
         }
@@ -218,6 +230,6 @@ private fun openOfficialWebsite(context: Context) {
             )
         }.isSuccess
     if (!opened) {
-        Toast.makeText(context, "无法打开官网", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.settings_official_failed), Toast.LENGTH_SHORT).show()
     }
 }

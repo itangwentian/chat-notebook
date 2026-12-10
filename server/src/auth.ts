@@ -236,7 +236,7 @@ export class AuthService {
     try {
       parsed = parseP256PublicKey(input.publicKey);
     } catch {
-      throw new ApiError(400, 'invalid_payload', '公钥必须是 P-256 SPKI DER 的 Base64URL 编码');
+      throw new ApiError(400, 'invalid_payload', 'public_key_invalid');
     }
 
     const accountId = sha256Hex(parsed.der);
@@ -272,11 +272,11 @@ export class AuthService {
     const purpose = input.purpose ?? 'login';
     enforceLimit(this.challengeIpMinute.consume(`ip:${input.ip}`, now));
     if (!isValidAccountId(input.accountId)) {
-      throw new ApiError(400, 'invalid_payload', '账户标识格式不正确');
+      throw new ApiError(400, 'invalid_payload', 'account_id_invalid');
     }
     const account = this.findAccountByPublicId(input.accountId);
     if (!account) {
-      throw new ApiError(404, 'account_not_found', '账户不存在');
+      throw new ApiError(404, 'account_not_found', 'account_not_found');
     }
     enforceLimit(this.challengeAccountMinute.consume(`account:${account.account_id}`, now));
 
@@ -306,29 +306,29 @@ export class AuthService {
 
     const challenge = this.getChallenge(input.challengeId);
     if (!challenge || challenge.purpose !== 'login') {
-      throw new ApiError(401, 'challenge_expired', '挑战已失效，请重新获取');
+      throw new ApiError(401, 'challenge_expired', 'challenge_invalid');
     }
     if (challenge.used_at !== null) {
-      throw new ApiError(401, 'challenge_used', '挑战已被使用，请重新获取');
+      throw new ApiError(401, 'challenge_used', 'challenge_used');
     }
     // 原子消费挑战：并发请求只有一个能拿到 changes === 1。
     this.markChallengeUsed(challenge.id, now);
     this.ensureNotLocked(challenge.account_id, now);
     if (challenge.expires_at <= now) {
-      throw new ApiError(401, 'challenge_expired', '挑战已过期，请重新获取');
+      throw new ApiError(401, 'challenge_expired', 'challenge_expired');
     }
 
     const account = this.findAccountByPublicId(challenge.account_id);
     if (!account) {
-      throw new ApiError(404, 'account_not_found', '账户不存在');
+      throw new ApiError(404, 'account_not_found', 'account_not_found');
     }
     if (account.status !== 'active') {
-      throw new ApiError(403, 'account_disabled', '账户已被停用');
+      throw new ApiError(403, 'account_disabled', 'account_disabled');
     }
 
     const nonce = this.deriveNonce(challenge.id, 'login');
     if (sha256Hex(nonce) !== challenge.nonce_hash) {
-      throw new ApiError(401, 'challenge_expired', '挑战已失效，请重新获取');
+      throw new ApiError(401, 'challenge_expired', 'challenge_invalid');
     }
     const publicKey = crypto.createPublicKey({
       key: Buffer.from(account.public_key_spki, 'base64url'),
@@ -337,7 +337,7 @@ export class AuthService {
     });
     if (!verifyP256Signature(publicKey, buildAuthMessage(challenge.id, nonce), input.signature)) {
       this.recordFailure(account.account_id);
-      throw new ApiError(401, 'invalid_signature', '签名校验失败');
+      throw new ApiError(401, 'invalid_signature', 'invalid_signature');
     }
     this.failures.delete(account.account_id);
     return this.createSession(account, {
@@ -363,29 +363,29 @@ export class AuthService {
       .prepare('SELECT * FROM refresh_tokens WHERE token_hash = ?')
       .get(hashToken(input.refreshToken)) as RefreshTokenRow | undefined;
     if (!row) {
-      throw new ApiError(401, 'token_invalid', '刷新令牌无效');
+      throw new ApiError(401, 'token_invalid', 'refresh_token_invalid');
     }
     if (row.used_at !== null) {
       this.revokeFamily(row.family_id, now);
-      throw new ApiError(401, 'token_reused', '刷新令牌已被使用，已吊销该会话族');
+      throw new ApiError(401, 'token_reused', 'refresh_token_reused');
     }
     if (row.revoked_at !== null) {
-      throw new ApiError(401, 'token_invalid', '刷新令牌已失效');
+      throw new ApiError(401, 'token_invalid', 'refresh_token_revoked');
     }
     if (row.expires_at <= now) {
-      throw new ApiError(401, 'token_expired', '刷新令牌已过期');
+      throw new ApiError(401, 'token_expired', 'refresh_token_expired');
     }
 
     const session = this.getSession(row.session_id);
     if (!session || session.revoked_at !== null) {
-      throw new ApiError(401, 'token_invalid', '会话已失效');
+      throw new ApiError(401, 'token_invalid', 'session_invalid');
     }
     const account = this.findAccountById(session.account_id);
     if (!account) {
-      throw new ApiError(401, 'token_invalid', '账户不存在');
+      throw new ApiError(401, 'token_invalid', 'account_not_found');
     }
     if (account.status !== 'active') {
-      throw new ApiError(403, 'account_disabled', '账户已被停用');
+      throw new ApiError(403, 'account_disabled', 'account_disabled');
     }
     this.ensureNotLocked(account.account_id, now);
 
@@ -396,7 +396,7 @@ export class AuthService {
     });
     if (!verifyP256Signature(publicKey, buildRefreshMessage(input.refreshToken), input.signature)) {
       this.recordFailure(account.account_id);
-      throw new ApiError(401, 'invalid_signature', '签名校验失败');
+      throw new ApiError(401, 'invalid_signature', 'invalid_signature');
     }
     this.failures.delete(account.account_id);
 
@@ -409,7 +409,7 @@ export class AuthService {
         .prepare('UPDATE refresh_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL')
         .run(now, row.token_hash);
       if (changed.changes !== 1) {
-        throw new ApiError(401, 'token_reused', '刷新令牌已被使用');
+        throw new ApiError(401, 'token_reused', 'refresh_token_already_used');
       }
       this.db
         .prepare(
@@ -463,17 +463,17 @@ export class AuthService {
       )
       .get(hashToken(token)) as AccessTokenRow | undefined;
     if (!row) {
-      throw new ApiError(401, 'unauthorized', '缺少或无效的访问令牌');
+      throw new ApiError(401, 'unauthorized', 'invalid_access_token');
     }
     const now = this.clock();
     if (row.expiresAt <= now) {
-      throw new ApiError(401, 'token_expired', '访问令牌已过期');
+      throw new ApiError(401, 'token_expired', 'access_token_expired');
     }
     if (row.revokedAt !== null) {
-      throw new ApiError(401, 'unauthorized', '会话已失效');
+      throw new ApiError(401, 'unauthorized', 'session_invalid');
     }
     if (row.status !== 'active') {
-      throw new ApiError(403, 'account_disabled', '账户已被停用');
+      throw new ApiError(403, 'account_disabled', 'account_disabled');
     }
     // 直接复用鉴权查询中的已持久化字段，无需额外查询或无界内存缓存。
     const metadataChanged =
@@ -593,10 +593,10 @@ export class AuthService {
   removeDevice(context: AuthContext, deviceId: string): void {
     const session = this.getSession(context.sessionId);
     if (!session || session.account_id !== context.accountId) {
-      throw new ApiError(401, 'unauthorized', '会话已失效');
+      throw new ApiError(401, 'unauthorized', 'session_invalid');
     }
     if (session.device_id === deviceId) {
-      throw new ApiError(409, 'CANNOT_REMOVE_CURRENT', '不能移除当前设备');
+      throw new ApiError(409, 'CANNOT_REMOVE_CURRENT', 'remove_current_device');
     }
     this.db.transaction(() => {
       // 外键级联会清理这些会话的 refresh_tokens / access_tokens。
@@ -612,7 +612,7 @@ export class AuthService {
   revokeSession(context: AuthContext, sessionId: string): void {
     const session = this.getSession(sessionId);
     if (!session || session.account_id !== context.accountId) {
-      throw new ApiError(404, 'not_found', '会话不存在');
+      throw new ApiError(404, 'not_found', 'session_not_found');
     }
     const now = this.clock();
     this.db.transaction(() => {
@@ -629,7 +629,7 @@ export class AuthService {
   getAccountSummary(context: AuthContext): AccountSummary {
     const account = this.findAccountById(context.accountId);
     if (!account) {
-      throw new ApiError(401, 'unauthorized', '账户不存在');
+      throw new ApiError(401, 'unauthorized', 'account_not_found');
     }
     const activeSessions = (
       this.db
@@ -649,26 +649,26 @@ export class AuthService {
     const now = this.clock();
     const challenge = this.getChallenge(challengeId);
     if (!challenge || challenge.purpose !== 'delete_account') {
-      throw new ApiError(401, 'challenge_expired', '挑战已失效，请重新获取');
+      throw new ApiError(401, 'challenge_expired', 'challenge_invalid');
     }
     if (challenge.used_at !== null) {
-      throw new ApiError(401, 'challenge_used', '挑战已被使用，请重新获取');
+      throw new ApiError(401, 'challenge_used', 'challenge_used');
     }
     // 原子消费挑战：并发请求只有一个能拿到 changes === 1。
     this.markChallengeUsed(challenge.id, now);
     if (challenge.expires_at <= now) {
-      throw new ApiError(401, 'challenge_expired', '挑战已过期，请重新获取');
+      throw new ApiError(401, 'challenge_expired', 'challenge_expired');
     }
     if (challenge.account_id !== context.publicAccountId) {
-      throw new ApiError(401, 'challenge_expired', '挑战与当前账户不匹配');
+      throw new ApiError(401, 'challenge_expired', 'challenge_mismatch');
     }
     const account = this.findAccountById(context.accountId);
     if (!account) {
-      throw new ApiError(401, 'unauthorized', '账户不存在');
+      throw new ApiError(401, 'unauthorized', 'account_not_found');
     }
     const nonce = this.deriveNonce(challenge.id, 'delete_account');
     if (sha256Hex(nonce) !== challenge.nonce_hash) {
-      throw new ApiError(401, 'challenge_expired', '挑战已失效，请重新获取');
+      throw new ApiError(401, 'challenge_expired', 'challenge_invalid');
     }
     const publicKey = crypto.createPublicKey({
       key: Buffer.from(account.public_key_spki, 'base64url'),
@@ -676,7 +676,7 @@ export class AuthService {
       type: 'spki',
     });
     if (!verifyP256Signature(publicKey, buildDeleteAccountMessage(challenge.id, nonce), signature)) {
-      throw new ApiError(401, 'invalid_signature', '签名校验失败');
+      throw new ApiError(401, 'invalid_signature', 'invalid_signature');
     }
 
     this.db.transaction(() => {
@@ -855,7 +855,7 @@ export class AuthService {
       .prepare('UPDATE auth_challenges SET used_at = ? WHERE id = ? AND used_at IS NULL')
       .run(now, challengeId);
     if (result.changes !== 1) {
-      throw new ApiError(401, 'challenge_used', '挑战已被使用，请重新获取');
+      throw new ApiError(401, 'challenge_used', 'challenge_used');
     }
   }
 
@@ -863,7 +863,7 @@ export class AuthService {
     const failure = this.failures.get(publicAccountId);
     if (!failure || failure.lockedUntil === 0) return;
     if (failure.lockedUntil > now) {
-      throw new ApiError(429, 'rate_limited', '登录失败次数过多，请稍后再试', {
+      throw new ApiError(429, 'rate_limited', 'login_too_many_failures', {}, {
         retryAfterSeconds: Math.max(1, Math.ceil((failure.lockedUntil - now) / 1000)),
       });
     }

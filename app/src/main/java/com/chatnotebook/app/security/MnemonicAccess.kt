@@ -1,6 +1,8 @@
 package com.chatnotebook.app.security
 
 import android.app.Activity
+import com.chatnotebook.app.R
+import com.chatnotebook.app.data.AppStrings
 
 /** 查看助记词请求的结果：要么得到明文，要么得到需要展示的提示。 */
 internal data class MnemonicAccessResult(
@@ -16,16 +18,17 @@ internal suspend fun requestMnemonic(
     gate: DeviceAuthGate,
     activity: Activity?,
     hasMnemonic: Boolean,
+    strings: AppStrings,
     load: () -> List<String>?,
 ): MnemonicAccessResult {
     if (!hasMnemonic) {
-        return MnemonicAccessResult(message = "当前身份创建于助记词功能之前，无法查看助记词")
+        return MnemonicAccessResult(message = strings.get(R.string.mnemonic_legacy_identity))
     }
     return when (val result = gate.authenticate(activity)) {
         DeviceAuthResult.Success -> {
             val words = load()
             if (words.isNullOrEmpty()) {
-                MnemonicAccessResult(message = "无法读取助记词，请重试")
+                MnemonicAccessResult(message = strings.get(R.string.mnemonic_read_failed))
             } else {
                 MnemonicAccessResult(words = words)
             }

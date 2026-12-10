@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.PowerManager
 import com.chatnotebook.app.MainActivity
 import com.chatnotebook.app.R
+import com.chatnotebook.app.data.DEFAULT_REMINDER_BODY
 import com.chatnotebook.app.data.ReminderDelivery
 
 /** 提醒通知渠道与通知展示；通知权限缺失时静默跳过，不丢记录。 */
@@ -89,11 +90,12 @@ object ReminderNotifications {
             },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val body = notificationBody(context, delivery)
         val builder = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle(delivery.sessionTitle)
-            .setContentText(delivery.body)
-            .setStyle(Notification.BigTextStyle().bigText(delivery.body))
+            .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
             .setCategory(Notification.CATEGORY_REMINDER)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
@@ -104,6 +106,14 @@ object ReminderNotifications {
         wakeScreen(context)
         manager.notify(delivery.reminderId.hashCode(), builder.build())
     }
+
+    /** 通知正文：有消息内容时直接展示，否则使用当前语言的默认提醒文案。 */
+    internal fun notificationBody(context: Context, delivery: ReminderDelivery): String =
+        if (delivery.body == DEFAULT_REMINDER_BODY) {
+            context.getString(R.string.reminder_default_body)
+        } else {
+            delivery.body
+        }
 
     /** 屏幕熄灭时短时点亮，让提醒直接出现在锁屏上；锁在 10 秒后自动释放。 */
     private fun wakeScreen(context: Context) {

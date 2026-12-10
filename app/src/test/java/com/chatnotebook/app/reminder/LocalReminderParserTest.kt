@@ -196,6 +196,121 @@ class LocalReminderParserTest {
         assertNull(detect("   ", sentAt = now))
     }
 
+    @Test
+    fun englishTomorrowWithPmTime() {
+        val result = detect("remind me tomorrow at 3pm")
+
+        assertEquals(epoch("2026-11-27T15:00:00+08:00"), result?.triggerAt)
+        assertEquals("tomorrow at 3pm", result?.phrase)
+    }
+
+    @Test
+    fun englishNextWeekdayUsesFollowingWeek() {
+        val result = detect("next Monday at 09:30")
+
+        assertEquals(epoch("2026-11-30T09:30:00+08:00"), result?.triggerAt)
+    }
+
+    @Test
+    fun englishNextFridayRollsToNextWeek() {
+        val result = detect("next Friday at 2:00 pm")
+
+        assertEquals(epoch("2026-12-04T14:00:00+08:00"), result?.triggerAt)
+    }
+
+    @Test
+    fun englishRelativeHoursFromSentAt() {
+        val result = detect("in 2 hours", sentAt = now)
+
+        assertEquals(now + 2 * 60 * 60_000L, result?.triggerAt)
+        assertEquals("in 2 hours", result?.phrase)
+    }
+
+    @Test
+    fun englishTonightDefaultsToEvening() {
+        val result = detect("tonight")
+
+        assertEquals(epoch("2026-11-26T20:00:00+08:00"), result?.triggerAt)
+    }
+
+    @Test
+    fun englishDayAfterTomorrowAtNoon() {
+        val result = detect("day after tomorrow at noon")
+
+        assertEquals(epoch("2026-11-28T12:00:00+08:00"), result?.triggerAt)
+    }
+
+    @Test
+    fun englishTodayWithColonTime() {
+        val result = detect("meeting at 15:30 today")
+
+        assertEquals(epoch("2026-11-26T15:30:00+08:00"), result?.triggerAt)
+    }
+
+    @Test
+    fun japaneseTomorrowWithAfternoonTime() {
+        val result = detect("明日の午後3時に教えて")
+
+        assertEquals(epoch("2026-11-27T15:00:00+08:00"), result?.triggerAt)
+        assertEquals("明日の午後3時", result?.phrase)
+    }
+
+    @Test
+    fun japaneseDayAfterTomorrowWithHalfHour() {
+        val result = detect("明後日の9時半")
+
+        assertEquals(epoch("2026-11-28T09:30:00+08:00"), result?.triggerAt)
+    }
+
+    @Test
+    fun japaneseTonightDefaultsToEvening() {
+        val result = detect("今夜")
+
+        assertEquals(epoch("2026-11-26T20:00:00+08:00"), result?.triggerAt)
+    }
+
+    @Test
+    fun japaneseRelativeHoursFromSentAt() {
+        val result = detect("2時間後に教えて", sentAt = now)
+
+        assertEquals(now + 2 * 60 * 60_000L, result?.triggerAt)
+        assertEquals("2時間後", result?.phrase)
+    }
+
+    @Test
+    fun japaneseNextWeekWeekdayUsesFollowingWeek() {
+        val result = detect("来週月曜日の10時")
+
+        assertEquals(epoch("2026-11-30T10:00:00+08:00"), result?.triggerAt)
+    }
+
+    @Test
+    fun japaneseMorningTwelveIsMidnight() {
+        val result = detect("明日の午前12時")
+
+        assertEquals(epoch("2026-11-27T00:00:00+08:00"), result?.triggerAt)
+    }
+
+    @Test
+    fun mixedJapaneseDateAndEnglishTime() {
+        val result = detect("明日 at 3pm に通知")
+
+        assertEquals(epoch("2026-11-27T15:00:00+08:00"), result?.triggerAt)
+    }
+
+    @Test
+    fun earliestExpressionWinsAcrossLanguages() {
+        val result = detect("tomorrow at 3pm or 5pm")
+
+        assertEquals(epoch("2026-11-27T15:00:00+08:00"), result?.triggerAt)
+        assertEquals("tomorrow at 3pm", result?.phrase)
+    }
+
+    @Test
+    fun unsupportedLanguageExpressionYieldsNothing() {
+        assertNull(detect("demain à 15h"))
+    }
+
     private fun detect(content: String, sentAt: Long = now): DetectedReminder? =
         LocalReminderParser.detect(content, sentAt = sentAt, now = now, zone = zone)
 

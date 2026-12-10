@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="legal_privacy_policy_title">Privacy Policy</string>
+    <string name="legal_user_agreement_title">User Agreement</string>
+    <string name="legal_load_failed">Failed to load the document. Try again later.</string>
+    <string name="legal_view_privacy_policy">View Privacy Policy</string>
+    <string name="legal_view_user_agreement">View User Agreement</string>
+    <string name="privacy_welcome_title">Welcome to Chat Notes</string>
+    <string name="privacy_intro">We take your personal information seriously. Please read and agree to the Privacy Policy and User Agreement before use.</string>
+    <string name="privacy_summary">Chat Notes is a local note-taking tool. LAN sync is off by default; when enabled, it exchanges notes directly only with devices signed in to the same cloud account, on the same LAN, and online at the same time. Images, voice recordings, and other attachments never pass through the server. The microphone is used only when you start recording. The app requires no registration and includes no advertising or analytics SDKs.</string>
+    <string name="privacy_agree">Agree and continue</string>
+    <string name="privacy_exit">Decline and exit</string>
+</resources>

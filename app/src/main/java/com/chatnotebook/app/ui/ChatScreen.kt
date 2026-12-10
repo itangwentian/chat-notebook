@@ -172,8 +172,10 @@ import com.chatnotebook.app.data.REMINDER_SCHEDULED
 import com.chatnotebook.app.data.ReminderPreview
 import com.chatnotebook.app.data.ReminderRecord
 import com.chatnotebook.app.data.LOCAL_ORGANIZE_SNAPSHOT
+import com.chatnotebook.app.data.LocalizedFormats
 import com.chatnotebook.app.data.SessionDocumentBlocks
 import com.chatnotebook.app.data.SessionRecord
+import com.chatnotebook.app.data.SessionLabels
 import com.chatnotebook.app.data.buildMergedSegments
 import com.chatnotebook.app.reminder.LocalReminderSuggestion
 import com.chatnotebook.app.reminder.defaultReminderInstant
@@ -437,14 +439,14 @@ private fun MultiSelectBar(state: ChatUiState, actions: ChatActions, onCopy: () 
                 enabled = state.selectedMessages.size >= 2,
                 modifier = Modifier.testTag("merge_selected"),
             ) {
-                Text("合并")
+                Text(stringResource(R.string.merge))
             }
             TextButton(
                 onClick = actions.onRequestForwardMessages,
                 enabled = state.selectedMessages.isNotEmpty(),
                 modifier = Modifier.testTag("forward_selected"),
             ) {
-                Text("转发")
+                Text(stringResource(R.string.forward_action))
             }
         },
     )
@@ -794,19 +796,10 @@ private fun MessageList(
 }
 
 @Composable
-private fun dateLabel(date: LocalDate, today: LocalDate): String = when (date) {
-    today -> stringResource(R.string.today)
-    today.minusDays(1) -> stringResource(R.string.yesterday)
-    else -> if (date.year == today.year) {
-        "${date.monthValue}月${date.dayOfMonth}日"
-    } else {
-        "${date.year}年${date.monthValue}月${date.dayOfMonth}日"
-    }
-}
+private fun dateLabel(date: LocalDate, today: LocalDate): String =
+    LocalizedFormats.dayLabel(date, today)
 
 private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
-private val dateTimeFormat = DateTimeFormatter.ofPattern("M月d日 HH:mm")
-private val documentTimeFormat = DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm")
 private const val MAX_PICK_IMAGES = 9
 
 @Composable
@@ -827,9 +820,12 @@ private fun ReminderSuggestionBubble(
             modifier = Modifier.widthIn(max = 320.dp).testTag("suggestion_${suggestion.messageId}"),
         ) {
             Column(modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 4.dp)) {
-                Text("提醒建议", style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(R.string.reminder_suggestion_title), style = MaterialTheme.typography.labelSmall)
                 Text(
-                    text = "${reminderTimeLabel(suggestion.triggerAt, zone, today)}提醒你",
+                    text = stringResource(
+                        R.string.reminder_suggestion_at,
+                        reminderTimeLabel(suggestion.triggerAt, zone, today),
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(top = 2.dp).testTag("suggestion_reminder"),
                 )
@@ -866,14 +862,14 @@ private fun SuggestionActions(
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             modifier = Modifier.testTag("suggestion_ignore_reminder"),
         ) {
-            Text("忽略", style = MaterialTheme.typography.labelMedium)
+            Text(stringResource(R.string.ignore), style = MaterialTheme.typography.labelMedium)
         }
         TextButton(
             onClick = onApply,
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             modifier = Modifier.testTag("suggestion_apply_reminder"),
         ) {
-            Text("创建日程", style = MaterialTheme.typography.labelMedium)
+            Text(stringResource(R.string.create_event), style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -883,9 +879,9 @@ private fun reminderTimeLabel(triggerAt: Long, zone: ZoneId, today: LocalDate): 
     val time = Instant.ofEpochMilli(triggerAt).atZone(zone)
     val clock = time.format(clockFormat)
     return when (time.toLocalDate()) {
-        today -> "今天 $clock"
-        today.plusDays(1) -> "明天 $clock"
-        else -> time.format(dateTimeFormat)
+        today -> stringResource(R.string.today_at, clock)
+        today.plusDays(1) -> stringResource(R.string.tomorrow_at, clock)
+        else -> LocalizedFormats.formatDateTime(triggerAt, zone)
     }
 }
 
@@ -1059,7 +1055,7 @@ private fun MessageBubble(
         Column(horizontalAlignment = if (isUser) Alignment.End else Alignment.Start) {
             if (sourceTitle != null) {
                 Text(
-                    text = "来源：$sourceTitle",
+                    text = stringResource(R.string.source_label, sourceTitle),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 2.dp).testTag("source_${message.id}"),
@@ -1235,7 +1231,7 @@ private fun MessageBubble(
                 val label = if (dateTime.toLocalDate() == today) {
                     dateTime.format(clockFormat)
                 } else {
-                    dateTime.format(dateTimeFormat)
+                    LocalizedFormats.formatDateTime(message.createdAt, zone)
                 }
                 Text(
                     text = label,
@@ -1727,7 +1723,7 @@ private fun FileAttachmentRow(
                     text = if (attachment.isCloudMissing()) {
                         stringResource(R.string.attachment_not_synced)
                     } else {
-                        "$typeLabel 文件"
+                        stringResource(R.string.file_type_label, typeLabel)
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2233,7 +2229,8 @@ fun OrganizationResultsScreen(
     actions: ChatActions = ChatActions(),
 ) {
     val sessionId = state.resultSessionId ?: return
-    val title = state.sessions.firstOrNull { it.id == sessionId }?.title ?: "整理结果"
+    val title = state.sessions.firstOrNull { it.id == sessionId }?.title
+        ?: stringResource(R.string.organization_result_title)
     val document = state.resultDocument
     val organizing = sessionId in state.organizingSessions
     val error = state.resultError ?: state.organizationErrors[sessionId]
@@ -2250,15 +2247,27 @@ fun OrganizationResultsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("$title · 整理结果", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
+                title = {
+                    Text(
+                        stringResource(R.string.result_title_with_name, title),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                navigationIcon = { TextButton(onClick = onBack) { Text(stringResource(R.string.back)) } },
                 actions = {
                     TextButton(
                         onClick = onRegenerate,
                         enabled = !organizing,
                         modifier = Modifier.testTag("regenerate_organization"),
                     ) {
-                        Text(if (organizing) "整理中…" else "重新整理")
+                        Text(
+                            if (organizing) {
+                                stringResource(R.string.organizing_action)
+                            } else {
+                                stringResource(R.string.reprocess)
+                            },
+                        )
                     }
                 },
             )
@@ -2271,7 +2280,11 @@ fun OrganizationResultsScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = if (organizing) "正在整理…" else error ?: "尚未生成整理文档",
+                        text = if (organizing) {
+                            stringResource(R.string.organizing_status)
+                        } else {
+                            error ?: stringResource(R.string.result_not_generated)
+                        },
                         color = if (!organizing && error != null) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(24.dp).testTag("organization_empty"),
@@ -2280,9 +2293,14 @@ fun OrganizationResultsScreen(
             } else {
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Text(
-                        text = "生成于 " +
-                            documentTimeFormat.format(Instant.ofEpochMilli(document.generatedAt).atZone(ZoneId.systemDefault())) +
-                            " · 共 ${document.messageCount} 条消息" +
+                        text = stringResource(
+                            R.string.generated_at,
+                            LocalizedFormats.formatDateTime(
+                                document.generatedAt,
+                                ZoneId.systemDefault(),
+                            ),
+                        ) +
+                            " · " + stringResource(R.string.message_count, document.messageCount) +
                             if (document.modelSnapshot.isNotBlank() &&
                                 document.modelSnapshot != LOCAL_ORGANIZE_SNAPSHOT
                             ) {
@@ -2295,7 +2313,7 @@ fun OrganizationResultsScreen(
                     )
                     if (document.isMock) {
                         Text(
-                            text = "历史结果",
+                            text = stringResource(R.string.history_results),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.padding(top = 2.dp),
@@ -2303,7 +2321,7 @@ fun OrganizationResultsScreen(
                     }
                     if (organizing) {
                         Text(
-                            text = "正在整理…",
+                            text = stringResource(R.string.organizing_status),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp).testTag("organization_running"),
@@ -2355,7 +2373,7 @@ fun OrganizationResultsScreen(
                             enabled = !organizing,
                             modifier = Modifier.testTag("export_${format.extension}"),
                         ) {
-                            Text(format.label)
+                            Text(stringResource(format.labelRes))
                         }
                     }
                 }
@@ -2784,7 +2802,9 @@ private fun ChatDrawer(
                         actions.onToggleSessionSort()
                         Toast.makeText(
                             context,
-                            if (byCreated) "已按修改时间排序" else "已按创建时间排序",
+                            context.getString(
+                                if (byCreated) R.string.sort_modified_done else R.string.sort_created_done,
+                            ),
                             Toast.LENGTH_SHORT,
                         ).show()
                     },
@@ -2795,9 +2815,9 @@ private fun ChatDrawer(
                             if (byCreated) R.drawable.ic_sort_created else R.drawable.ic_sort_modified,
                         ),
                         contentDescription = if (byCreated) {
-                            "当前按创建时间排序，点击切换为按修改时间"
+                            stringResource(R.string.sort_created_hint)
                         } else {
-                            "当前按修改时间排序，点击切换为按创建时间"
+                            stringResource(R.string.sort_modified_hint)
                         },
                     )
                 }
@@ -2806,7 +2826,7 @@ private fun ChatDrawer(
                 if (state.sessions.isEmpty()) {
                     item {
                         Text(
-                            text = "暂无对话",
+                            text = stringResource(R.string.empty_history),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -2867,7 +2887,7 @@ private fun ChatDrawer(
                             if (session.id in state.sharedSessionIds) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_link),
-                                    contentDescription = "已开启分享",
+                                    contentDescription = stringResource(R.string.sharing_on),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(start = 12.dp)
                                         .size(16.dp)
@@ -3027,7 +3047,6 @@ private fun ReminderDialog(
     val zone = remember { ZoneId.systemDefault() }
     val dateFormatter = remember { DateTimeFormatter.ofPattern("yyyy-MM-dd") }
     val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm") }
-    val dateTimeFormatter = remember { DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm") }
     val now = remember { LocalDateTime.now() }
     val nowMillis = remember { System.currentTimeMillis() }
     val initialTime = remember {
@@ -3127,7 +3146,10 @@ private fun ReminderDialog(
             Text(
                 stringResource(
                     R.string.reminder_scheduled_at,
-                    LocalDateTime.of(date, time).format(dateTimeFormatter),
+                    LocalizedFormats.formatDateTime(
+                        LocalDateTime.of(date, time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                        ZoneId.systemDefault(),
+                    ),
                 ),
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -3149,14 +3171,12 @@ private fun ReminderDialog(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                Instant.ofEpochMilli(reminder.triggerAt)
-                                    .atZone(zone)
-                                    .format(dateTimeFormatter),
+                                LocalizedFormats.formatDateTime(reminder.triggerAt, zone),
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f),
                             )
                             TextButton(onClick = { actions.onCancelReminder(reminder.id) }) {
-                                Text("取消提醒")
+                                Text(stringResource(R.string.cancel_reminder_action))
                             }
                         }
                     }
@@ -3202,10 +3222,10 @@ private fun ReminderDialog(
                         preset = null
                     }
                     choosingDate = false
-                }) { Text("确定") }
+                }) { Text(stringResource(R.string.ok)) }
             },
             dismissButton = {
-                TextButton(onClick = { choosingDate = false }) { Text("取消") }
+                TextButton(onClick = { choosingDate = false }) { Text(stringResource(R.string.cancel)) }
             },
         ) { DatePicker(state = pickerState) }
     }
@@ -3236,7 +3256,7 @@ private fun ReminderTimeWheelDialog(
     var minute by remember { mutableIntStateOf(initial.minute) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("选择时间") },
+        title = { Text(stringResource(R.string.choose_time)) },
         text = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -3261,10 +3281,10 @@ private fun ReminderTimeWheelDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(LocalTime.of(hour, minute)) }) { Text("确定") }
+            TextButton(onClick = { onConfirm(LocalTime.of(hour, minute)) }) { Text(stringResource(R.string.ok)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
     )
 }
@@ -3462,15 +3482,23 @@ private fun MergeMessagesDialog(state: ChatUiState, actions: ChatActions) {
     val ids = state.pendingMergeMessages ?: return
     val selected = state.messages.filter { it.id in ids }
         .sortedWith(compareBy<MessageRecord> { it.createdAt }.thenBy { it.id })
-    val previewSegments = buildMergedSegments(selected) { id ->
-        state.reactions[id].orEmpty().firstNotNullOfOrNull { BubbleFormat.fromId(it.emoji) }
-    }
+    val labels = SessionLabels(
+        assistantName = stringResource(R.string.assistant_name),
+        assistantSegmentFormat = stringResource(R.string.merged_assistant_segment),
+    )
+    val previewSegments = buildMergedSegments(
+        selected,
+        formatOf = { id ->
+            state.reactions[id].orEmpty().firstNotNullOfOrNull { BubbleFormat.fromId(it.emoji) }
+        },
+        labels = labels,
+    )
     AlertDialog(
         onDismissRequest = actions.onCancelMergeMessages,
-        title = { Text("合并 ${selected.size} 条消息") },
+        title = { Text(stringResource(R.string.merge_title, selected.size)) },
         text = {
             Column(modifier = Modifier.heightIn(max = 300.dp)) {
-                Text("所选消息将替换为一条合并消息，原消息保留在记录文件中。",
+                Text(stringResource(R.string.merge_hint),
                     style = MaterialTheme.typography.bodySmall)
                 LazyColumn(modifier = Modifier.padding(top = 8.dp)) {
                     item {
@@ -3485,7 +3513,7 @@ private fun MergeMessagesDialog(state: ChatUiState, actions: ChatActions) {
                 enabled = selected.size >= 2 && !state.busy,
                 modifier = Modifier.testTag("confirm_merge_messages"),
             ) {
-                Text("合并")
+                Text(stringResource(R.string.merge))
             }
         },
         dismissButton = {
@@ -3500,9 +3528,10 @@ private fun MergeMessagesDialog(state: ChatUiState, actions: ChatActions) {
 private fun HistoryDialog(history: List<EditRecord>, actions: ChatActions) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    val copiedLabel = stringResource(R.string.copied)
     val copy = { text: String ->
         clipboard.setText(AnnotatedString(text))
-        Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, copiedLabel, Toast.LENGTH_SHORT).show()
     }
     AlertDialog(
         onDismissRequest = actions.onDismissHistory,

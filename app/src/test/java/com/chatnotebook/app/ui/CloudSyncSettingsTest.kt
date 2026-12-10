@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import com.chatnotebook.app.data.AndroidAppStrings
 import com.chatnotebook.app.data.sync.Bip39
 import com.chatnotebook.app.data.sync.CloudAccountInfo
 import com.chatnotebook.app.data.sync.CloudDeviceSummary
@@ -117,7 +118,13 @@ class CloudSyncSettingsTest {
                     inspectMnemonic = bip39::validate,
                     onViewMnemonic = {
                         scope.launch {
-                            val access = requestMnemonic(gate, null, current.value.hasMnemonic, load)
+                            val access = requestMnemonic(
+                                gate,
+                                null,
+                                current.value.hasMnemonic,
+                                AndroidAppStrings(RuntimeEnvironment.getApplication()),
+                                load,
+                            )
                             access.message?.let { current.value = current.value.copy(message = it) }
                             access.words?.let { current.value = current.value.copy(mnemonic = it) }
                         }

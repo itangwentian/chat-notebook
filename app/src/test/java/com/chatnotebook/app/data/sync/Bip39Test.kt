@@ -1,5 +1,6 @@
 package com.chatnotebook.app.data.sync
 
+import com.chatnotebook.app.data.AndroidAppStrings
 import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,7 +21,9 @@ class Bip39Test {
             .bufferedReader(Charsets.UTF_8)
             .use { reader -> reader.readLines().map { it.trim() }.filter { it.isNotEmpty() } }
     }
-    private val bip39 by lazy { Bip39.fromWords(words) }
+    private val bip39 by lazy {
+        Bip39.fromWords(words, AndroidAppStrings(RuntimeEnvironment.getApplication()))
+    }
 
     @Test fun wordlistMatchesOfficialEnglishList() {
         assertEquals(2048, words.size)

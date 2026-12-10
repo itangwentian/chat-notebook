@@ -1,6 +1,8 @@
 package com.chatnotebook.app.data.sync
 
 import android.content.Context
+import com.chatnotebook.app.R
+import com.chatnotebook.app.data.AppStrings
 import com.chatnotebook.app.data.AttachmentStore
 import com.chatnotebook.app.data.PersistentChatRepository
 import com.chatnotebook.app.data.RecordRepository
@@ -51,6 +53,7 @@ internal class LanSyncManager(
     private val context: Context,
     private val mutations: Mutex,
     private val identity: CloudIdentityStore,
+    private val strings: AppStrings,
 ) {
     private data class Storage(val records: RecordRepository, val attachments: AttachmentStore)
 
@@ -96,7 +99,7 @@ internal class LanSyncManager(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    failure("局域网同步失败", error)
+                    failure(strings.get(R.string.lan_sync_title), error)
                 } finally {
                     running.update { it - 1 }
                 }
@@ -109,26 +112,39 @@ internal class LanSyncManager(
         if (visible) {
             refresh()
         } else if (paused.value) {
-            message("同步已暂停")
+            message(strings.get(R.string.lan_paused))
         } else if (identity.hasIdentity) {
-            message("等待双方打开应用")
+            message(strings.get(R.string.lan_waiting_both))
         }
     }
 
     /** 重新读取云端身份状态；创建/导入身份后调用即可开始局域网发现。 */
     fun refresh() {
         identityReady.value = identity.hasIdentity
-        message(if (identity.hasIdentity) "正在寻找自己的设备" else "需先创建或导入云端身份")
+        message(
+            if (identity.hasIdentity) strings.get(R.string.lan_searching_self)
+            else strings.get(R.string.lan_sync_identity_required),
+        )
     }
 
     fun directory(records: RecordRepository?, attachments: AttachmentStore?) {
         if (records == null || attachments == null) {
             storage.value = null
             _status.update { it.copy(discoveryReady = false, peers = emptyList()) }
-            if (!paused.value) message(if (identity.hasIdentity) "请先选择记录目录" else "需先创建或导入云端身份")
+            if (!paused.value) {
+                message(
+                    if (identity.hasIdentity) strings.get(R.string.lan_directory_required)
+                    else strings.get(R.string.lan_sync_identity_required),
+                )
+            }
         } else {
             storage.value = Storage(records, attachments)
-            if (!paused.value) message(if (identity.hasIdentity) "等待自己的设备" else "需先创建或导入云端身份")
+            if (!paused.value) {
+                message(
+                    if (identity.hasIdentity) strings.get(R.string.lan_waiting_self)
+                    else strings.get(R.string.lan_sync_identity_required),
+                )
+            }
         }
     }
 
@@ -140,7 +156,7 @@ internal class LanSyncManager(
     suspend fun switchDirectory() {
         detachDirectory()
         prefs.edit().remove("last_success").apply()
-        _status.update { it.copy(lastSuccessAt = null, message = "记录目录已切换") }
+        _status.update { it.copy(lastSuccessAt = null, message = strings.get(R.string.lan_directory_switched)) }
     }
 
     fun pause(stopped: Boolean) {
@@ -154,16 +170,16 @@ internal class LanSyncManager(
     }
 
     private fun idleMessage(stopped: Boolean = paused.value): String = when {
-        stopped -> "同步已暂停"
-        !identity.hasIdentity -> "需先创建或导入云端身份"
-        else -> "等待自己的设备"
+        stopped -> strings.get(R.string.lan_paused)
+        !identity.hasIdentity -> strings.get(R.string.lan_sync_identity_required)
+        else -> strings.get(R.string.lan_waiting_self)
     }
 
     private suspend fun runAgent(store: Storage) {
         val accountId = identity.accountId
         if (accountId == null) {
             _status.update { it.copy(identityReady = false) }
-            message("需先创建或导入云端身份")
+            message(strings.get(R.string.lan_sync_identity_required))
             return
         }
         val lanIdentity = try {
@@ -171,14 +187,14 @@ internal class LanSyncManager(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            failure("无法使用云端身份建立局域网连接", error)
+            failure(strings.get(R.string.lan_identity_connection_failed), error)
             return
         }
         store.records.startSyncTracking(localDeviceId)
         val transport = LanTransport(context)
         foregroundLanSessions(
             MutableStateFlow(true), foreground, transport.interfaces(),
-            onFailure = { failure("局域网同步失败", it) },
+            onFailure = { failure(strings.get(R.string.lan_sync_title), it) },
         ) { lan ->
             serveLan(transport, lan, store, lanIdentity, accountId)
         }.collect {}
@@ -260,7 +276,11 @@ internal class LanSyncManager(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                message("局域网同步失败：${error.message ?: "请检查两台设备是否在同一局域网"}")
+                android.util.Log.w("LanSync", "peer sync failed", error)
+                message(strings.get(R.string.lan_failure_with_hint,
+                    strings.get(R.string.lan_sync_title),
+                    strings.get(R.string.lan_retry_hint),
+                ))
                 false
             }
             backoff = if (succeeded) DIAL_RETRY_MIN_MS else minOf(backoff * 2, DIAL_RETRY_MAX_MS)
@@ -337,13 +357,13 @@ internal class LanSyncManager(
                 val changed = epochs != lastExchange[peerDeviceId]
                 frames.write(changed)
                 if (changed) {
-                    message("正在同步")
+                    message(strings.get(R.string.lan_syncing))
                     val transfer = protocol.exchange(frames, initiator = true)
                     lastExchange[peerDeviceId] = epochs
                     success(transfer, peerName)
                 }
             } else if (frames.read<Boolean>()) {
-                message("正在同步")
+                message(strings.get(R.string.lan_syncing))
                 success(protocol.exchange(frames, initiator = false), peerName)
             }
         }
@@ -353,9 +373,9 @@ internal class LanSyncManager(
         val now = System.currentTimeMillis()
         prefs.edit().putLong("last_success", now).apply()
         val summary = if (transfer.notes == 0 && transfer.attachmentBytes == 0L) {
-            "与 $peerName 已同步"
+            strings.get(R.string.lan_synced_with, peerName)
         } else {
-            "已从 $peerName 接收 ${transfer.notes} 个对话，${transfer.attachmentBytes} 字节附件"
+            strings.get(R.string.lan_received_from, peerName, transfer.notes, transfer.attachmentBytes)
         }
         _status.update { it.copy(lastSuccessAt = now, message = summary) }
         // 提醒可能来自另一台设备，同步完成后统一重排闹钟。
@@ -363,6 +383,8 @@ internal class LanSyncManager(
     }
 
     private fun failure(fallback: String, error: Throwable) {
-        message("$fallback：${error.message ?: "请检查设备、网络和记录目录"}")
+        // 原始异常只写日志，界面展示当前语言的稳定提示。
+        android.util.Log.w("LanSync", fallback, error)
+        message(strings.get(R.string.lan_failure_with_hint, fallback, strings.get(R.string.lan_check_hint)))
     }
 }

@@ -36,7 +36,7 @@ internal object AttachmentOpening {
     ): Intent = withContext(Dispatchers.IO) {
         val source = attachmentUri(attachment.relativePath)
             ?: throw IOException(context.getString(R.string.open_file_failed))
-        val name = openFileName(attachment)
+        val name = openFileName(attachment, context.getString(R.string.share_attachment_default_name))
         val extension = name.substringAfterLast('.', "")
         val mime = openMimeType(attachment.mimeType, extension)
         val cache = File(context.cacheDir, "open-files")
@@ -68,7 +68,7 @@ internal object AttachmentOpening {
 }
 
 /** 打开时使用的文件名：优先原始文件名，缺扩展名时补上记录目录里的扩展名。 */
-internal fun openFileName(attachment: MessageAttachment): String {
+internal fun openFileName(attachment: MessageAttachment, defaultName: String = "File"): String {
     val stored = attachment.relativePath.substringAfterLast('/')
     val display = attachment.displayFileName().trim()
     val base = display.ifBlank { stored }
@@ -87,7 +87,7 @@ internal fun openFileName(attachment: MessageAttachment): String {
         .trim()
         .trimStart('.')
         .take(80)
-        .ifBlank { "文件" }
+        .ifBlank { defaultName }
     return if (extension == null) stem else "$stem.$extension"
 }
 
