@@ -55,7 +55,7 @@
     <string name="empty_chat">Choose a records directory to start recording.</string>
     <string name="no_messages">No messages yet. Write your first note.</string>
     <string name="input_hint">Capture your thoughts…</string>
-    <string name="input_hint_shared">This chat is being shared. Be careful with personal information!</string>
+    <string name="input_hint_shared">Shared chat. Avoid personal info!</string>
     <string name="send">Send</string>
     <string name="voice">Voice</string>
     <string name="image">Image</string>
