@@ -20,6 +20,7 @@ class ReminderRescheduleReceiver : BroadcastReceiver() {
                 val repository = PersistentChatRepository.shared(appContext)
                 if (repository.restoreSavedDirectory() == null) return@launch
                 repository.rescheduleReminders()
+                ReminderLockScreenController.sync(appContext)
             } catch (_: Exception) {
                 // 记录目录不可用时保持现状，等待下次应用启动重排。
             } finally {

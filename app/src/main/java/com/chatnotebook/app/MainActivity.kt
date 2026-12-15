@@ -36,6 +36,7 @@ import com.chatnotebook.app.data.DocumentBlock
 import com.chatnotebook.app.data.MessageAttachment
 import com.chatnotebook.app.data.PersistentChatRepository
 import com.chatnotebook.app.data.SessionDocumentBlocks
+import com.chatnotebook.app.reminder.ReminderLockScreenController
 import com.chatnotebook.app.reminder.ReminderNotifications
 import com.chatnotebook.app.reminder.ReminderScheduler
 import com.chatnotebook.app.share.LinkPreviewService
@@ -139,6 +140,26 @@ class MainActivity : FragmentActivity() {
     /** 前台更新检查任务；重试尚未结束时不再重复启动。 */
     private var updateCheckJob: Job? = null
 
+    /** 锁屏常驻提醒的同步任务：目录就绪与提醒变化时重新评估展示。 */
+    private var lockScreenSyncJob: Job? = null
+
+    private fun startLockScreenSync() {
+        if (lockScreenSyncJob?.isActive == true) return
+        lockScreenSyncJob = lifecycleScope.launch {
+            launch { ReminderLockScreenController.sync(this@MainActivity) }
+            launch {
+                repository.directoryReady.collect { ready ->
+                    if (ready) ReminderLockScreenController.sync(this@MainActivity)
+                }
+            }
+            launch {
+                repository.scheduledReminders().collect {
+                    ReminderLockScreenController.sync(this@MainActivity)
+                }
+            }
+        }
+    }
+
     /**
      * 前台期间周期性检查更新：每次回到前台立即检查一次，失败会短暂重试；
      * 应用长期停留在前台时也按固定间隔复查，新版本发布后红点能自动出现。
@@ -171,6 +192,7 @@ class MainActivity : FragmentActivity() {
             repository.cloudSync.foreground(true)
             lifecycleScope.launch { runCatching { repository.rescheduleReminders() } }
             startForegroundUpdateChecks()
+            startLockScreenSync()
         }
     }
 
@@ -181,9 +203,11 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStop() {
-        // 更新检查只在前台进行，切到后台时停止定时复查。
+        // 更新检查与锁屏同步只在前台进行，切到后台时停止；前台服务继续展示。
         updateCheckJob?.cancel()
         updateCheckJob = null
+        lockScreenSyncJob?.cancel()
+        lockScreenSyncJob = null
         repository.lanSync.foreground(false)
         repository.cloudSync.foreground(false)
         super.onStop()
@@ -228,6 +252,7 @@ class MainActivity : FragmentActivity() {
                             repository.cloudSync.foreground(true)
                             // 首次同意隐私政策时 Activity 已处于前台，不会再次触发 onStart，这里补一次检查。
                             startForegroundUpdateChecks()
+                            startLockScreenSync()
                         },
                         onExit = { finish() },
                     )

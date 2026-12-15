@@ -110,6 +110,27 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun lockScreenSectionTogglesAndSitsAboveAbout() {
+        val enabled = mutableStateOf(true)
+        compose.setContent {
+            MaterialTheme {
+                SettingsScreen(lockScreenContent = {
+                    LockScreenSection(enabled.value) { enabled.value = it }
+                })
+            }
+        }
+
+        compose.onNodeWithText("锁屏提醒").assertIsDisplayed()
+        compose.onNodeWithText("在锁屏上展示今天与未来 3 小时内的提醒。").assertIsDisplayed()
+        compose.onNodeWithTag("lockscreen_switch").performClick()
+        compose.runOnIdle { assertTrue(!enabled.value) }
+
+        val lockTop = compose.onNodeWithTag("lockscreen_section").getUnclippedBoundsInRoot().top
+        val aboutTop = compose.onNodeWithTag("about_section").getUnclippedBoundsInRoot().top
+        assertTrue("锁屏提醒应位于关于分区之前", lockTop < aboutTop)
+    }
+
+    @Test
     fun settingsNoLongerExposeServiceConfiguration() {
         compose.setContent {
             MaterialTheme { SettingsScreen() }

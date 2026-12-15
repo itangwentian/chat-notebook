@@ -23,6 +23,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 val delivery = repository.reminderDelivery(reminderId) ?: return@launch
                 ReminderNotifications.show(appContext, delivery)
                 repository.markReminderFired(reminderId)
+                ReminderLockScreenController.sync(appContext)
             } catch (_: Exception) {
                 // 保持 scheduled，应用下次启动或重排时再触发。
             } finally {

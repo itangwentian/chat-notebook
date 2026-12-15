@@ -7,6 +7,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -31,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +48,10 @@ import com.chatnotebook.app.BuildConfig
 import com.chatnotebook.app.R
 import com.chatnotebook.app.data.ChatRepository
 import com.chatnotebook.app.data.PersistentChatRepository
+import com.chatnotebook.app.reminder.ReminderLockScreenController
+import com.chatnotebook.app.reminder.ReminderLockScreenNotifications
+import com.chatnotebook.app.reminder.ReminderLockScreenSettings
+import kotlinx.coroutines.launch
 
 /** 局域网同步入口开关；无云端身份时面板会提示先创建或导入身份。 */
 private const val LanSyncEntryEnabled = true
@@ -54,6 +61,10 @@ private const val OFFICIAL_WEBSITE_URL = "https://37nn04uxqae1lhiefyj.traesite.c
 
 @Composable
 fun SettingsRoute(repository: ChatRepository, onBack: () -> Unit, onPickDirectory: () -> Unit) {
+    val context = LocalContext.current
+    val lockScreenSettings = remember { ReminderLockScreenSettings(context) }
+    val scope = rememberCoroutineScope()
+    var lockScreenEnabled by remember { mutableStateOf(lockScreenSettings.enabled()) }
     SettingsScreen(
         cloudContent = {
             (repository as? PersistentChatRepository)?.let { CloudSyncPanel(it.cloudSync) }
@@ -64,6 +75,20 @@ fun SettingsRoute(repository: ChatRepository, onBack: () -> Unit, onPickDirector
             }
         },
         storageContent = { StorageSection(onPickDirectory) },
+        lockScreenContent = {
+            LockScreenSection(lockScreenEnabled) { enabled ->
+                lockScreenEnabled = enabled
+                lockScreenSettings.setEnabled(enabled)
+                scope.launch { ReminderLockScreenController.sync(context) }
+                if (enabled && !ReminderLockScreenNotifications.available(context)) {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.reminder_lockscreen_notifications_off),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        },
         updateContent = { UpdatePanel() },
         onBack = onBack,
     )
@@ -75,6 +100,7 @@ fun SettingsScreen(
     cloudContent: @Composable () -> Unit = {},
     syncContent: @Composable () -> Unit = {},
     storageContent: @Composable () -> Unit = {},
+    lockScreenContent: @Composable () -> Unit = {},
     updateContent: @Composable () -> Unit = {},
     onBack: () -> Unit = {},
 ) {
@@ -107,6 +133,7 @@ fun SettingsScreen(
             cloudContent()
             syncContent()
             storageContent()
+            lockScreenContent()
             AboutSection(
                 onOpenPrivacy = { legalDocument = LegalDocument.PrivacyPolicy },
                 onOpenAgreement = { legalDocument = LegalDocument.UserAgreement },
@@ -125,6 +152,42 @@ internal fun StorageSection(onPickDirectory: () -> Unit) {
             TextButton(onClick = onPickDirectory, modifier = Modifier.testTag("pick_directory")) {
                 Text(stringResource(R.string.settings_change_directory))
             }
+        }
+    }
+}
+
+/** 锁屏常驻提醒开关：默认开启，关闭后立即移除常驻展示。 */
+@Composable
+internal fun LockScreenSection(enabled: Boolean, onToggle: (Boolean) -> Unit) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .testTag("lockscreen_section"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggle(!enabled) }
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    stringResource(R.string.settings_lockscreen_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(stringResource(R.string.settings_lockscreen_hint))
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Switch(
+                checked = enabled,
+                onCheckedChange = onToggle,
+                modifier = Modifier.testTag("lockscreen_switch"),
+            )
         }
     }
 }

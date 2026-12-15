@@ -138,6 +138,13 @@
     <string name="reminder_saved_inexact">Reminder saved, but notifications may be delayed. Enable “exact alarms” for better timing.</string>
     <string name="reminder_saved_notifications_off">Reminder saved, but notifications are off, so you may not see it at the scheduled time.</string>
     <string name="reminder_notification_denied">Notification permission not granted. The reminder will still be saved but no notification will appear.</string>
+    <string name="reminder_lockscreen_channel_name">Lock screen reminders</string>
+    <string name="reminder_lockscreen_channel_description">Shows upcoming reminders on the lock screen without sound or vibration</string>
+    <string name="reminder_lockscreen_title">%1$s · %2$s</string>
+    <string name="reminder_lockscreen_time_tomorrow">Tomorrow %1$s</string>
+    <string name="reminder_lockscreen_position">%1$d / %2$d</string>
+    <string name="reminder_lockscreen_placeholder">Updating today’s reminders</string>
+    <string name="reminder_lockscreen_notifications_off">Notifications are off, so lock screen reminders cannot be shown</string>
     <string name="reminder_exact_denied">Exact alarm permission not granted. The reminder may be delayed.</string>
     <string name="reminder_cancelled">Reminder cancelled</string>
     <string name="reminder_save_failed">Failed to save reminder: %1$s</string>

@@ -5,6 +5,10 @@
     <string name="settings_storage_hint">笔记与附件保存在本机选择的文件夹。</string>
     <string name="settings_change_directory">更换记录目录</string>
 
+    <!-- 锁屏提醒 -->
+    <string name="settings_lockscreen_title">锁屏提醒</string>
+    <string name="settings_lockscreen_hint">在锁屏上展示今天与未来 3 小时内的提醒。</string>
+
     <!-- 关于 -->
     <string name="settings_wechat_qr">微信二维码</string>
     <string name="settings_version">版本 %1$s</string>

@@ -5,6 +5,10 @@
     <string name="settings_storage_hint">ノートと添付ファイルは、この端末で選択したフォルダーに保存されます。</string>
     <string name="settings_change_directory">記録ディレクトリを変更</string>
 
+    <!-- ロック画面のリマインダー -->
+    <string name="settings_lockscreen_title">ロック画面のリマインダー</string>
+    <string name="settings_lockscreen_hint">今日と今後 3 時間のリマインダーをロック画面に表示します。</string>
+
     <!-- アプリ情報 -->
     <string name="settings_wechat_qr">WeChat QR コード</string>
     <string name="settings_version">バージョン %1$s</string>

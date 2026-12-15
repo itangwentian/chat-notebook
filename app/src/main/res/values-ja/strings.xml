@@ -136,6 +136,13 @@
     <string name="reminder_saved_inexact">リマインダーを保存しましたが、通知が遅れる場合があります。「正確なアラーム」を有効にすると精度が上がります。</string>
     <string name="reminder_saved_notifications_off">リマインダーを保存しましたが、通知権限がオフのため指定時刻に通知が表示されない可能性があります。</string>
     <string name="reminder_notification_denied">通知権限がありません。リマインダーは保存されますが、指定時刻に通知は表示されません。</string>
+    <string name="reminder_lockscreen_channel_name">ロック画面のリマインダー</string>
+    <string name="reminder_lockscreen_channel_description">音や振動なしでロック画面に今後のリマインダーを表示します</string>
+    <string name="reminder_lockscreen_title">%1$s · %2$s</string>
+    <string name="reminder_lockscreen_time_tomorrow">明日 %1$s</string>
+    <string name="reminder_lockscreen_position">%1$d / %2$d 件</string>
+    <string name="reminder_lockscreen_placeholder">今日のリマインダーを更新中</string>
+    <string name="reminder_lockscreen_notifications_off">通知がオフのため、ロック画面のリマインダーを表示できません</string>
     <string name="reminder_exact_denied">正確なアラーム権限がありません。リマインダーが遅れる場合があります。</string>
     <string name="reminder_cancelled">リマインダーをキャンセルしました</string>
     <string name="reminder_save_failed">リマインダーの保存に失敗しました：%1$s</string>
