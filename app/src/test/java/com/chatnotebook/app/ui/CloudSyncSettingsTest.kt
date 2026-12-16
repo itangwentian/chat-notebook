@@ -341,8 +341,21 @@ class CloudSyncSettingsTest {
             activeSessions = 2,
         )
         val sessions = listOf(
-            CloudSessionSummary("s1", "这台手机", "android", 0, 1_700_000_000_000, current = true),
-            CloudSessionSummary("s2", "平板", "android", 0, 1_700_000_100_000),
+            CloudSessionSummary(
+                id = "s1",
+                deviceName = "这台手机",
+                platform = "android",
+                createdAt = 0,
+                lastActiveAt = 1_700_000_000_000,
+                current = true,
+            ),
+            CloudSessionSummary(
+                id = "s2",
+                deviceName = "平板",
+                platform = "android",
+                createdAt = 0,
+                lastActiveAt = 1_700_000_100_000,
+            ),
         )
         show(
             CloudPanelState(
@@ -395,10 +408,35 @@ class CloudSyncSettingsTest {
             activeSessions = 4,
         )
         val sessions = listOf(
-            CloudSessionSummary("s1", "这台手机", "android", 0, 1_700_000_300_000, current = true),
-            CloudSessionSummary("s2", "这台手机", "android", 0, 1_700_000_200_000),
-            CloudSessionSummary("s3", "这台手机", "android", 0, 1_700_000_100_000),
-            CloudSessionSummary("s4", "平板", "android", 0, 1_700_000_000_000),
+            CloudSessionSummary(
+                id = "s1",
+                deviceName = "这台手机",
+                platform = "android",
+                createdAt = 0,
+                lastActiveAt = 1_700_000_300_000,
+                current = true,
+            ),
+            CloudSessionSummary(
+                id = "s2",
+                deviceName = "这台手机",
+                platform = "android",
+                createdAt = 0,
+                lastActiveAt = 1_700_000_200_000,
+            ),
+            CloudSessionSummary(
+                id = "s3",
+                deviceName = "这台手机",
+                platform = "android",
+                createdAt = 0,
+                lastActiveAt = 1_700_000_100_000,
+            ),
+            CloudSessionSummary(
+                id = "s4",
+                deviceName = "平板",
+                platform = "android",
+                createdAt = 0,
+                lastActiveAt = 1_700_000_000_000,
+            ),
         )
         show(
             CloudPanelState(

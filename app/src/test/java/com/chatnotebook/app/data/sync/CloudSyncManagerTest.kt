@@ -39,6 +39,54 @@ class CloudSyncManagerTest {
         assertTrue(server.lastSignatureVerified)
     }
 
+    @Test fun logInRevokesStaleSessionsOfSameDevice() = runBlocking {
+        val store = device("stale-sessions")
+        store.create()
+        // 重装、清除数据或重新导入助记词都会重新登录，服务端会为同一台设备留下多条会话。
+        CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A", strings).logIn()
+        CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A", strings).logIn()
+
+        val sessions = server.sessions(store.tokens()!!.accessToken)
+        assertEquals(1, sessions.size)
+        assertTrue(sessions.single().current)
+    }
+
+    @Test fun logInKeepsSessionsOfOtherDevices() = runBlocking {
+        val store = device("other-devices")
+        store.create()
+        CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A", strings).logIn()
+        CloudSyncManager(FakeWorkspace("device-b"), store, server, "device-b", "手机B", strings).logIn()
+
+        val sessions = server.sessions(store.tokens()!!.accessToken)
+        assertEquals(setOf("手机A", "手机B"), sessions.mapNotNull { it.deviceName }.toSet())
+        assertEquals(1, sessions.count { it.current })
+    }
+
+    @Test fun logInKeepsSameNameSessionsOnDifferentDevices() = runBlocking {
+        val store = device("same-name")
+        store.create()
+        // 两台同型号同名设备：设备码不同，名称相同，重新登录不能吊销对方的会话。
+        CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A", strings).logIn()
+        CloudSyncManager(FakeWorkspace("device-b"), store, server, "device-b", "手机A", strings).logIn()
+        CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A", strings).logIn()
+
+        val sessions = server.sessions(store.tokens()!!.accessToken)
+        assertEquals(2, sessions.size)
+        assertEquals(setOf("device-a", "device-b"), sessions.mapNotNull { it.deviceId }.toSet())
+    }
+
+    @Test fun logInRevokesLegacySessionsWithoutDeviceIdByName() = runBlocking {
+        val store = device("legacy-sessions")
+        store.create()
+        // 旧版本登录没有绑定设备码，只能按设备名识别并清理。
+        val legacy = server.seedLegacySession(store.accountId!!, "手机A")
+        CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A", strings).logIn()
+
+        val sessions = server.sessions(store.tokens()!!.accessToken)
+        assertEquals(1, sessions.size)
+        assertTrue(sessions.none { it.id == legacy })
+    }
+
     @Test fun twoDevicesImportingSameMnemonicConverge() = runBlocking {
         val first = device("first")
         val created = first.create()
@@ -311,12 +359,24 @@ class CloudSyncManagerTest {
     }
 
     private class MemoryServer : CloudApi {
+        /** 模拟服务端 sessions 表中的一行。 */
+        private class TestSession(
+            val accountId: String,
+            val deviceName: String?,
+            var deviceId: String? = null,
+        )
+
         private val keys = mutableMapOf<String, PublicKey>()
         private val challenges = mutableMapOf<String, Pair<String, String>>()
         private val accessTokens = mutableMapOf<String, String>()
         private val refreshTokens = mutableMapOf<String, String>()
         private val expired = mutableSetOf<String>()
         private val revoked = mutableSetOf<String>()
+        /** 会话标识 → 会话信息，用于模拟服务端的会话列表与心跳绑定。 */
+        private val sessionStore = mutableMapOf<String, TestSession>()
+        private val accessSessions = mutableMapOf<String, String>()
+        private val refreshSessions = mutableMapOf<String, String>()
+        private val revokedSessions = mutableSetOf<String>()
         val notes = mutableMapOf<String, Pair<SyncManifestEntry, SyncConversation?>>()
         private var sequence = 0
         var registerCount = 0
@@ -351,9 +411,13 @@ class CloudSyncManagerTest {
             sequence++
             val access = "access-$sequence"
             val refresh = "refresh-$sequence"
+            val session = "session-$sequence"
             accessTokens[access] = accountId
             refreshTokens[refresh] = accountId
-            return TokenResponse(access, refresh, 900, accountId, "session-$sequence")
+            accessSessions[access] = session
+            refreshSessions[refresh] = session
+            sessionStore[session] = TestSession(accountId, deviceName)
+            return TokenResponse(access, refresh, 900, accountId, session)
         }
 
         override suspend fun refresh(refreshToken: String, signature: String): TokenResponse {
@@ -369,12 +433,15 @@ class CloudSyncManagerTest {
                 throw CloudApiException(401, "signature_invalid", "签名无效")
             }
             refreshTokens.remove(refreshToken)
+            val session = refreshSessions.remove(refreshToken) ?: "session-refresh-$sequence"
             sequence++
             val access = "access-$sequence"
             val refresh = "refresh-$sequence"
             accessTokens[access] = accountId
             refreshTokens[refresh] = accountId
-            return TokenResponse(access, refresh, 900, accountId, "session-$sequence")
+            accessSessions[access] = session
+            refreshSessions[refresh] = session
+            return TokenResponse(access, refresh, 900, accountId, session)
         }
 
         override suspend fun account(accessToken: String): CloudAccountInfo {
@@ -394,16 +461,31 @@ class CloudSyncManagerTest {
         }
 
         override suspend fun sessions(accessToken: String): List<CloudSessionSummary> {
-            accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
-            return emptyList()
+            val accountId = accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
+            val current = accessSessions[accessToken]
+            return sessionStore
+                .filter { (id, value) -> id !in revokedSessions && value.accountId == accountId }
+                .map { (id, value) ->
+                    CloudSessionSummary(
+                        id = id,
+                        deviceId = value.deviceId,
+                        deviceName = value.deviceName,
+                        platform = null,
+                        createdAt = 0,
+                        lastActiveAt = 0,
+                        current = id == current,
+                    )
+                }
         }
 
         override suspend fun revokeSession(accessToken: String, sessionId: String) {
             accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
+            revokedSessions += sessionId
         }
 
         override suspend fun heartbeat(accessToken: String, deviceId: String, name: String?) {
             accessTokens[accessToken] ?: throw CloudApiException(401, "token_invalid", "令牌无效")
+            accessSessions[accessToken]?.let { sessionStore[it]?.deviceId = deviceId }
         }
 
         override suspend fun devices(accessToken: String): List<CloudDeviceSummary> {
@@ -417,6 +499,7 @@ class CloudSyncManagerTest {
 
         override suspend fun logout(accessToken: String) {
             accessTokens.remove(accessToken)
+            accessSessions.remove(accessToken)?.let { revokedSessions += it }
         }
 
         override suspend fun deleteAccount(accessToken: String, challengeId: String, signature: String) {
@@ -486,6 +569,14 @@ class CloudSyncManagerTest {
 
         fun invalidateRefreshTokens() {
             refreshTokens.clear()
+        }
+
+        /** 直接写入一条没有设备码的旧会话，模拟旧版本登录留下的记录。 */
+        fun seedLegacySession(accountId: String, deviceName: String?): String {
+            sequence++
+            val id = "session-$sequence"
+            sessionStore[id] = TestSession(accountId, deviceName)
+            return id
         }
 
         companion object {

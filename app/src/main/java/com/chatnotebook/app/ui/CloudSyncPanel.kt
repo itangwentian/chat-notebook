@@ -789,7 +789,9 @@ internal data class DeviceSessionGroup(
 internal fun groupSessionsByDevice(sessions: List<CloudSessionSummary>): List<DeviceSessionGroup> {
     val grouped = LinkedHashMap<String, MutableList<CloudSessionSummary>>()
     sessions.forEach { session ->
-        val key = session.deviceName?.trim()?.takeIf { it.isNotEmpty() }
+        // 稳定设备码优先，避免同型号同名的两台设备被合并成一行。
+        val key = session.deviceId?.trim()?.takeIf { it.isNotEmpty() }
+            ?: session.deviceName?.trim()?.takeIf { it.isNotEmpty() }
             ?: session.platform
             ?: session.id
         grouped.getOrPut(key) { mutableListOf() }.add(session)

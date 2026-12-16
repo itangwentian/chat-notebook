@@ -83,7 +83,7 @@ class CloudSyncImportTest {
 
         override suspend fun account(accessToken: String): CloudAccountInfo = error("unused")
 
-        override suspend fun sessions(accessToken: String): List<CloudSessionSummary> = error("unused")
+        override suspend fun sessions(accessToken: String): List<CloudSessionSummary> = emptyList()
 
         override suspend fun revokeSession(accessToken: String, sessionId: String) = error("unused")
 

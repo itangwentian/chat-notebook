@@ -431,3 +431,34 @@ nginx -t && systemctl reload nginx
 
 访问方式：本机直连 22 端口被过滤，经本地代理 `127.0.0.1:7890` 连接跳板机 `117.55.225.216`，再转发到 `182.255.89.21` 完成部署。
 
+## 21. 会话返回设备码部署验证记录（2026-12-16）
+
+目标服务器：`182.255.89.21`，公网入口 `https://sync.cazdjbbx.cn:10443`，部署目录 `/opt/chat-notebook-server`。
+
+本次改动：
+
+- `server/src/auth.ts`：`SessionSummary` 与 `listSessions()` 增加 `deviceId`，`/v1/sessions` 返回会话绑定的稳定设备码
+- 客户端据此按 `deviceId` 精确清理本设备旧会话，并在设置页按设备码聚合同名设备；旧服务端或未心跳的会话回退按设备名判断
+- 无新增数据库结构变更
+
+与服务器现网的差异处理：
+
+- 生产代码此前包含本仓库无记录的“设备直达端点”能力（`ENDPOINT_TTL_MS`、`listEndpoints()`、迁移 v7 的 `devices.endpoint_*` 列、`endpointSchema`），对应备份 `chat-notebook-server-p2p.tar.gz`、`chat-notebook-server-before-p2p-20261216T132320.tar.gz`
+- 按需求该能力下线，本次用仓库 `server/` 源码整体覆盖部署目录；`schema_migrations` 仍为 1–7，v7 新增的三列保留为遗留列，新代码不再读写
+
+部署步骤：
+
+- 部署前备份生产数据库：`chat-notebook-20261216T142718Z.sqlite.gz`
+- 原代码备份：`/root/chat-notebook-server-before-deviceid-20261216T142702Z.tar.gz`
+- 上传 `server/` 源码后整体覆盖，`rm -rf dist && npm run build` 通过；服务器端 `npx vitest run`：13 个测试文件、86 个用例全部通过
+- `systemctl restart chat-notebook-server` 后服务为 `active`
+
+公网验收（临时 P-256 账户，验收后通过接口删除）：
+
+- `/healthz` 本机与公网均返回 200
+- `GET /v1/sessions` 返回 `deviceId`，与心跳上报的设备码一致且 `current=true`
+- 同一设备连续两次登录得到的两条会话都带同一 `deviceId`（旧会话清理由客户端在登录后完成）
+- 删除账户返回 204，原访问令牌立即 401
+
+访问方式：本机 22 端口直连被过滤，改用本地 SOCKS5 `127.0.0.1:10808` 配合 Git 自带 `connect.exe` 作为 `ProxyCommand` 连接 `182.255.89.21` 完成部署；上传的源码包与临时目录已删除。
+

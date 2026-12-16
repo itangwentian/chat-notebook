@@ -347,6 +347,16 @@ describe('P-256 身份认证', () => {
     const second = await login(ctx, identity, { deviceName: 'iPad', platform: 'ios' });
     const foreign = await login(ctx, other, { deviceName: 'Other', platform: 'android' });
 
+    // 心跳会把当前会话绑定到稳定设备码，会话列表需回传该设备码供客户端识别本机旧会话。
+    const deviceId = 'device-0123456789abcdef';
+    const heartbeat = await ctx.app.inject({
+      method: 'POST',
+      url: '/v1/devices/heartbeat',
+      headers: authHeaders(first.accessToken),
+      payload: { deviceId, name: 'Pixel 8', platform: 'android' },
+    });
+    expect(heartbeat.statusCode).toBe(204);
+
     const listed = await ctx.app.inject({
       method: 'GET',
       url: '/v1/sessions',
@@ -355,8 +365,12 @@ describe('P-256 身份认证', () => {
     expect(listed.statusCode).toBe(200);
     const sessions = listed.json() as Array<Record<string, unknown>>;
     expect(sessions).toHaveLength(2);
-    expect(sessions.find((entry) => entry.id === first.sessionId)).toMatchObject({ current: true });
+    expect(sessions.find((entry) => entry.id === first.sessionId)).toMatchObject({
+      deviceId,
+      current: true,
+    });
     expect(sessions.find((entry) => entry.id === second.sessionId)).toMatchObject({
+      deviceId: null,
       deviceName: 'iPad',
       platform: 'ios',
       current: false,

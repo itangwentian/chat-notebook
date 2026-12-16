@@ -114,6 +114,8 @@ internal data class CloudQuotas(
 @Serializable
 internal data class CloudSessionSummary(
     val id: String,
+    /** 设备注册表中的稳定设备码；旧服务端或尚未心跳的会话为空。 */
+    val deviceId: String? = null,
     val deviceName: String? = null,
     val platform: String? = null,
     val createdAt: Long,

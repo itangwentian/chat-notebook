@@ -47,6 +47,7 @@ export interface ChallengeResult {
 
 export interface SessionSummary {
   id: string;
+  deviceId: string | null;
   deviceName: string | null;
   platform: string | null;
   createdAt: number;
@@ -506,13 +507,14 @@ export class AuthService {
   listSessions(context: AuthContext): SessionSummary[] {
     const rows = this.db
       .prepare(
-        `SELECT id, device_name, platform, created_at, last_active_at
+        `SELECT id, device_id, device_name, platform, created_at, last_active_at
          FROM sessions
          WHERE account_id = ? AND revoked_at IS NULL
          ORDER BY created_at DESC, id DESC`,
       )
       .all(context.accountId) as Array<{
       id: string;
+      device_id: string | null;
       device_name: string | null;
       platform: string | null;
       created_at: number;
@@ -520,6 +522,7 @@ export class AuthService {
     }>;
     return rows.map((row) => ({
       id: row.id,
+      deviceId: row.device_id,
       deviceName: row.device_name,
       platform: row.platform,
       createdAt: row.created_at,
