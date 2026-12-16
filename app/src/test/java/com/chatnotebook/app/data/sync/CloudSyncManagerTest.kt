@@ -87,6 +87,33 @@ class CloudSyncManagerTest {
         assertTrue(sessions.none { it.id == legacy })
     }
 
+    @Test fun listingSessionsRevokesStaleSessionsOfSameDevice() = runBlocking {
+        val store = device("stale-on-list")
+        store.create()
+        val manager = CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A", strings)
+        manager.logIn()
+        // 清理逻辑上线前留下的同设备会话：登录时没有清掉，列表读取时需要自愈。
+        val stale = server.seedDeviceSession(store.accountId!!, "手机A", "device-a")
+
+        val listed = manager.sessions()
+
+        assertEquals(1, listed.size)
+        assertTrue(listed.single().current)
+        assertTrue(server.sessions(store.tokens()!!.accessToken).none { it.id == stale })
+    }
+
+    @Test fun listingSessionsKeepsSessionsOfOtherDevices() = runBlocking {
+        val store = device("list-other-devices")
+        store.create()
+        CloudSyncManager(FakeWorkspace("device-a"), store, server, "device-a", "手机A", strings).logIn()
+        val manager = CloudSyncManager(FakeWorkspace("device-b"), store, server, "device-b", "手机B", strings)
+        manager.logIn()
+
+        val listed = manager.sessions()
+
+        assertEquals(setOf("手机A", "手机B"), listed.mapNotNull { it.deviceName }.toSet())
+    }
+
     @Test fun twoDevicesImportingSameMnemonicConverge() = runBlocking {
         val first = device("first")
         val created = first.create()
@@ -576,6 +603,14 @@ class CloudSyncManagerTest {
             sequence++
             val id = "session-$sequence"
             sessionStore[id] = TestSession(accountId, deviceName)
+            return id
+        }
+
+        /** 直接写入一条已绑定设备码的同设备会话，模拟清理逻辑上线前留下的记录。 */
+        fun seedDeviceSession(accountId: String, deviceName: String?, deviceId: String): String {
+            sequence++
+            val id = "session-$sequence"
+            sessionStore[id] = TestSession(accountId, deviceName, deviceId)
             return id
         }
 

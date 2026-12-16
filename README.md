@@ -2,7 +2,7 @@
 
 本地优先的 Android 对话记录、导出与分享应用。日常对话保存在用户自己选择的本地文档目录中，不依赖云端账号，也不需要联网：记录、提醒与导出全部在本机完成；公开分享与云端同步为可选项，默认关闭。界面支持简体中文、English 与日本語，按系统语言自动切换。
 
-[开源仓库](https://github.com/itangwentian/chat-notebook) · [最新版本 v1.5.10](https://github.com/itangwentian/chat-notebook/releases/latest) · MIT License · Android 8.0（API 26）及以上
+[开源仓库](https://github.com/itangwentian/chat-notebook) · [最新版本 v1.5.11](https://github.com/itangwentian/chat-notebook/releases/latest) · MIT License · Android 8.0（API 26）及以上
 
 设计目标是：数据归用户所有，内容全程在本机处理，导出结果清晰可读、便于留存与分享。
 
@@ -141,7 +141,7 @@
 
 ## 技术栈
 
-Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.5.10（versionCode 66）。
+Kotlin 原生 Android、Jetpack Compose、Material 3、轻量 ViewModel + Repository、Coroutines/Flow、Room、Kotlin Serialization、OkHttp，使用 Gradle Kotlin DSL 构建。Gradle Wrapper 8.10.2、Android Gradle Plugin 8.8.2、Kotlin 2.1.21；编译 SDK 35，最低 SDK 26，当前版本 1.5.11（versionCode 67）。
 
 云同步服务端位于 `server/`，使用 Node.js 22、TypeScript、Fastify、better-sqlite3 与 zod，可独立构建和测试，不参与 Android 构建。需求与变更由 OpenSpec 管理。
 
@@ -225,6 +225,7 @@ git push
 
 ## 更新记录
 
+- r61 · 2026-12-17：云同步设置读取登录会话时自动清理本设备遗留的旧会话，当前设备不再长期显示「清理旧登录」，其他设备的会话不受影响；发布 1.5.11。
 - r60 · 2026-12-16：新增小米超级岛（HyperOS 3 焦点通知）适配，锁屏常驻提醒与到点提醒在支持的设备上附加岛参数，不支持时自动降级；单条消息的提醒面板只展示本消息的提醒；同步记录目录遇到并发写入时自动重试，目录不完整、版本过新或元数据写不进时给出明确提示；发布 1.5.10。
 - r59 · 2026-12-16：新增锁屏常驻提醒，展示当天剩余与未来 3 小时的待触发提醒，多条时每次点亮屏幕轮换一条，跨零点保留并去掉「明日」标识；窗口为空时按提醒时间提前 3 小时自动唤醒，设置页新增「锁屏提醒」开关（默认开启），发布 1.5.9。
 - r58 · 2026-12-10：英文版分享中的输入框提示改为「Shared chat. Avoid personal info!」，发布 1.5.8。

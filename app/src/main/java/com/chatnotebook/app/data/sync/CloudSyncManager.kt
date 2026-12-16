@@ -78,17 +78,20 @@ internal class CloudSyncManager(
         CloudIdentity(accountId, publicKey)
     }
 
-    /** 吊销本设备遗留的旧会话，避免设置页长期堆积“清理旧登录”；失败不影响本次登录。 */
-    private suspend fun revokeStaleSessions(accessToken: String) {
+    /** 本设备遗留的旧会话：优先按稳定设备码识别，旧服务端不返回设备码时才退回设备名。 */
+    private fun staleSessions(sessions: List<CloudSessionSummary>): List<CloudSessionSummary> {
         val name = deviceName.trim()
-        api.sessions(accessToken)
-            .filter { session ->
-                // 优先按稳定设备码识别本机会话；旧服务端不返回设备码时才退回设备名。
-                !session.current && when (val id = session.deviceId) {
-                    null -> session.deviceName?.trim() == name
-                    else -> id == device
-                }
+        return sessions.filter { session ->
+            !session.current && when (val id = session.deviceId) {
+                null -> session.deviceName?.trim() == name
+                else -> id == device
             }
+        }
+    }
+
+    /** 吊销本设备遗留的旧会话；失败不影响调用方。 */
+    private suspend fun revokeStaleSessions(accessToken: String) {
+        staleSessions(api.sessions(accessToken))
             .forEach { session -> runCatching { api.revokeSession(accessToken, session.id) } }
     }
 
@@ -106,7 +109,22 @@ internal class CloudSyncManager(
 
     suspend fun account(): CloudAccountInfo = authorized { token -> api.account(token) }
 
-    suspend fun sessions(): List<CloudSessionSummary> = authorized { token -> api.sessions(token) }
+    /**
+     * 读取会话列表，并顺带清理本设备遗留的旧会话。
+     *
+     * 旧版本登录可能留下多条同设备会话，登录时清理只覆盖“之后再次登录”的场景；
+     * 每次读取都自检一次，设置页才不会长期显示“清理旧登录”。
+     */
+    suspend fun sessions(): List<CloudSessionSummary> = authorized { token ->
+        val listed = api.sessions(token)
+        val staleIds = staleSessions(listed).map { it.id }.toSet()
+        if (staleIds.isEmpty()) {
+            listed
+        } else {
+            staleIds.forEach { id -> runCatching { api.revokeSession(token, id) } }
+            listed.filterNot { it.id in staleIds }
+        }
+    }
 
     suspend fun revokeSession(sessionId: String) {
         authorized { token -> api.revokeSession(token, sessionId) }
