@@ -26,7 +26,8 @@
 
 ## Workflow follow-up
 
-- 运行 `openspec validate xiaomi-super-island --strict` 并在真机验证完成后归档本变更。
+- 本变更已随 1.5.10 发布（r60）。
+- 4.3 完成真机验证后运行 `openspec validate xiaomi-super-island --strict` 并归档本变更。
 
 ## 验证记录
 
