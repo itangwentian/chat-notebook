@@ -121,7 +121,7 @@ class SettingsScreenTest {
         }
 
         compose.onNodeWithText("锁屏提醒").assertIsDisplayed()
-        compose.onNodeWithText("在锁屏上展示今天与未来 3 小时内的提醒。").assertIsDisplayed()
+        compose.onNodeWithText("允许在锁屏界面显示提醒。").assertIsDisplayed()
         compose.onNodeWithTag("lockscreen_switch").performClick()
         compose.runOnIdle { assertTrue(!enabled.value) }
 

@@ -1,6 +1,7 @@
 package com.chatnotebook.app.data
 
 import androidx.room.withTransaction
+import com.chatnotebook.app.R
 import com.chatnotebook.app.data.sync.AttachmentContent
 import com.chatnotebook.app.data.sync.DirectoryRevision
 import com.chatnotebook.app.data.sync.SyncDirectoryJournal
@@ -11,6 +12,7 @@ import com.chatnotebook.app.data.sync.syncJournalName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -18,6 +20,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import java.io.IOException
+
+/** 同步元数据与记录文件对不上，通常由另一个实例正在写入导致，值得短暂重试。 */
+private class SyncDirectoryIncomplete(val unreadable: List<String>) : IOException()
+
+private const val RESTORE_ATTEMPTS = 3
+private const val RESTORE_RETRY_DELAY_MS = 60L
 
 class RecordRepository(
     private val store: SnapshotStore,
@@ -39,67 +47,96 @@ class RecordRepository(
     private val warning = MutableStateFlow(false)
     val recoveredFromOlderSnapshot: StateFlow<Boolean> = warning
 
-    /** Rebuilds the disposable Room index from the newest valid file of every conversation. */
+    /**
+     * Rebuilds the disposable Room index from the newest valid file of every conversation.
+     *
+     * 同一目录可能同时被另一个实例写入（旧目录尚未释放的同步任务、重启时的两个仓库），
+     * 这会短暂地让同步元数据与记录文件对不上，因此这里重试几次再判定目录不完整。
+     */
     suspend fun restore(): RecordPayload = withContext(io) {
         mutex.withLock {
-            val names = store.list()
-            val restoredSync = syncJournal.restore(names)
-            val trackedSessions = restoredSync?.sessionFiles?.values?.toSet()
-            val sessions = names.filter { trackedSessions == null || it in trackedSessions }.mapNotNull(::parseSessionFile)
-            val settings = names.filter { restoredSync == null || it == restoredSync.settingsFile }
-                .mapNotNull(::parseSettingsFile)
-            val legacy = names.filter(::isLegacyFile)
-            if (restoredSync == null && sessions.isEmpty() && settings.isEmpty() && legacy.isNotEmpty()) {
-                return@withLock migrateLegacy(legacy)
-            }
-
-            var damaged = false
-            val parts = mutableListOf<SessionFilePayload>()
-            val files = mutableMapOf<String, String>()
-            sessions.groupBy { it.sessionId }.forEach { (sessionId, candidates) ->
-                for (candidate in candidates.sortedByDescending { it.generation }) {
-                    val envelope = runCatching { fileCodec.decodeSession(store.read(candidate.name)) }.getOrNull()
-                    if (envelope != null && envelope.sessionId == sessionId) {
-                        parts += envelope.payload
-                        files[sessionId] = candidate.name
-                        break
-                    }
-                    damaged = true
+            var incomplete: SyncDirectoryIncomplete? = null
+            repeat(RESTORE_ATTEMPTS) { attempt ->
+                try {
+                    return@withLock readDirectory()
+                } catch (error: SyncDirectoryIncomplete) {
+                    incomplete = error
+                    if (attempt < RESTORE_ATTEMPTS - 1) delay(RESTORE_RETRY_DELAY_MS)
                 }
             }
-            var settingsName: String? = null
-            var configs = emptyList<LlmConfigRecord>()
-            for (candidate in settings.sortedByDescending { it.generation }) {
-                val envelope = runCatching { fileCodec.decodeSettings(store.read(candidate.name)) }.getOrNull()
-                if (envelope != null) {
-                    settingsName = candidate.name
-                    configs = envelope.payload.llmConfigs
+            throw checkNotNull(incomplete).let { error ->
+                if (error.unreadable.isEmpty()) {
+                    UserMessageException(R.string.records_directory_incomplete)
+                } else {
+                    UserMessageException(
+                        R.string.records_directory_incomplete_files,
+                        error.unreadable.joinToString("、"),
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun readDirectory(): RecordPayload {
+        val names = store.list()
+        val restoredSync = syncJournal.restore(names)
+        val trackedSessions = restoredSync?.sessionFiles?.values?.toSet()
+        val sessions = names.filter { trackedSessions == null || it in trackedSessions }.mapNotNull(::parseSessionFile)
+        val settings = names.filter { restoredSync == null || it == restoredSync.settingsFile }
+            .mapNotNull(::parseSettingsFile)
+        val legacy = names.filter(::isLegacyFile)
+        if (restoredSync == null && sessions.isEmpty() && settings.isEmpty() && legacy.isNotEmpty()) {
+            return migrateLegacy(legacy)
+        }
+
+        var damaged = false
+        val parts = mutableListOf<SessionFilePayload>()
+        val files = mutableMapOf<String, String>()
+        sessions.groupBy { it.sessionId }.forEach { (sessionId, candidates) ->
+            for (candidate in candidates.sortedByDescending { it.generation }) {
+                val envelope = runCatching { fileCodec.decodeSession(store.read(candidate.name)) }.getOrNull()
+                if (envelope != null && envelope.sessionId == sessionId) {
+                    parts += envelope.payload
+                    files[sessionId] = candidate.name
                     break
                 }
                 damaged = true
             }
-            if (sessions.isNotEmpty() && parts.isEmpty()) {
-                throw IOException("No valid session record; existing files were not modified")
-            }
-            if (restoredSync != null && (restoredSync.sessionFiles != files || restoredSync.settingsFile != settingsName)) {
-                throw IOException("同步记录目录不完整")
-            }
-
-            val payload = fileCodec.combine(parts, configs)
-            rebuildCache(payload)
-            loaded = payload
-            sessionFiles = files
-            settingsFile = settingsName
-            syncState = restoredSync
-            generation = maxOf(
-                names.mapNotNull(::parseSessionFile).maxOfOrNull { it.generation } ?: 0L,
-                names.mapNotNull(::parseSettingsFile).maxOfOrNull { it.generation } ?: 0L,
-                names.filter(syncJournalName::matches).maxOfOrNull { it.substring(5, 25).toLong() } ?: 0L,
-            )
-            warning.value = damaged
-            _recordGeneration.value = generation
-            payload
         }
+        var settingsName: String? = null
+        var configs = emptyList<LlmConfigRecord>()
+        for (candidate in settings.sortedByDescending { it.generation }) {
+            val envelope = runCatching { fileCodec.decodeSettings(store.read(candidate.name)) }.getOrNull()
+            if (envelope != null) {
+                settingsName = candidate.name
+                configs = envelope.payload.llmConfigs
+                break
+            }
+            damaged = true
+        }
+        if (sessions.isNotEmpty() && parts.isEmpty()) {
+            throw UserMessageException(R.string.records_directory_no_valid_session)
+        }
+        if (restoredSync != null && (restoredSync.sessionFiles != files || restoredSync.settingsFile != settingsName)) {
+            val unreadable = (restoredSync.sessionFiles.values - files.values.toSet()).sorted() +
+                listOfNotNull(restoredSync.settingsFile?.takeIf { it != settingsName })
+            throw SyncDirectoryIncomplete(unreadable)
+        }
+
+        val payload = fileCodec.combine(parts, configs)
+        rebuildCache(payload)
+        loaded = payload
+        sessionFiles = files
+        settingsFile = settingsName
+        syncState = restoredSync
+        generation = maxOf(
+            names.mapNotNull(::parseSessionFile).maxOfOrNull { it.generation } ?: 0L,
+            names.mapNotNull(::parseSettingsFile).maxOfOrNull { it.generation } ?: 0L,
+            names.filter(syncJournalName::matches).maxOfOrNull { it.substring(5, 25).toLong() } ?: 0L,
+        )
+        warning.value = damaged
+        _recordGeneration.value = generation
+        return payload
     }
 
     /** Writes only the conversations and settings that actually changed. */

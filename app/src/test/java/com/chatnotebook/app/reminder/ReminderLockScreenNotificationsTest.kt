@@ -7,8 +7,13 @@ import com.chatnotebook.app.MainActivity
 import com.chatnotebook.app.data.ReminderPreview
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -21,6 +26,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
+@Suppress("DEPRECATION")
 class ReminderLockScreenNotificationsTest {
     private val zone = ZoneId.of("Asia/Shanghai")
     private lateinit var context: Context
@@ -79,6 +85,58 @@ class ReminderLockScreenNotificationsTest {
         assertFalse(channel.shouldVibrate())
         assertFalse(channel.canShowBadge())
         assertEquals(Notification.VISIBILITY_PUBLIC, channel.lockscreenVisibility)
+
+        val posted = shadowOf(manager).getNotification(ReminderLockScreenNotifications.NOTIFICATION_ID)
+        // 常驻通知在同 id 上反复更新，只提醒一次，且渠道本身无声无震动。
+        assertTrue(posted.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+    }
+
+    @Test fun islandParamsAttachedWhenAvailableAndStillSilent() {
+        ReminderLockScreenNotifications.show(
+            context,
+            reminder,
+            now = at("2026-12-15T09:00"),
+            zone = zone,
+            position = 1,
+            total = 1,
+            islandAvailable = true,
+        )
+
+        val posted = shadowOf(manager).getNotification(ReminderLockScreenNotifications.NOTIFICATION_ID)
+        val param = posted.extras.getString(XiaomiSuperIslandParams.EXTRA_PARAM)
+        assertNotNull(param)
+        val v2 = Json.parseToJsonElement(param!!).jsonObject.getValue("param_v2").jsonObject
+        // 常驻提醒首次只以摘要态出现，更新也不自动展开。
+        assertFalse(v2.getValue("islandFirstFloat").jsonPrimitive.boolean)
+        assertFalse(v2.getValue("enableFloat").jsonPrimitive.boolean)
+        val textInfo = v2.getValue("bigIslandArea").jsonObject
+            .getValue("imageTextInfoLeft").jsonObject
+            .getValue("textInfo").jsonObject
+        assertEquals("14:30", textInfo.getValue("frontTitle").jsonPrimitive.content)
+        assertEquals("旅行", textInfo.getValue("title").jsonPrimitive.content)
+        assertEquals("下午交周报", textInfo.getValue("content").jsonPrimitive.content)
+        // 附加岛参数不影响静音与只提醒一次。
+        assertTrue(posted.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        assertNull(posted.sound)
+        assertNull(posted.vibrate)
+    }
+
+    @Test fun islandParamsSkippedWhenUnavailable() {
+        ReminderLockScreenNotifications.show(
+            context,
+            reminder,
+            now = at("2026-12-15T09:00"),
+            zone = zone,
+            position = 1,
+            total = 1,
+            islandAvailable = false,
+        )
+
+        val posted = shadowOf(manager).getNotification(ReminderLockScreenNotifications.NOTIFICATION_ID)
+        assertNull(posted.extras.getString(XiaomiSuperIslandParams.EXTRA_PARAM))
+        assertTrue(posted.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        assertNull(posted.sound)
+        assertNull(posted.vibrate)
     }
 
     @Test fun nextDayReminderIsMarkedAsTomorrow() {

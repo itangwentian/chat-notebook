@@ -3063,8 +3063,9 @@ private fun ReminderDialog(
     var choosingTime by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val pastTimeError = stringResource(R.string.reminder_past_time)
+    // 单条消息的提醒面板只展示这条消息自己的提醒计划，不列出整个会话的提醒。
     val pending = reminders.filter {
-        it.status == REMINDER_SCHEDULED && it.triggerAt > nowMillis
+        it.status == REMINDER_SCHEDULED && it.triggerAt > nowMillis && it.messageId == target.messageId
     }
     val triggerAt = remember(date, time) {
         LocalDateTime.of(date, time).atZone(zone).toInstant().toEpochMilli()

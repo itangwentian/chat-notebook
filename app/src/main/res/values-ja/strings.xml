@@ -157,6 +157,11 @@
     <string name="directory_unavailable">記録ディレクトリを利用できません。もう一度選択してください。</string>
     <string name="directory_ready">記録ディレクトリの準備ができました</string>
     <string name="directory_use_failed">選択したディレクトリを使用できません：%1$s</string>
+    <string name="records_directory_incomplete">同期記録ディレクトリが不完全です。内容を確認してください</string>
+    <string name="records_directory_incomplete_files">同期記録ディレクトリが不完全です。次のファイルを読み取れません：%1$s</string>
+    <string name="records_directory_no_valid_session">読み取れる会話記録がありません。既存のファイルは変更していません</string>
+    <string name="records_directory_version_unsupported">このディレクトリは新しいバージョンのアプリで同期されています</string>
+    <string name="records_directory_metadata_write_failed">このディレクトリの同期メタデータを書き込めません</string>
     <string name="directory_required_plain">先に記録ディレクトリを選択してください</string>
     <string name="share_failed">共有に失敗しました。もう一度お試しください。</string>
     <string name="share_login_required">共有する前にクラウドにログインしてください</string>

@@ -18,12 +18,14 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -1138,6 +1140,44 @@ class ChatScreenTest {
             assertNotNull(confirmed)
             assertTrue(confirmed!! > System.currentTimeMillis() + 3_000_000)
         }
+    }
+
+    @Test
+    fun reminderDialogOnlyListsRemindersOfTargetMessage() {
+        val now = System.currentTimeMillis()
+        val own = ReminderRecord(
+            id = "r1",
+            sessionId = "s1",
+            messageId = "m1",
+            triggerAt = now + 3_600_000,
+            createdAt = 1,
+            updatedAt = 1,
+        )
+        val other = ReminderRecord(
+            id = "r2",
+            sessionId = "s1",
+            messageId = "m2",
+            triggerAt = now + 7_200_000,
+            createdAt = 1,
+            updatedAt = 1,
+        )
+        var cancelled: String? = null
+        compose.setContent {
+            MaterialTheme {
+                ChatScreen(
+                    state.copy(
+                        reminders = listOf(own, other),
+                        reminderTarget = ReminderTarget("s1", "工作", "m1", "今天要买牛奶"),
+                    ),
+                    ChatActions(onCancelReminder = { cancelled = it }),
+                )
+            }
+        }
+
+        compose.onNodeWithText("待触发提醒").assertIsDisplayed()
+        compose.onAllNodesWithText("取消提醒").assertCountEquals(1)
+        compose.onNodeWithText("取消提醒").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals("r1", cancelled) }
     }
 
     @Test

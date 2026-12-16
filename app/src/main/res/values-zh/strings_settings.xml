@@ -7,7 +7,7 @@
 
     <!-- 锁屏提醒 -->
     <string name="settings_lockscreen_title">锁屏提醒</string>
-    <string name="settings_lockscreen_hint">在锁屏上展示今天与未来 3 小时内的提醒。</string>
+    <string name="settings_lockscreen_hint">允许在锁屏界面显示提醒。</string>
 
     <!-- 关于 -->
     <string name="settings_wechat_qr">微信二维码</string>

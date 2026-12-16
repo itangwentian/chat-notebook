@@ -16,6 +16,9 @@ import com.chatnotebook.app.MainActivity
 import com.chatnotebook.app.R
 import com.chatnotebook.app.data.DEFAULT_REMINDER_BODY
 import com.chatnotebook.app.data.ReminderDelivery
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** 提醒通知渠道与通知展示；通知权限缺失时静默跳过，不丢记录。 */
 object ReminderNotifications {
@@ -27,6 +30,9 @@ object ReminderNotifications {
     private const val WAKE_LOCK_TIMEOUT_MS = 10_000L
     const val EXTRA_SESSION_ID = "com.chatnotebook.app.extra.SESSION_ID"
     const val EXTRA_MESSAGE_ID = "com.chatnotebook.app.extra.MESSAGE_ID"
+
+    /** 到点提醒上岛时展示的触发时刻。 */
+    private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 
     /** 通知点击后的跳转目标；消息已删除或未绑定时 [messageId] 为空。 */
     data class Route(val sessionId: String, val messageId: String?)
@@ -76,7 +82,15 @@ object ReminderNotifications {
         return Route(sessionId, messageId)
     }
 
-    fun show(context: Context, delivery: ReminderDelivery) {
+    /**
+     * [islandAvailable] 默认按当前设备探测超级岛能力，测试可显式传入以覆盖两条分支；
+     * 到点提醒上岛的参数首次自动展开一次，声音、震动与全屏提醒均保持不变。
+     */
+    fun show(
+        context: Context,
+        delivery: ReminderDelivery,
+        islandAvailable: Boolean = XiaomiSuperIslandSupport.isAvailable(context),
+    ) {
         if (!allowed(context)) return
         ensureChannel(context)
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -104,7 +118,18 @@ object ReminderNotifications {
             builder.setFullScreenIntent(contentIntent, true)
         }
         wakeScreen(context)
-        manager.notify(delivery.reminderId.hashCode(), builder.build())
+        val notification = XiaomiSuperIsland.attach(
+            context,
+            builder.build(),
+            XiaomiIslandContent(
+                frontTitle = LocalTime.now().format(TIME_FORMAT),
+                title = delivery.sessionTitle,
+                content = body,
+            ),
+            ongoing = false,
+            islandAvailable = islandAvailable,
+        )
+        manager.notify(delivery.reminderId.hashCode(), notification)
     }
 
     /** 通知正文：有消息内容时直接展示，否则使用当前语言的默认提醒文案。 */

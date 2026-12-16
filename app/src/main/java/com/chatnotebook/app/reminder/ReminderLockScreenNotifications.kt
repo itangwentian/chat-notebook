@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import androidx.core.app.NotificationCompat
 import com.chatnotebook.app.MainActivity
 import com.chatnotebook.app.R
 import com.chatnotebook.app.data.ReminderPreview
@@ -61,14 +62,19 @@ object ReminderLockScreenNotifications {
         zone: ZoneId,
         position: Int,
         total: Int,
+        islandAvailable: Boolean = XiaomiSuperIslandSupport.isAvailable(context),
     ): Boolean {
         ensureChannel(context)
         if (!available(context)) return false
-        val notification = build(context, reminder, now, zone, position, total)
+        val notification = build(context, reminder, now, zone, position, total, islandAvailable)
         context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
         return true
     }
 
+    /**
+     * [islandAvailable] 默认按当前设备探测超级岛能力，测试可显式传入以覆盖两条分支；
+     * 每次更新都重新写入完整岛参数，轮换、亮屏刷新与跨天因此自动同步到岛上。
+     */
     fun build(
         context: Context,
         reminder: ReminderPreview,
@@ -76,17 +82,20 @@ object ReminderLockScreenNotifications {
         zone: ZoneId,
         position: Int,
         total: Int,
+        islandAvailable: Boolean = XiaomiSuperIslandSupport.isAvailable(context),
     ): Notification {
-        val builder = Notification.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle(title(context, reminder, now, zone))
             .setContentText(reminder.text)
-            .setStyle(Notification.BigTextStyle().bigText(reminder.text))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(reminder.text))
             .setCategory(Notification.CATEGORY_REMINDER)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
+            // 渠道已经静音，这里再声明本条通知静默，避免个别定制系统按渠道默认重要性发声或震动。
+            .setSilent(true)
             .setShowWhen(false)
             .setContentIntent(contentIntent(context, reminder))
         if (total > 1) {
@@ -94,21 +103,32 @@ object ReminderLockScreenNotifications {
                 context.getString(R.string.reminder_lockscreen_position, position, total),
             )
         }
-        return builder.build()
+        return XiaomiSuperIsland.attach(
+            context,
+            builder.build(),
+            XiaomiIslandContent(
+                frontTitle = displayTime(context, reminder, now, zone),
+                title = reminder.sessionTitle,
+                content = reminder.text,
+            ),
+            ongoing = true,
+            islandAvailable = islandAvailable,
+        )
     }
 
     /** 启动前台服务后、数据尚未就绪时的占位通知。 */
     fun placeholder(context: Context): Notification {
         ensureChannel(context)
-        return Notification.Builder(context, CHANNEL_ID)
+        return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle(context.getString(R.string.reminder_lockscreen_channel_name))
             .setContentText(context.getString(R.string.reminder_lockscreen_placeholder))
             .setCategory(Notification.CATEGORY_REMINDER)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
+            .setSilent(true)
             .setShowWhen(false)
             .build()
     }
@@ -119,14 +139,25 @@ object ReminderLockScreenNotifications {
         reminder: ReminderPreview,
         now: Long,
         zone: ZoneId,
+    ): String = context.getString(
+        R.string.reminder_lockscreen_title,
+        displayTime(context, reminder, now, zone),
+        reminder.sessionTitle,
+    )
+
+    /** 时间的展示文案：`HH:mm`，跨天时带「明日」前缀；通知标题与岛内容共用。 */
+    private fun displayTime(
+        context: Context,
+        reminder: ReminderPreview,
+        now: Long,
+        zone: ZoneId,
     ): String {
         val timeText = Instant.ofEpochMilli(reminder.triggerAt).atZone(zone).format(TIME_FORMAT)
-        val displayTime = if (isNextDay(reminder.triggerAt, now, zone)) {
+        return if (isNextDay(reminder.triggerAt, now, zone)) {
             context.getString(R.string.reminder_lockscreen_time_tomorrow, timeText)
         } else {
             timeText
         }
-        return context.getString(R.string.reminder_lockscreen_title, displayTime, reminder.sessionTitle)
     }
 
     private fun contentIntent(context: Context, reminder: ReminderPreview): PendingIntent =

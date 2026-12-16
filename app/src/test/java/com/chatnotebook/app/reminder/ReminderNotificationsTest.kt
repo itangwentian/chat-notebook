@@ -7,8 +7,13 @@ import android.content.Context
 import android.media.RingtoneManager
 import com.chatnotebook.app.MainActivity
 import com.chatnotebook.app.data.ReminderDelivery
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -55,6 +60,39 @@ class ReminderNotificationsTest {
         val intent = shadowOf(posted.contentIntent).savedIntent
         assertNull(intent.getStringExtra(ReminderNotifications.EXTRA_MESSAGE_ID))
         assertEquals(ReminderNotifications.Route("s1", null), ReminderNotifications.consumeRoute(intent))
+    }
+
+    @Test fun islandParamsAttachedWhenAvailableAndExpandOnce() {
+        ReminderNotifications.show(context, delivery, islandAvailable = true)
+
+        val posted = shadowOf(manager).getNotification(delivery.reminderId.hashCode())
+        val param = posted.extras.getString(XiaomiSuperIslandParams.EXTRA_PARAM)
+        assertNotNull(param)
+        val v2 = Json.parseToJsonElement(param!!).jsonObject.getValue("param_v2").jsonObject
+        // 到点提醒首次自动展开一次，之后由系统按自身节奏收起。
+        assertTrue(v2.getValue("islandFirstFloat").jsonPrimitive.boolean)
+        assertTrue(v2.getValue("enableFloat").jsonPrimitive.boolean)
+        assertFalse(v2.getValue("updatable").jsonPrimitive.boolean)
+        assertEquals("旅行", v2.getValue("baseInfo").jsonObject.getValue("title").jsonPrimitive.content)
+        assertEquals("到点了", v2.getValue("baseInfo").jsonObject.getValue("content").jsonPrimitive.content)
+        // 声音、震动与全屏提醒依赖的渠道与意图保持不变。
+        assertEquals(
+            NotificationManager.IMPORTANCE_HIGH,
+            manager.getNotificationChannel(ReminderNotifications.CHANNEL_ID).importance,
+        )
+        assertNotNull(posted.fullScreenIntent)
+    }
+
+    @Test fun islandParamsSkippedWhenUnavailable() {
+        ReminderNotifications.show(context, delivery, islandAvailable = false)
+
+        val posted = shadowOf(manager).getNotification(delivery.reminderId.hashCode())
+        assertNull(posted.extras.getString(XiaomiSuperIslandParams.EXTRA_PARAM))
+        assertEquals(
+            NotificationManager.IMPORTANCE_HIGH,
+            manager.getNotificationChannel(ReminderNotifications.CHANNEL_ID).importance,
+        )
+        assertNotNull(posted.fullScreenIntent)
     }
 
     @Test fun channelIsCreatedWithHighImportance() {

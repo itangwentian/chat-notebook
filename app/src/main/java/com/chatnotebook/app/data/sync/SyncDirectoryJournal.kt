@@ -1,7 +1,8 @@
 package com.chatnotebook.app.data.sync
 
+import com.chatnotebook.app.R
 import com.chatnotebook.app.data.SnapshotStore
-import java.io.IOException
+import com.chatnotebook.app.data.UserMessageException
 import java.util.UUID
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -48,12 +49,16 @@ internal class SyncDirectoryJournal(private val store: SnapshotStore) {
             }.getOrNull() ?: continue
             if (sha256(envelope.payload.toByteArray()) != envelope.sha256) continue
             // 旧版本（低于当前协议版本）的同步元数据仍可读取，下次提交时自动升级。
-            if (envelope.version !in 1..LAN_SYNC_VERSION) throw IOException("不支持此记录目录的同步版本")
+            if (envelope.version !in 1..LAN_SYNC_VERSION) {
+                throw UserMessageException(R.string.records_directory_version_unsupported)
+            }
             val state = syncJson.decodeFromString<SyncDirectoryState>(envelope.payload)
             require(nameOf(state.generation) == name)
             require(state.revisions.filterValues { !it.deleted }.keys == state.sessionFiles.keys)
-            require(state.sessionFiles.values.all { it in names } && (state.settingsFile == null || state.settingsFile in names)) {
-                "同步记录文件不完整，请检查记录目录"
+            if (state.sessionFiles.values.any { it !in names } ||
+                state.settingsFile?.let { it !in names } == true
+            ) {
+                throw UserMessageException(R.string.records_directory_incomplete)
             }
             currentName = name
             return state
@@ -66,7 +71,7 @@ internal class SyncDirectoryJournal(private val store: SnapshotStore) {
         val envelope = DirectoryEnvelope(LAN_SYNC_VERSION, payload, sha256(payload.toByteArray()))
         val name = nameOf(state.generation)
         val stored = store.write(name, syncJson.encodeToString(envelope).toByteArray())
-        check(stored == name) { "无法写入记录目录的同步元数据" }
+        if (stored != name) throw UserMessageException(R.string.records_directory_metadata_write_failed)
         val previous = currentName
         currentName = stored
         previous?.let { runCatching { store.delete(it) } }

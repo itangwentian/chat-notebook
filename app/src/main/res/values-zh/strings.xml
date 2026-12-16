@@ -159,6 +159,11 @@
     <string name="directory_unavailable">记录目录不可用，请重新选择</string>
     <string name="directory_ready">记录目录已就绪</string>
     <string name="directory_use_failed">无法使用所选目录：%1$s</string>
+    <string name="records_directory_incomplete">同步记录目录不完整，请检查目录内容</string>
+    <string name="records_directory_incomplete_files">同步记录目录不完整，这些文件无法读取：%1$s</string>
+    <string name="records_directory_no_valid_session">没有可读取的会话记录，现有文件未被修改</string>
+    <string name="records_directory_version_unsupported">该目录由更新版本的应用同步，请先升级应用</string>
+    <string name="records_directory_metadata_write_failed">无法写入该目录的同步元数据</string>
     <string name="directory_required_plain">请先选择记录目录</string>
     <string name="share_failed">分享操作失败，请重试</string>
     <string name="share_login_required">请先登录云端后再操作分享</string>

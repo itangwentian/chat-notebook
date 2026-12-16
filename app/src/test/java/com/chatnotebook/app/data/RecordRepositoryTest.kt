@@ -103,6 +103,39 @@ class RecordRepositoryTest {
         assertEquals(listOf("one"), db.records().allMessages("a").map { it.id })
     }
 
+    @Test fun transientUnreadableTrackedFileIsRetriedInsteadOfFailing(): Unit = runBlocking {
+        repository.initializeEmpty()
+        repository.startSyncTracking("device")
+        repository.update { it.copy(sessions = listOf(session("a"), session("b"))) }
+        val trackedA = trackedSessionFile("a")
+        store.failingReads[trackedA] = 1
+
+        val restored = RecordRepository(store, db).restore()
+
+        assertEquals(setOf("a", "b"), restored.sessions.map { it.id }.toSet())
+        assertEquals(0, store.failingReads.getValue(trackedA))
+    }
+
+    @Test fun incompleteTrackedDirectoryNamesTheUnreadableFile(): Unit = runBlocking {
+        repository.initializeEmpty()
+        repository.startSyncTracking("device")
+        repository.update { it.copy(sessions = listOf(session("a"), session("b"))) }
+        val trackedA = trackedSessionFile("a")
+        store.files[trackedA] = "broken".toByteArray()
+
+        val error = runCatching { RecordRepository(store, db).restore() }.exceptionOrNull()
+
+        val incomplete = error as UserMessageException
+        assertEquals(com.chatnotebook.app.R.string.records_directory_incomplete_files, incomplete.messageRes)
+        assertEquals(listOf(trackedA), incomplete.messageArgs.toList())
+    }
+
+    private fun trackedSessionFile(sessionId: String): String =
+        store.files.entries.single { (name, bytes) ->
+            name.startsWith("session-") &&
+                runCatching { SessionFileCodec().decodeSession(bytes) }.getOrNull()?.sessionId == sessionId
+        }.key
+
     @Test fun failedFileWriteDoesNotChangeCacheOrOriginalMessage(): Unit = runBlocking {
         repository.initializeEmpty()
         repository.update { it.copy(sessions = listOf(session("a")), messages = listOf(message("one", "a"))) }
@@ -260,7 +293,7 @@ class RecordRepositoryTest {
         try {
             repository.restore()
             throw AssertionError("Expected corrupt session error")
-        } catch (_: IOException) { }
+        } catch (_: UserMessageException) { }
 
         assertEquals(listOf("session-a-00000000000000000001.json"), store.files.keys.toList())
     }
@@ -623,6 +656,7 @@ private class SyncMemoryAttachments : AttachmentStore {
 
 private class MemoryStore : SnapshotStore {
     val files = linkedMapOf<String, ByteArray>()
+    val failingReads = mutableMapOf<String, Int>()
     var failWrites = false
     var failLists = false
     var failJournal = false
@@ -630,7 +664,14 @@ private class MemoryStore : SnapshotStore {
         if (failLists) throw IOException("permission lost")
         return files.keys.toList()
     }
-    override fun read(name: String) = files[name] ?: throw IOException("missing")
+    override fun read(name: String): ByteArray {
+        val remaining = failingReads[name] ?: 0
+        if (remaining > 0) {
+            failingReads[name] = remaining - 1
+            throw IOException("transient read failure")
+        }
+        return files[name] ?: throw IOException("missing")
+    }
     override fun write(name: String, bytes: ByteArray): String {
         if (failWrites || (failJournal && name.startsWith("sync-"))) throw IOException("permission lost")
         files[name] = bytes

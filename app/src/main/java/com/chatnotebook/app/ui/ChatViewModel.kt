@@ -414,12 +414,7 @@ class ChatViewModel(
             .onSuccess { _uiState.update { it.copy(notice = strings.get(R.string.directory_ready)) } }
             .onFailure { error ->
                 _uiState.update {
-                    it.copy(
-                        notice = strings.get(
-                            R.string.directory_use_failed,
-                            error.message ?: error::class.simpleName.orEmpty(),
-                        ),
-                    )
+                    it.copy(notice = strings.get(R.string.directory_use_failed, error.userText(R.string.operation_failed)))
                 }
             }
     }

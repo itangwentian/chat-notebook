@@ -7,7 +7,7 @@
 
     <!-- Lock screen reminders -->
     <string name="settings_lockscreen_title">Lock screen reminders</string>
-    <string name="settings_lockscreen_hint">Show reminders for today and the next 3 hours on the lock screen.</string>
+    <string name="settings_lockscreen_hint">Allow reminders to show on the lock screen.</string>
 
     <!-- About -->
     <string name="settings_wechat_qr">WeChat QR code</string>

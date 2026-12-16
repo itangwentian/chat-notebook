@@ -1,6 +1,7 @@
 package com.chatnotebook.app.data.sync
 
 import com.chatnotebook.app.data.SnapshotStore
+import com.chatnotebook.app.data.UserMessageException
 import java.io.IOException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -38,7 +39,7 @@ class SyncDirectoryJournalTest {
         store.write(sessionName, ByteArray(0))
         store.write(journalName, envelope(LAN_SYNC_VERSION + 1, state))
 
-        assertThrows(IOException::class.java) {
+        assertThrows(UserMessageException::class.java) {
             SyncDirectoryJournal(store).restore(store.list())
         }
     }

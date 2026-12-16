@@ -159,6 +159,11 @@
     <string name="directory_unavailable">The records directory is unavailable. Choose it again.</string>
     <string name="directory_ready">Records directory is ready</string>
     <string name="directory_use_failed">Unable to use the selected directory: %1$s</string>
+    <string name="records_directory_incomplete">the sync metadata does not match the conversation files in this folder</string>
+    <string name="records_directory_incomplete_files">these files are tracked by the sync metadata but cannot be read: %1$s</string>
+    <string name="records_directory_no_valid_session">no readable conversation file was found; existing files were left untouched</string>
+    <string name="records_directory_version_unsupported">this folder was synced by a newer version of the app</string>
+    <string name="records_directory_metadata_write_failed">the sync metadata of this folder cannot be written</string>
     <string name="directory_required_plain">Choose a records directory first</string>
     <string name="share_failed">Failed to share. Try again.</string>
     <string name="share_login_required">Sign in to the cloud before sharing</string>
